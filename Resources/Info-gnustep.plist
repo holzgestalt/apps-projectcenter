@@ -18,7 +18,7 @@
   NSIcon = "ProjectCenter.tiff";
   NSExecutable = ProjectCenter;
   CFBundleIdentifier = org.gnustep.ProjectCenter;
-  NSMainNibFile = ProjectCenter.gorm;
+  NSMainNibFile = ProjectCenter.xib;
   NSPrincipalClass = NSApplication;
   NSRole = "Editor";
   NSTypes = (

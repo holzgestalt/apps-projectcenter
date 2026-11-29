@@ -21,7 +21,7 @@ Misc_LIBRARIES_DEPEND_UPON +=
 # Resource files
 #
 Misc_RESOURCE_FILES= \
-  Resources/MiscPrefs.gorm \
+  Resources/MiscPrefs.xib \
   Resources/Info.table
 
 #

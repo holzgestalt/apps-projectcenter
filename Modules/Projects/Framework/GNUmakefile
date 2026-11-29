@@ -22,7 +22,7 @@ Framework_LIBRARIES_DEPEND_UPON +=
 #
 Framework_RESOURCE_FILES= \
   Resources/PC.project \
-  Resources/Inspector.gorm \
+  Resources/Inspector.xib \
   Resources/Info.table
 
 #

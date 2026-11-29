@@ -113,9 +113,9 @@ Modules/Preferences/EditorFSC/EditorFSC.preferences
 # Localization
 #
 ProjectCenter_LOCALIZED_RESOURCE_FILES = \
-ProjectCenter.gorm \
-Info.gorm \
-Preferences.gorm
+ProjectCenter.xib \
+Info.xib \
+Preferences.xib
 
 ProjectCenter_LANGUAGES = \
 English

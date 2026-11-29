@@ -21,7 +21,7 @@ EditorFSC_LIBRARIES_DEPEND_UPON +=
 # Resource files
 #
 EditorFSC_RESOURCE_FILES= \
-  Resources/EditorFSCPrefs.gorm \
+  Resources/EditorFSCPrefs.xib \
   Resources/Info.table
 
 #

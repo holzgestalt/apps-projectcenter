@@ -135,22 +135,22 @@ ProjectCenter_RESOURCE_FILES = \
 # Localization
 #
 ProjectCenter_LOCALIZED_RESOURCE_FILES = \
-  ProjectWindow.gorm \
-  BuilderPanel.gorm \
-  Builder.gorm \
-  BuilderOptions.gorm \
-  NewSubproject.gorm \
-  NewFile.gorm \
-  ProjectInspector.gorm \
-  BuildAttributes.gorm \
-  ProjectAttributes.gorm \
-  ProjectDescription.gorm \
-  ProjectLanguages.gorm \
+  ProjectWindow.xib \
+  BuilderPanel.xib \
+  Builder.xib \
+  BuilderOptions.xib \
+  NewSubproject.xib \
+  NewFile.xib \
+  ProjectInspector.xib \
+  BuildAttributes.xib \
+  ProjectAttributes.xib \
+  ProjectDescription.xib \
+  ProjectLanguages.xib \
   ProjectEditor.xib \
   InterfaceEditor.xib \
-  FileAttributes.gorm \
-  LogPanel.gorm \
-  SaveModified.gorm 
+  FileAttributes.xib \
+  LogPanel.xib \
+  SaveModified.xib 
 
 
 ProjectCenter_LANGUAGES = \

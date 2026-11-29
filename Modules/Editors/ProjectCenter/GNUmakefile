@@ -31,7 +31,7 @@ ProjectCenter_RESOURCE_FILES= \
     Resources/FileM.tiff \
     Resources/FileMH.tiff \
     Resources/FileMM.tiff \
-    Resources/LineJumper.gorm
+    Resources/LineJumper.xib
 
 #
 # Header files

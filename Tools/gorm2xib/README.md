@@ -1,21 +1,17 @@
 # gorm2xib
 
 Writes the Interface Builder document (`.xib`) of a Gorm interface (`.gorm`).
-The XIBs are the source of ProjectCenter's interfaces; gorm2xib is for moving
-interfaces to XIBs once.
+ProjectCenter's own interfaces are XIBs only; their former `.gorm` files are
+kept in `Tests/Gorm` as test data. To convert a Gorm interface by hand:
 
 ```sh
-Tools/gorm2xib/regenerate.sh            # interfaces of ProjectCenter without a XIB
-Tools/gorm2xib/regenerate.sh --replace  # all of them, overwriting the XIBs
+clang -fno-objc-arc -IFramework -framework Foundation \
+  Framework/PCGormArchive.m Framework/PCGormXIBWriter.m Tools/gorm2xib/gorm2xib.m \
+  -o /tmp/gorm2xib
+/tmp/gorm2xib Interface.gorm [Interface.xib]
 ```
 
-`regenerate.sh` builds `gorm2xib.m` with Xcode's clang and runs it on every
-`.gorm` that has no `.xib` yet, except
-`Modules/Projects/Application/Resources/Main.gorm` (the template copied into
-new GNUstep application projects). With `--replace` it overwrites the existing
-XIBs, and changes made in them are lost.
-
-For other projects, use ProjectCenter's **Edit → Convert → To XIB...**, which
+For a whole project, use ProjectCenter's **Edit → Convert → To XIB...**, which
 converts the same way (`PCGormXIBWriter`).
 
 The work is done by two Foundation-only classes of ProjectCenter.framework,
@@ -28,7 +24,7 @@ which its interface editor uses too:
   classes and selectors in the order it writes them, as NSArchiver does, so an
   unchanged archive is written back byte for byte, and an edited one (new
   strings, changed frames) stays consistent. `XcodeProjectTests` checks this
-  for every `.gorm` in the repository.
+  for every `.gorm` in the repository (`Tests/Gorm`).
 - `Framework/PCGormXIBWriter` writes the object graph as a XIB 3.0 document
   with autoresizing masks and Gorm's frames. Each object gets the id
   `g<identifier>`, so an edit of the XIB can be made in the archive.

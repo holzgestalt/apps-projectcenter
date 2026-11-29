@@ -21,7 +21,7 @@ Saving_LIBRARIES_DEPEND_UPON +=
 # Resource files
 #
 Saving_RESOURCE_FILES= \
-  Resources/SavingPrefs.gorm \
+  Resources/SavingPrefs.xib \
   Resources/Info.table
 
 #

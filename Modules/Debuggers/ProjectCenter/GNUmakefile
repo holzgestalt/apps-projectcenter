@@ -20,7 +20,7 @@ ProjectCenter_LIBRARIES_DEPEND_UPON +=
 # Resource files
 #
 ProjectCenter_RESOURCE_FILES= \
-    Resources/PCDebugger.gorm \
+    Resources/PCDebugger.xib \
     Resources/Info.table \
     Resources/go_button.png \
     Resources/continue_button.png \

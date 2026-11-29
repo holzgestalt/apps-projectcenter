@@ -10,8 +10,9 @@ static void Check(BOOL condition, NSString *message)
   if (!condition) { NSLog(@"FAIL: %@", message); exit(1); }
 }
 
-/* Every .gorm of ProjectCenter: read and written back unchanged, edited and
- * read again, and shown as a well-formed XIB. */
+/* Every .gorm in the repository: read and written back unchanged, edited and
+ * read again, and shown as a well-formed XIB. Tests/Gorm holds the Gorm
+ * interfaces ProjectCenter had before it moved to XIBs. */
 static void TestGormArchives(void)
 {
   NSString              *repository = [[[NSString stringWithUTF8String:__FILE__]
@@ -52,10 +53,10 @@ static void TestGormArchives(void)
     }
     count++;
   }
-  Check(count >= 30, @"the .gorm files of ProjectCenter are found");
+  Check(count >= 30, @"the .gorm files in Tests/Gorm are found");
 
   {
-    NSString      *info = [repository stringByAppendingPathComponent:@"English.lproj/Info.gorm/objects.gorm"];
+    NSString      *info = [repository stringByAppendingPathComponent:@"Tests/Gorm/English.lproj/Info.gorm/objects.gorm"];
     NSString      *error = nil;
     PCGormArchive *archive = [PCGormArchive archiveWithContentsOfFile:info error:&error];
     PCGormObject  *panel = nil, *field = nil;
@@ -1151,7 +1152,7 @@ static void TestConvertToXIB(void)
   NSString      *repository = [[[NSString stringWithUTF8String:__FILE__]
                                 stringByDeletingLastPathComponent]
                                stringByDeletingLastPathComponent];
-  NSString      *gorm = [repository stringByAppendingPathComponent:@"Framework/English.lproj/NewFile.gorm"];
+  NSString      *gorm = [repository stringByAppendingPathComponent:@"Tests/Gorm/Framework/English.lproj/NewFile.gorm"];
   NSString      *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
                          [[NSProcessInfo processInfo] globallyUniqueString]];
   NSArray       *places = @[@"English.lproj/Main.gorm", @"Sub/Panel.gorm", @"build/Copy.gorm",
@@ -1188,7 +1189,7 @@ withIntermediateDirectories:YES attributes:nil error:NULL];
   {
     Check([[NSData dataWithContentsOfFile:xib] isEqualToData:
            [NSData dataWithContentsOfFile:[repository stringByAppendingPathComponent:
-                                           @"Framework/English.lproj/NewFile.xib"]]],
+                                           @"Tests/Gorm/Framework/English.lproj/NewFile.xib"]]],
           @"converted as gorm2xib converted ProjectCenter's interfaces");
   }
   Check(![PCGormXIBWriter writeXIBForGormAtPath:[root stringByAppendingPathComponent:@"Empty.gorm"]

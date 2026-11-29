@@ -185,7 +185,7 @@
                                                 <action selector="performFindPanelAction:" target="-1" id="x60"/>
                                             </connections>
                                         </menuItem>
-                                        <menuItem title="Find Previous" tag="3" keyEquivalent="d" id="g126">
+                                        <menuItem title="Find Previous" tag="3" keyEquivalent="G" id="g126">
                                             <connections>
                                                 <action selector="performFindPanelAction:" target="-1" id="x61"/>
                                             </connections>

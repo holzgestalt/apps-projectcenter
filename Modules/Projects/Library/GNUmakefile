@@ -23,7 +23,7 @@ Library_LIBRARIES_DEPEND_UPON +=
 Library_RESOURCE_FILES= \
   Resources/PC.project \
   Resources/Version \
-  Resources/Inspector.gorm \
+  Resources/Inspector.xib \
   Resources/Info.table
 
 #

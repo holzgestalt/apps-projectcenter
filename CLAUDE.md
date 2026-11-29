@@ -24,9 +24,9 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
      `GNUstepInstallation`, `+[PCXcodeProject GNUstepMakefiles]`), else the one found. No GNUstep
      is installed on the development Mac (the sources are in `~/Code/gnuStep`, unbuilt), so it was
      only tried with a stand-in.
-   - Interfaces: each `.gorm` has a `.xib` next to it, converted once from it, which the Xcode
-     targets compile. Embedded unnamed images and GNUstep theme images (`common_ret`) were not
-     converted.
+   - Interfaces: XIBs only, in both builds. They were converted once from `.gorm` files (kept in
+     `Tests/Gorm` as test data); embedded unnamed images and GNUstep theme images (`common_ret`)
+     were not converted. Loading them in the GNUstep build has not been tried yet.
    - Not yet checked on macOS: the editor beyond opening files and most panels. The XIB editor
      was tried on a copy of `Info.xib` (adding, connecting, editing, undo, saving).
 3. **Stay a GNUstep application.** The GNUmakefile build and the GNUstep CI must keep working.
@@ -86,14 +86,14 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
 
 ## Conventions
 
-- **Interfaces:** the `.xib` is the source; edit it in Xcode or in ProjectCenter's XIB editor. The
-  `.gorm` files are only converted once, when a project moves to XIBs: with **Edit → Convert →
-  To XIB...** in ProjectCenter, or `Tools/gorm2xib/regenerate.sh`, which converts only the
-  interfaces that have no `.xib` yet (`--replace` overwrites them). The GNUstep build still
-  installs the `.gorm` files (see the GNUmakefiles), so it doesn't get changes made in a `.xib`.
-  `PCGormArchive` must keep writing unchanged archives back byte for byte (`XcodeProjectTests`
-  checks every `.gorm`). See `Tools/gorm2xib/README.md`.
-  New interfaces are XIBs only, with no `.gorm`, and both builds install the `.xib`. They use
+- **Interfaces:** ProjectCenter uses only `.xib` files, which both builds install; edit them in
+  Xcode or in ProjectCenter's XIB editor. Don't add `.gorm` files. The only `.gorm` left is
+  `Modules/Projects/Application/Resources/Main.gorm`, the template copied into new GNUstep
+  application projects. `Tests/Gorm` holds ProjectCenter's former `.gorm` interfaces as test data
+  for `PCGormArchive`, which converts (**Edit → Convert → To XIB...**) and edits the `.gorm` files
+  of other projects: it must keep writing unchanged archives back byte for byte
+  (`XcodeProjectTests` checks every `.gorm`). See `Tools/gorm2xib/README.md`.
+  New interfaces (the ones made after the move) use
   Auto Layout constraints; views inside scroll views (tables, forms, the canvas) and the split
   view's panes keep autoresizing masks. They were only tried on macOS:
   - `Framework/English.lproj/ProjectEditor.xib`, the Xcode project editor

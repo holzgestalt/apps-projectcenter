@@ -22,7 +22,7 @@ Tool_LIBRARIES_DEPEND_UPON +=
 Tool_RESOURCE_FILES= \
   Resources/PC.project \
   Resources/main.m \
-  Resources/Inspector.gorm \
+  Resources/Inspector.xib \
   Resources/Info.table \
   Resources/Info.gnustep
 

@@ -22,7 +22,7 @@ Bundle_LIBRARIES_DEPEND_UPON +=
 #
 Bundle_RESOURCE_FILES = \
   Resources/PC.project \
-  Resources/Inspector.gorm \
+  Resources/Inspector.xib \
   Resources/Info.table
 
 #

@@ -21,7 +21,7 @@ Build_LIBRARIES_DEPEND_UPON +=
 # Resource files
 #
 Build_RESOURCE_FILES= \
-  Resources/BuildPrefs.gorm \
+  Resources/BuildPrefs.xib \
   Resources/Info.table
 
 #
