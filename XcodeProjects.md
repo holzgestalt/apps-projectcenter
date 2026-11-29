@@ -145,6 +145,25 @@ Settings and Build Phases on the right. Build Settings lists each setting per
 configuration, target values over project values. Settings that come only
 from `.xcconfig` files are not shown.
 
+For a target that builds with GNUstep (a Linux or Windows target, see
+Deployment below), Build Settings starts with a **GNUstep** section: options
+of ProjectCenter's compiler, always listed, with a checkbox for each
+configuration. The project row and Mac targets don't have it. A checked box
+sets the option's build setting to `YES` in that configuration of the
+target; unchecking removes it, or sets `NO` where a `YES` of the project
+would still apply. The compiler reads them from the target it builds, and
+they apply to everything built with it, subprojects included. A build script
+or a GNUmakefile doesn't get them. The options:
+
+- **Suppress Non-Portable Code Warnings**
+  (`GNUSTEP_SUPPRESS_NON_PORTABLE_CODE_WARNINGS`) defines
+  `GS_SUPPRESS_NON_PORTABLE_CODE_WARNINGS`. That silences libs-base's "not
+  portable" warnings about block-based methods such as
+  `sortedArrayUsingComparator:`. The methods work with clang and libobjc2;
+  the warnings are for code that must also build with GCC.
+
+The rest of the table, **All Settings**, is read-only.
+
 General is laid out in sections, as in Xcode. For a target:
 
 - **Target**: its type and product name.

@@ -32,6 +32,9 @@
   NSArray       *phaseRows;        // [Phase, Item]
   NSArray       *frameworkRows;    // [Framework]
   NSArray       *configurationNames;
+  NSArray       *configurationIdentifiers;
+  NSArray       *settingKeys;      // per row of settingRows: an option's build setting, else NSNull
+  NSButtonCell  *optionCell;
   NSDictionary  *projectControls;  // row name -> field of projectForm
   NSDictionary  *targetControls;   // row name -> field of targetForm
   NSView        *formContainer;    // the General scroll view's document
@@ -102,7 +105,18 @@
 /* Sets a GNUstep setting of the project (GNUstep/ProjectCenter.plist):
  * BuildScript, Executable or Theme; nil or empty removes it. */
 - (BOOL)setGNUstepSetting:(NSString *)value forKey:(NSString *)key;
+/* The Build Settings table: all the settings ([Setting, value per
+ * configuration]). For a target that builds with GNUstep (Linux or
+ * Windows), a GNUstep section comes first, with ProjectCenter's options
+ * ([Title, YES or empty per configuration], always shown, a checkbox each),
+ * and the settings follow as All Settings; a section starts with a [Title]
+ * row. */
 - (NSArray *)settingRows;
+/* Sets a GNUstep option (see -settingRows) in one configuration of the
+ * selection, by its index in -configurationNames. */
+- (BOOL)setOption:(NSString *)key
+               on:(BOOL)on
+  inConfiguration:(NSUInteger)index;
 - (NSArray *)phaseRows;
 /* The target's Frameworks and Libraries. */
 - (NSArray *)frameworkRows;

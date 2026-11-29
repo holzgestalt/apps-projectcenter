@@ -125,7 +125,14 @@ int main(void) { @autoreleasepool {
     build(['--configuration','Release'])
     release=Path(json.loads(subprocess.check_output([*command,'--configuration','Release','--describe'],text=True))['executable'])
     assert release!=executable and release.exists()
+    # A GNUstep option of the built target reaches its dependencies too.
+    for name in ('DEBUG','RELEASE'):
+        objects[name]['buildSettings']['GNUSTEP_SUPPRESS_NON_PORTABLE_CODE_WARNINGS'] = 'YES'
+    (library.parent / 'Dependency.c').write_text('#ifndef GS_SUPPRESS_NON_PORTABLE_CODE_WARNINGS\n#error GNUstep option not passed on\n#endif\n'
+                                                 'int DependencyValue(void) { return 42; }\n')
+    save(); build()
+    assert subprocess.check_output([executable],text=True).strip()=='added'
     build(['--action','clean'])
     assert not executable.exists() and release.exists(),'Clean affected another configuration'
     assert not (root/'GNUstep/ProjectCenter.plist').exists()
-print('PASS built-in PBX compiler: native target selection, raster assets, bundle settings, source membership, external project product, xcconfig, ARC overrides, resources, concurrent/incremental build, configuration, clean; no makefile/script/sidecar required')
+print('PASS built-in PBX compiler: native target selection, raster assets, bundle settings, source membership, external project product, xcconfig, ARC overrides, GNUstep options, resources, concurrent/incremental build, configuration, clean; no makefile/script/sidecar required')

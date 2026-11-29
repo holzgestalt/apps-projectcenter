@@ -27,6 +27,14 @@ import tempfile
 WINDOWS = sys.platform in ('cygwin', 'msys')
 
 
+# The GNUstep options of the target that is built (the GNUstep section of its
+# Build Settings): a build setting set to YES and the compiler flags it adds,
+# for that target and every target it depends on.
+GNUSTEP_OPTIONS = {
+    'GNUSTEP_SUPPRESS_NON_PORTABLE_CODE_WARNINGS': ['-DGS_SUPPRESS_NON_PORTABLE_CODE_WARNINGS'],
+}
+
+
 def posix_path(path):
     if path is None or not WINDOWS:
         return path
@@ -184,6 +192,9 @@ class Build:
         for name in names:
             self.visit(self.root, self.root.targets[name])
         self.selected = (self.root, self.root.targets[names[0]])
+        selected_settings = self.root.settings(self.selected[1])
+        self.option_flags = [flag for key, flags in GNUSTEP_OPTIONS.items()
+                             if str(selected_settings.get(key, '')).upper() == 'YES' for flag in flags]
         self.commands = []
 
     def load(self, path):
@@ -306,6 +317,7 @@ class Build:
             common += ['-DNS_BLOCK_ASSERTIONS']
         sdk_flags = self.sdk.compiler_flags() if self.sdk else []
         common += sdk_flags
+        common += self.option_flags
         common += ['-O' + str(settings.get('GCC_OPTIMIZATION_LEVEL', '0'))]
         entries = [(project.paths[fileid], flags) for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
         if (project, ref) == self.selected and self.sdk:

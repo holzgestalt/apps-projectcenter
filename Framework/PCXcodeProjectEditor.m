@@ -245,6 +245,9 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
   [settingRows release];
   [phaseRows release];
   [configurationNames release];
+  [configurationIdentifiers release];
+  [settingKeys release];
+  [optionCell release];
   [super dealloc];
 }
 
@@ -380,6 +383,20 @@ static NSString *MacroName(id value)
     return nil;
   }
   return name;
+}
+
+/* The options of ProjectCenter's compiler, the GNUstep section of the Build
+ * Settings table, each a checkbox: [Title, Build setting, Tool tip]. The
+ * build setting is YES when the option is on; pc-xcode-build.py turns it
+ * into compiler flags. */
+static NSArray *GNUstepOptions(void)
+{
+  NSString *nonPortable = @"Defines GS_SUPPRESS_NON_PORTABLE_CODE_WARNINGS when ProjectCenter's compiler "
+    @"builds the project and its subprojects, so GNUstep doesn't warn about the block-based methods "
+    @"it marks as not portable (they work with clang and libobjc2). Saved as the build setting "
+    @"GNUSTEP_SUPPRESS_NON_PORTABLE_CODE_WARNINGS.";
+
+  return @[@[@"Suppress Non-Portable Code Warnings", @"GNUSTEP_SUPPRESS_NON_PORTABLE_CODE_WARNINGS", nonPortable]];
 }
 
 /* A popup item: [Title, Value], NSNull for no value. */
@@ -975,6 +992,8 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   NSMutableArray *merged = [NSMutableArray array];
   NSMutableSet *keys = [NSMutableSet set];
   NSMutableArray *rows = [NSMutableArray array];
+  NSMutableArray *rowKeys = [NSMutableArray array];
+  NSMutableArray *identifiers = [NSMutableArray array];
   NSArray *columns;
   NSUInteger i;
 
@@ -984,8 +1003,29 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   {
     NSDictionary *settings = [self _mergedSettings:[c objectForKey:@"Name"]];
     [names addObject:[c objectForKey:@"Name"]];
+    [identifiers addObject:[c objectForKey:@"Identifier"] ?: [NSNull null]];
     [merged addObject:settings];
     [keys addObjectsFromArray:[settings allKeys]];
+  }
+  /* ProjectCenter's options, always there, whether set or not, for a
+   * target that builds with GNUstep (Linux or Windows); not for the
+   * project or a Mac target. */
+  if (selection != overview && ![[PCXcodeProject platformOfTarget:selection] isEqual:@"macOS"])
+  {
+    [rows addObject:[NSArray arrayWithObject:@"GNUstep"]];
+    [rowKeys addObject:[NSNull null]];
+    for (NSArray *option in GNUstepOptions())
+    {
+      NSMutableArray *row = [NSMutableArray arrayWithObject:[option objectAtIndex:0]];
+      for (NSDictionary *settings in merged)
+        [row addObject:([[DisplayValue([settings objectForKey:[option objectAtIndex:1]]) uppercaseString] isEqual:@"YES"]
+                        ? @"YES" : @"")];
+      [rows addObject:row];
+      [rowKeys addObject:[option objectAtIndex:1]];
+      [keys removeObject:[option objectAtIndex:1]];
+    }
+    [rows addObject:[NSArray arrayWithObject:@"All Settings"]];
+    [rowKeys addObject:[NSNull null]];
   }
   for (NSString *key in [[keys allObjects] sortedArrayUsingSelector:@selector(compare:)])
   {
@@ -993,9 +1033,12 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
     for (NSDictionary *settings in merged)
       [row addObject:DisplayValue([settings objectForKey:key])];
     [rows addObject:row];
+    [rowKeys addObject:[NSNull null]];
   }
   ASSIGN(settingRows, rows);
+  ASSIGN(settingKeys, rowKeys);
   ASSIGN(configurationNames, names);
+  ASSIGN(configurationIdentifiers, identifiers);
 
   /* One value column per configuration. */
   columns = [[[settingsTable tableColumns] copy] autorelease];
@@ -1007,7 +1050,9 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
                               [NSString stringWithFormat:@"%lu", (unsigned long)i + 1]] autorelease];
     [[column headerCell] setStringValue:[names objectAtIndex:i]];
     [column setWidth:240];
-    [column setEditable:NO];
+    /* Only the options' checkboxes can be changed (see
+     * -tableView:shouldEditTableColumn:row:). */
+    [column setEditable:YES];
     [settingsTable addTableColumn:column];
   }
 }
@@ -1064,16 +1109,111 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   return [[self _rowsForTable:table] count];
 }
 
+/* The build setting of an option row of the Build Settings table, or nil. */
+- (NSString *)_optionKeyAtRow:(NSInteger)row
+{
+  id key = row >= 0 && row < (NSInteger)[settingKeys count] ? [settingKeys objectAtIndex:row] : nil;
+
+  return [key isKindOfClass:[NSString class]] ? key : nil;
+}
+
+- (NSCell *)tableView:(NSTableView *)table dataCellForTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+  if (table != settingsTable || column == nil || [[column identifier] integerValue] == 0
+      || [self _optionKeyAtRow:row] == nil)
+  {
+    return nil;
+  }
+  if (optionCell == nil)
+  {
+    optionCell = [[NSButtonCell alloc] initTextCell:@""];
+    [optionCell setButtonType:NSSwitchButton];
+    [optionCell setControlSize:NSControlSizeSmall];
+  }
+  return optionCell;
+}
+
 - (id)tableView:(NSTableView *)table objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
 {
   NSArray *values = [[self _rowsForTable:table] objectAtIndex:row];
   NSUInteger index = [[column identifier] integerValue];
-  return index < [values count] ? [values objectAtIndex:index] : @"";
+  NSString *value = index < [values count] ? [values objectAtIndex:index] : @"";
+
+  if (table == settingsTable && index > 0 && [self _optionKeyAtRow:row])
+  {
+    return [NSNumber numberWithInteger:([value isEqual:@"YES"] ? NSControlStateValueOn : NSControlStateValueOff)];
+  }
+  return value;
+}
+
+- (void)tableView:(NSTableView *)table willDisplayCell:(id)cell forTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+  NSArray *values;
+
+  if (table != settingsTable || ![cell isKindOfClass:[NSTextFieldCell class]]) return;
+  /* A section's title. */
+  values = row < (NSInteger)[settingRows count] ? [settingRows objectAtIndex:row] : nil;
+  [cell setFont:([values count] == 1 ? [NSFont boldSystemFontOfSize:[NSFont systemFontSize]]
+                 : [NSFont systemFontOfSize:[NSFont systemFontSize]])];
+}
+
+- (NSString *)tableView:(NSTableView *)table toolTipForCell:(NSCell *)cell rect:(NSRectPointer)rect
+            tableColumn:(NSTableColumn *)column row:(NSInteger)row mouseLocation:(NSPoint)location
+{
+  NSString *key = table == settingsTable ? [self _optionKeyAtRow:row] : nil;
+
+  for (NSArray *option in GNUstepOptions())
+  {
+    if ([[option objectAtIndex:1] isEqual:key]) return [option objectAtIndex:2];
+  }
+  return nil;
 }
 
 - (BOOL)tableView:(NSTableView *)table shouldEditTableColumn:(NSTableColumn *)column row:(NSInteger)row
 {
-  return NO;
+  return table == settingsTable && [[column identifier] integerValue] > 0 && [self _optionKeyAtRow:row] != nil;
+}
+
+- (void)tableView:(NSTableView *)table setObjectValue:(id)value forTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+  NSString   *key = [self _optionKeyAtRow:row];
+  NSUInteger index = [[column identifier] integerValue];
+
+  if (table != settingsTable || key == nil || index == 0) return;
+  [self setOption:key on:([value integerValue] == NSControlStateValueOn) inConfiguration:index - 1];
+}
+
+- (BOOL)setOption:(NSString *)key
+               on:(BOOL)on
+  inConfiguration:(NSUInteger)index
+{
+  NSString *path = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  id       identifier = index < [configurationIdentifiers count] ? [configurationIdentifiers objectAtIndex:index] : nil;
+  NSString *value = on ? @"YES" : nil;
+  NSString *error = nil;
+
+  if (path == nil || ![identifier isKindOfClass:[NSString class]]) return NO;
+  /* Off: removed, unless the project's own value would turn it on again. */
+  if (!on && selection != overview)
+  {
+    for (NSDictionary *c in [overview objectForKey:@"Configurations"])
+    {
+      if ([[c objectForKey:@"Name"] isEqual:[configurationNames objectAtIndex:index]]
+          && [[DisplayValue([[c objectForKey:@"Settings"] objectForKey:key]) uppercaseString] isEqual:@"YES"])
+      {
+        value = @"NO";
+      }
+    }
+  }
+  if (![PCXcodeProject setBuildSetting:key to:value inConfigurations:[NSArray arrayWithObject:identifier]
+                       ofProjectAtPath:path error:&error])
+  {
+    NSRunAlertPanel(@"Build Settings", @"%@", @"OK", nil, nil, error);
+    return NO;
+  }
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reload) object:nil];
+  [self performSelector:@selector(reload) withObject:nil afterDelay:0];
+  return YES;
 }
 
 @end
