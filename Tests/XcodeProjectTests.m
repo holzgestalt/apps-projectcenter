@@ -1331,6 +1331,72 @@ static void TestBuildSelection(void)
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
 
+/* A project with several application targets, such as one duplicated in
+ * Xcode: it opens with one of them, and the scheme chosen in the toolbar
+ * picks another. No GNUstep/ProjectCenter.plist is needed. */
+static void TestSeveralApplicationTargets(void)
+{
+  NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString *bundle = [root stringByAppendingPathComponent:@"Sample.xcodeproj"];
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id savedDefault = [[defaults objectForKey:@"PCXcodeBuildSelections"] retain];
+  NSString *problem = nil;
+  NSDictionary *dict;
+
+  [defaults removeObjectForKey:@"PCXcodeBuildSelections"];
+  Write(root, @"Sample.xcodeproj/project.pbxproj", @"{objectVersion=77; rootObject=PROJ; objects={"
+        "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(APP,COPY);buildConfigurationList=PL;};"
+        "PL={isa=XCConfigurationList;buildConfigurations=(PD);};"
+        "PD={isa=XCBuildConfiguration;name=Debug;buildSettings={};};"
+        "APP={isa=PBXNativeTarget;name=App;productName=App;productType=\"com.apple.product-type.application\";};"
+        "COPY={isa=PBXNativeTarget;name=\"App copy\";productName=\"App copy\";productType=\"com.apple.product-type.application\";};"
+        "ROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}");
+  dict = [PCXcodeProject projectAtPath:bundle error:&problem];
+  Check(dict != nil, [NSString stringWithFormat:@"two application targets open: %@", problem]);
+  Check([[dict objectForKey:@"XCODE_TARGET"] isEqual:@"App"] && [[dict objectForKey:@"PROJECT_NAME"] isEqual:@"App"],
+        @"the first application target when nothing is chosen");
+  Check([[[[PCXcodeProject buildSelectionForProject:dict] objectForKey:@"Scheme"] objectForKey:@"RunTarget"] isEqual:@"App"],
+        @"its scheme is the default");
+
+  [PCXcodeProject selectScheme:@"App copy" configuration:nil destination:nil forProject:dict];
+  dict = [PCXcodeProject projectAtPath:bundle error:&problem];
+  Check([[dict objectForKey:@"XCODE_TARGET"] isEqual:@"App copy"],
+        @"the run target of the scheme chosen in the toolbar");
+  Check([[[[PCXcodeProject buildSelectionForProject:dict] objectForKey:@"Scheme"] objectForKey:@"RunTarget"] isEqual:@"App copy"],
+        @"the chosen scheme stays selected");
+
+  /* A Linux target made from the copy: each platform opens with its own. */
+  [defaults removeObjectForKey:@"PCXcodeBuildSelections"];
+  Write(root, @"Sample.xcodeproj/project.pbxproj", @"{objectVersion=77; rootObject=PROJ; objects={"
+        "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(COPY,APP);buildConfigurationList=PL;};"
+        "PL={isa=XCConfigurationList;buildConfigurations=(PD);};"
+        "PD={isa=XCBuildConfiguration;name=Debug;buildSettings={};};"
+        "APP={isa=PBXNativeTarget;name=App;productName=App;productType=\"com.apple.product-type.application\";};"
+        "COPY={isa=PBXNativeTarget;name=\"App Linux\";productName=App;buildConfigurationList=CL;productType=\"com.apple.product-type.application\";};"
+        "CL={isa=XCConfigurationList;buildConfigurations=(CD);};"
+        "CD={isa=XCBuildConfiguration;name=Debug;buildSettings={SDKROOT=gnustep;};};"
+        "ROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}");
+  dict = [PCXcodeProject projectAtPath:bundle error:&problem];
+#ifdef GNUSTEP
+  Check([[dict objectForKey:@"XCODE_TARGET"] isEqual:@"App Linux"] && [[dict objectForKey:@"PROJECT_NAME"] isEqual:@"App"],
+        @"GNUstep opens with the Linux target, named after its product");
+#else
+  Check([[dict objectForKey:@"XCODE_TARGET"] isEqual:@"App"], @"macOS opens with the Mac target");
+#endif
+
+  Write(root, @"Sample.xcodeproj/project.pbxproj", @"{objectVersion=77; rootObject=PROJ; objects={"
+        "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(TOOL);};"
+        "TOOL={isa=PBXNativeTarget;name=Tool;productType=\"com.apple.product-type.tool\";};"
+        "ROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}");
+  Check([PCXcodeProject projectAtPath:bundle error:&problem] == nil && [problem length],
+        @"a project without an application target is refused");
+
+  if (savedDefault) [defaults setObject:savedDefault forKey:@"PCXcodeBuildSelections"];
+  else [defaults removeObjectForKey:@"PCXcodeBuildSelections"];
+  [savedDefault release];
+  [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+}
+
 int main(int argc, char **argv)
 {
   @autoreleasepool
@@ -1429,6 +1495,7 @@ int main(int argc, char **argv)
       NSLog(@"EditGlyphData: %lu source files, %lu headers, %lu interfaces", (unsigned long)[[dict objectForKey:@"CLASS_FILES"] count], (unsigned long)[[dict objectForKey:@"HEADER_FILES"] count], (unsigned long)[[dict objectForKey:@"INTERFACES"] count]);
     }
     TestBuildSelection();
+    TestSeveralApplicationTargets();
     TestConvertToXIB();
     TestGNUstepSettings();
     TestDeployment();

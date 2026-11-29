@@ -221,6 +221,47 @@ static NSString *PlatformOfRawTarget(NSDictionary *target, NSDictionary *objects
   return @"macOS";
 }
 
+static NSDictionary *SavedSelection(NSString *path);
+
+/* The application target that a project opens with, of several: the run
+ * target of the scheme chosen last in the toolbar, else the first for this
+ * computer (a Linux target on GNUstep, a Mac target on macOS), else the
+ * first. The others stay available through their schemes. */
+static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *objects,
+                                                NSArray *schemes, NSString *savedScheme)
+{
+  NSString *runTarget = nil;
+#ifdef GNUSTEP
+  NSString *platform = @"Linux";
+#else
+  NSString *platform = @"macOS";
+#endif
+
+  for (NSDictionary *scheme in schemes)
+  {
+    if ([[scheme objectForKey:@"Name"] isEqual:savedScheme])
+    {
+      runTarget = [scheme objectForKey:@"RunTarget"];
+      break;
+    }
+  }
+  for (NSDictionary *target in targets)
+  {
+    if (runTarget && [[target objectForKey:@"name"] isEqual:runTarget])
+    {
+      return target;
+    }
+  }
+  for (NSDictionary *target in targets)
+  {
+    if ([PlatformOfRawTarget(target, objects) isEqual:platform])
+    {
+      return target;
+    }
+  }
+  return [targets objectAtIndex:0];
+}
+
 + (NSDictionary *)projectAtPath:(NSString *)path error:(NSString **)error
 {
   if (error) *error = nil;
@@ -256,33 +297,27 @@ static NSString *PlatformOfRawTarget(NSDictionary *target, NSDictionary *objects
           (![settings objectForKey:@"TargetName"] || [[target objectForKey:@"name"] isEqual:[settings objectForKey:@"TargetName"]]))
         [targets addObject:target];
     }
-    if ([targets count] > 1)
+    if ([targets count] == 0)
     {
-      /* An application with a Mac and a Linux target: the one for this
-       * computer. */
-#ifdef GNUSTEP
-      NSString *platform = @"Linux";
-#else
-      NSString *platform = @"macOS";
-#endif
-      NSMutableArray *own = [NSMutableArray array];
-      for (NSDictionary *target in targets)
-        if ([PlatformOfRawTarget(target, objects) isEqual:platform]) [own addObject:target];
-      if ([own count] == 1) targets = own;
+      if ([settings objectForKey:@"TargetName"])
+        [NSException raise:@"XcodeImport" format:@"The project has no application target named %@ (TargetName in %@).",
+                     [settings objectForKey:@"TargetName"], settingsPath];
+      [NSException raise:@"XcodeImport" format:@"The project has no application target."];
     }
-    if ([targets count] != 1)
-      [NSException raise:@"XcodeImport" format:@"Expected one application target (found %lu). Select an application target with TargetName in GNUstep/ProjectCenter.plist.", (unsigned long)[targets count]];
+    NSDictionary *target = [targets count] == 1 ? [targets objectAtIndex:0]
+      : PreferredApplicationTarget(targets, objects, [self schemesOfProjectAtPath:path],
+                                   [SavedSelection(path) objectForKey:@"Scheme"]);
     /* BuildScript, Executable and Theme may be build settings of the Linux
      * target by now. */
     settings = [self GNUstepSettingsOfProjectAtPath:path];
-    NSDictionary *target = [targets objectAtIndex:0];
     if (![[target objectForKey:@"name"] isKindOfClass:[NSString class]] || ![[target objectForKey:@"name"] length])
       [NSException raise:@"XcodeImport" format:@"The application target has no name."];
     NSMutableDictionary *paths = [NSMutableDictionary dictionary];
     NSDictionary *mainGroup = ReadGroup([project objectForKey:@"mainGroup"], root, root, objects, paths, [NSMutableSet set]);
     NSMutableDictionary *result = [NSMutableDictionary dictionaryWithObjectsAndKeys:
                                    path, PCXcodeProjectMarker, @"Application", @"PROJECT_TYPE",
-                                   (SupportsGNUstep(target, objects) ? [target objectForKey:@"productName"] ?: [target objectForKey:@"name"] : [target objectForKey:@"name"]), @"PROJECT_NAME", nil];
+                                   (SupportsGNUstep(target, objects) ? [target objectForKey:@"productName"] ?: [target objectForKey:@"name"] : [target objectForKey:@"name"]), @"PROJECT_NAME",
+                                   [target objectForKey:@"name"], @"XCODE_TARGET", nil];
     /* The navigator shows Xcode's own group hierarchy. */
     NSArray *groups = [mainGroup objectForKey:@"Children"];
     [result setObject:(groups ? groups : [NSArray array]) forKey:@"XCODE_GROUPS"];
@@ -1564,7 +1599,7 @@ static NSDictionary *SavedSelection(NSString *path)
 + (NSDictionary *)buildSelectionForProject:(NSDictionary *)projectDict
 {
   NSString     *path = [projectDict objectForKey:PCXcodeProjectMarker];
-  NSString     *application = [projectDict objectForKey:@"PROJECT_NAME"];
+  NSString     *application = [projectDict objectForKey:@"XCODE_TARGET"];
   NSArray      *schemes;
   NSArray      *configurations;
   NSArray      *destinations = [self runDestinations];
@@ -1576,6 +1611,10 @@ static NSDictionary *SavedSelection(NSString *path)
   if (path == nil)
   {
     return nil;
+  }
+  if (application == nil)
+  {
+    application = [projectDict objectForKey:@"PROJECT_NAME"];
   }
   schemes = [self schemesOfProjectAtPath:path];
   configurations = [self configurationsOfProjectAtPath:path];

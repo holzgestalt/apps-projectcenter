@@ -6,6 +6,11 @@
 
 /* Read-only project metadata adapter. Source files remain editable. */
 @interface PCXcodeProject : NSObject
+/* The project dictionary for one application target of the project: of
+ * several, the run target of the scheme chosen last, else the first for this
+ * computer, else the first (a TargetName in GNUstep/ProjectCenter.plist
+ * limits it to that one). XCODE_TARGET is that target's name; PROJECT_NAME
+ * is its product name for a Linux target, else the target's name. */
 + (NSDictionary *)projectAtPath:(NSString *)path error:(NSString **)error;
 /* A read-only description of the project for the project editor:
  * {Name, Identifier, Format, DevelopmentRegion, KnownRegions, Configurations, Targets}.

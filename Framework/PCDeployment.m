@@ -756,7 +756,8 @@ static NSString *Expanded(NSString *value, NSDictionary *settings)
 + (NSDictionary *)productOfProject:(NSDictionary *)projectDict
 {
   NSString            *path = [projectDict objectForKey:@"XCODE_PROJECT_PATH"];
-  NSString            *targetName = [projectDict objectForKey:@"PROJECT_NAME"];
+  NSString            *targetName = [projectDict objectForKey:@"XCODE_TARGET"]
+                                     ?: [projectDict objectForKey:@"PROJECT_NAME"];
   NSDictionary        *overview = path ? [PCXcodeProject overviewOfProjectAtPath:path error:NULL] : nil;
   NSMutableDictionary *settings = [NSMutableDictionary dictionary];
   NSDictionary        *target = nil;

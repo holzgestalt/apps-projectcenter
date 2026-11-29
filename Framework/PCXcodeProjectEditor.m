@@ -288,6 +288,7 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
   if (selectedName == nil || selection == nil)
   {
     selectedName = [[[PCXcodeProject buildSelectionForProject:[project projectDict]] objectForKey:@"Scheme"] objectForKey:@"RunTarget"]
+      ?: [[project projectDict] objectForKey:@"XCODE_TARGET"]
       ?: [[project projectDict] objectForKey:@"PROJECT_NAME"];
     index = -1;
   }
@@ -478,7 +479,8 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
      * target ProjectCenter builds. */
     NSDictionary        *linuxTarget = [PCXcodeProject linuxTargetOfOverview:overview];
     BOOL                built = linuxTarget ? [[linuxTarget objectForKey:@"Identifier"] isEqual:[selection objectForKey:@"Identifier"]]
-                                      : [name isEqual:[[project projectDict] objectForKey:@"PROJECT_NAME"]];
+                                      : [name isEqual:([[project projectDict] objectForKey:@"XCODE_TARGET"]
+                                                       ?: [[project projectDict] objectForKey:@"PROJECT_NAME"])];
 
     if (![settings objectForKey:@"TARGET_NAME"]) [settings setObject:name forKey:@"TARGET_NAME"];
     productName = Expanded([settings objectForKey:@"PRODUCT_NAME"] ? [settings objectForKey:@"PRODUCT_NAME"]

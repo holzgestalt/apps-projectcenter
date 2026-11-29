@@ -126,11 +126,16 @@ interpret target membership exclusions as a filter. Hidden files and symlinks
 inside synchronized folders are skipped. Asset catalogs remain single entries.
 SDK/build-product references and unresolved build-setting paths are omitted.
 
-One application target must be selected. A project containing one application
-target works immediately (test and aggregate targets do not count). For several
-application targets, select one with `TargetName` below. Framework/tool-only
-projects, `.xcworkspace`, build-setting expansion, Swift packages and Xcode
-project editing beyond the General pane are not implemented.
+A project needs at least one application target (test and aggregate targets
+do not count). With several, such as a target duplicated in Xcode, the project
+opens with the run target of the scheme last chosen in the toolbar; without one,
+with the first target for this computer (a Linux target on GNUstep, a Mac
+target on macOS), else the first application target. Choose another with the
+toolbar's scheme menu; the choice is kept in the user defaults, not in the
+project. A `TargetName` in an older `GNUstep/ProjectCenter.plist` still limits
+the project to that target. Framework/tool-only projects, `.xcworkspace`,
+build-setting expansion, Swift packages and Xcode project editing beyond the
+General pane are not implemented.
 
 ## Project and targets
 
