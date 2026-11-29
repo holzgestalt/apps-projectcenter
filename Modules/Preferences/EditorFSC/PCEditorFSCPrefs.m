@@ -211,7 +211,7 @@
   currentForegroundColor = [prefs colorForKey:EditorForegroundColor defaultValue:[NSColor blackColor]];
   [foregroundColorWell setColor:currentForegroundColor];
   
-  currentBackgroundColor = [prefs colorForKey:EditorBackgroundColor defaultValue:[NSColor colorWithCalibratedWhite:0.9 alpha:0]];
+  currentBackgroundColor = [prefs colorForKey:EditorBackgroundColor defaultValue:[NSColor whiteColor]];
   [backgroundColorWell setColor:currentBackgroundColor];
   
   currentSelectionColor = [prefs colorForKey:EditorSelectionColor defaultValue:[NSColor darkGrayColor]];
