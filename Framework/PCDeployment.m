@@ -51,6 +51,17 @@ static NSDictionary *Choice(NSString *key, NSString *title, NSArray *choices, NS
           choices, @"Choices", help, @"Help", nil];
 }
 
+/* The GNUstep theme a platform's application is built and run with: the
+ * editor offers the installed ones. Empty is the application's own default.
+ * There is no Native: a Mac target, built with Xcode, has the native UI. */
+static NSDictionary *ThemeField(void)
+{
+  return [NSDictionary dictionaryWithObjectsAndKeys:@"Theme", @"Key", @"Theme", @"Title", @"Theme", @"Type",
+          @"The GNUstep theme the application is built with for this platform (Archive), and run "
+          @"with when Build and Run use this computer's GNUstep on this system. Application "
+          @"Default uses the application's own default. Rebuild after changing it.", @"Help", nil];
+}
+
 static NSArray *Architectures(NSString *kind)
 {
   if ([kind isEqual:@"Debian"]) return @[@"amd64", @"arm64", @"armhf", @"i386", @"riscv64"];
@@ -80,10 +91,16 @@ static NSString *ArchitectureOfMachine(NSString *kind, NSString *machine)
 /* docker run --platform for an architecture of any kind. */
 static NSString *ContainerPlatform(NSString *architecture)
 {
-  NSDictionary *platforms = @{@"amd64": @"linux/amd64", @"x86_64": @"linux/amd64",
-                              @"arm64": @"linux/arm64", @"aarch64": @"linux/arm64",
-                              @"armhf": @"linux/arm/v7", @"i386": @"linux/386", @"i686": @"linux/386",
-                              @"riscv64": @"linux/riscv64"};
+  NSDictionary *platforms = @{
+    @"amd64": @"linux/amd64",
+    @"x86_64": @"linux/amd64",
+    @"arm64": @"linux/arm64",
+    @"aarch64": @"linux/arm64",
+    @"armhf": @"linux/arm/v7",
+    @"i386": @"linux/386",
+    @"i686": @"linux/386",
+    @"riscv64": @"linux/riscv64"
+  };
 
   return [platforms objectForKey:architecture];
 }
@@ -93,8 +110,14 @@ static NSString *ContainerPlatform(NSString *architecture)
  * and Linux tarballs, which run on Debian's glibc, Fedora for RPMs. */
 static NSString *ToolchainDistribution(NSString *kind)
 {
-  if ([kind isEqual:@"Debian"] || [kind isEqual:@"Linux"]) return @"debian";
-  if ([kind isEqual:@"RPM"]) return @"fedora";
+  if ([kind isEqual:@"Debian"] || [kind isEqual:@"Linux"])
+  {
+    return @"debian";
+  }
+  if ([kind isEqual:@"RPM"])
+  {
+    return @"fedora";
+  }
   return nil;
 }
 
@@ -186,18 +209,23 @@ static NSString *RootPath(NSString *path, NSString *root)
 
 + (NSArray *)kinds
 {
-  return @[Kind(@"macOS", @"macOS", @"Application, as a zip archive or disk image", @"macOS"),
-           Kind(@"Debian", @"Debian / Ubuntu", @".deb package", @"Linux"),
-           Kind(@"RPM", @"Fedora / openSUSE", @".rpm package", @"Linux"),
-           Kind(@"Linux", @"Linux", @".tar.gz archive of the application", @"Linux"),
-           Kind(@"Windows", @"Windows", @".zip archive of the application", @"Windows")];
+  return @[
+    Kind(@"macOS", @"macOS", @"Application, as a zip archive or disk image", @"macOS"),
+    Kind(@"Debian", @"Debian / Ubuntu", @".deb package", @"Linux"),
+    Kind(@"RPM", @"Fedora / openSUSE", @".rpm package", @"Linux"),
+    Kind(@"Linux", @"Linux", @".tar.gz archive of the application", @"Linux"),
+    Kind(@"Windows", @"Windows", @".zip archive of the application", @"Windows")
+  ];
 }
 
 + (NSDictionary *)kindNamed:(NSString *)kind
 {
   for (NSDictionary *entry in [self kinds])
   {
-    if ([[entry objectForKey:@"Kind"] isEqual:kind]) return entry;
+    if ([[entry objectForKey:@"Kind"] isEqual:kind])
+    {
+      return entry;
+    }
   }
   return nil;
 }
@@ -238,6 +266,7 @@ static NSString *RootPath(NSString *path, NSString *root)
                              @[@"Container", @"Container"]],
                            @"Native builds with this computer's GNUstep; Cross Toolchain with a GNUstep "
                            @"made for the target; Container in a Docker or Podman container.")];
+  [fields addObject:ThemeField()];
   [fields addObject:Text(@"Configuration", @"Configuration",
                          @"Debug builds with debug=yes, any other configuration with debug=no.")];
   [fields addObject:Text(@"Toolchain", @"Toolchain",
@@ -342,7 +371,9 @@ static NSString *RootPath(NSString *path, NSString *root)
 
   for (NSDictionary *entry in [self kinds])
   {
-    if ([[entry objectForKey:@"Platform"] isEqual:platform]) [kinds addObject:[entry objectForKey:@"Kind"]];
+    if ([[entry objectForKey:@"Platform"] isEqual:platform]) {
+      [kinds addObject:[entry objectForKey:@"Kind"]];
+    }
   }
   return kinds;
 }
@@ -415,18 +446,21 @@ static NSString *TargetArchitectures(NSDictionary *target)
 
 + (NSArray *)deploymentsOfTarget:(NSDictionary *)target
 {
-  NSString       *platform = [PCXcodeProject platformOfTarget:target];
   NSMutableArray *deployments = [NSMutableArray array];
-
   if (target == nil) return deployments;
+
+  NSString       *platform = [PCXcodeProject platformOfTarget:target];
   if ([platform isEqual:@"macOS"])
   {
-    [deployments addObject:@{@"Kind": @"macOS", @"Enabled": @"YES",
-                             @"Target": [target objectForKey:@"Name"],
-                             @"Architectures": TargetArchitectures(target)}];
+    [deployments addObject:@{
+      @"Kind": @"macOS",
+      @"Enabled": @"YES",
+      @"Target": [target objectForKey:@"Name"],
+      @"Architectures": TargetArchitectures(target)
+    }];
     return deployments;
   }
-  if (![platform isEqual:@"Linux"]) return deployments;
+  if (![platform isEqual:@"gnustep"]) return deployments;
   for (NSString *kind in [self distributionsOfTarget:target])
   {
     NSMutableDictionary *deployment = [NSMutableDictionary dictionaryWithObjectsAndKeys:
@@ -832,7 +866,10 @@ static NSString *PackageName(NSString *name)
   NSString *kind = [deployment objectForKey:@"Kind"];
   NSString *platform = [[self kindNamed:kind] objectForKey:@"Platform"];
 
-  if ([key isEqual:@"Name"]) return [[self kindNamed:kind] objectForKey:@"Title"];
+  if ([key isEqual:@"Name"])
+  {
+    return [[self kindNamed:kind] objectForKey:@"Title"];
+  }
   if ([key isEqual:@"Enabled"] || [key isEqual:@"AutomaticDependencies"] || [key isEqual:@"Launcher"]
       || [key isEqual:@"IncludeLibraries"] || [key isEqual:@"IncludeGNUstep"])
   {
@@ -979,6 +1016,63 @@ static NSString *PackageName(NSString *name)
 }
 
 // --- This computer
+
+/* The kind of this system: macOS, Windows, or on Linux, Debian for Debian,
+ * Ubuntu and their derivatives, RPM for Fedora, openSUSE and Red Hat's, and
+ * Linux for the others (from /etc/os-release). */
++ (NSString *)hostKind
+{
+  NSString *platform = [self hostPlatform];
+  NSString *release;
+  NSMutableSet *words = [NSMutableSet set];
+
+  if (![platform isEqual:@"Linux"]) return platform;
+  release = [NSString stringWithContentsOfFile:@"/etc/os-release" encoding:NSUTF8StringEncoding error:NULL];
+  for (NSString *line in [release componentsSeparatedByString:@"\n"])
+  {
+    if ([line hasPrefix:@"ID="] || [line hasPrefix:@"ID_LIKE="])
+    {
+      NSString *value = [[line substringFromIndex:[line rangeOfString:@"="].location + 1]
+                         stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"\"' "]];
+
+      [words addObjectsFromArray:[[value lowercaseString] componentsSeparatedByString:@" "]];
+    }
+  }
+  if ([words containsObject:@"debian"] || [words containsObject:@"ubuntu"]) return @"Debian";
+  for (NSString *word in words)
+  {
+    if ([word isEqual:@"fedora"] || [word isEqual:@"rhel"] || [word isEqual:@"centos"]
+        || [word hasPrefix:@"suse"] || [word hasPrefix:@"opensuse"])
+    {
+      return @"RPM";
+    }
+  }
+  return @"Linux";
+}
+
++ (NSDictionary *)deploymentOfTarget:(NSDictionary *)target forKind:(NSString *)hostKind
+{
+  NSArray *deployments = [self deploymentsOfTarget:target];
+
+  for (NSDictionary *deployment in deployments)
+  {
+    if ([[deployment objectForKey:@"Kind"] isEqual:hostKind]) return deployment;
+  }
+  /* The Linux tarball fits any Linux system. */
+  if ([[[self kindNamed:hostKind] objectForKey:@"Platform"] isEqual:@"Linux"])
+  {
+    for (NSDictionary *deployment in deployments)
+    {
+      if ([[deployment objectForKey:@"Kind"] isEqual:@"Linux"]) return deployment;
+    }
+  }
+  return nil;
+}
+
++ (NSDictionary *)nativeDeploymentOfTarget:(NSDictionary *)target
+{
+  return [self deploymentOfTarget:target forKind:[self hostKind]];
+}
 
 + (NSString *)hostPlatform
 {
@@ -1316,7 +1410,7 @@ static void AppendGNUstepBuild(NSMutableString *s, NSDictionary *deployment, NSD
   {
     /* ProjectCenter's compiler, as Build uses it: the target's sources and
      * settings from the Xcode project, no GNUmakefile. */
-    NSString *theme = Trimmed([projectDict objectForKey:@"XCODE_Theme"]);
+    NSString *theme = Trimmed([PCDeployment valueForKey:@"Theme" ofDeployment:deployment project:projectDict]);
 
     [s appendFormat:@"python3 \"$ROOT/build/Deployment/pc-xcode-build.py\" --project %@ --configuration %@",
      RootPath([projectDict objectForKey:@"XCODE_PROJECT_PATH"], root), SQ(configuration)];
@@ -1326,6 +1420,11 @@ static void AppendGNUstepBuild(NSMutableString *s, NSDictionary *deployment, NSD
   }
   else
   {
+    NSString *theme = Trimmed([PCDeployment valueForKey:@"Theme" ofDeployment:deployment project:projectDict]);
+
+    /* The platform's theme, as Build passes it. */
+    [s appendString:[theme length] ? [NSString stringWithFormat:@"GNUSTEP_APPLICATION_THEME=%@ ", SQ(theme)]
+                                   : @"env -u GNUSTEP_APPLICATION_THEME "];
     if (script)
     {
       [s appendFormat:@"/bin/bash %@ all", RootPath(script, root)];

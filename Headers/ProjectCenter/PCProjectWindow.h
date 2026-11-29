@@ -58,7 +58,8 @@
   NSSplitView *v_split;
 
   NSBox       *customView;
-  NSView      *navigatorArea;    // tab selector above the navigators
+  NSView      *editorArea;       // the editor tabs above customView
+  NSVisualEffectView *navigatorArea; // sidebar: tab selector above the navigators
   NSSegmentedControl *navigatorSelector;
   NSTabView   *navigatorTabs;
   id          breakpointNavigator;

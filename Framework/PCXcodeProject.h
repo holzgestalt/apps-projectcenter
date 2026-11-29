@@ -54,6 +54,15 @@
  * configuration that has it; a list is joined with spaces. nil if none has
  * it. Only the target's own settings, not the project's. */
 + (NSString *)buildSetting:(NSString *)key ofTarget:(NSDictionary *)target;
+/* Makes a target build for a platform of +platformOfTarget:, in every
+ * configuration: Linux (GNUstep) sets SDKROOT and SUPPORTED_PLATFORMS to
+ * gnustep; macOS removes both, so the project's SDK applies, or sets
+ * SDKROOT to macosx where the project has another. Other platforms are
+ * refused. */
++ (BOOL)setPlatform:(NSString *)platform
+           ofTarget:(NSDictionary *)target
+    ofProjectAtPath:(NSString *)path
+              error:(NSString **)error;
 /* Sets (empty or nil: removes) a build setting in every configuration of
  * a target. */
 + (BOOL)setBuildSetting:(NSString *)key
@@ -62,17 +71,17 @@
         ofProjectAtPath:(NSString *)path
                   error:(NSString **)error;
 
-/* GNUstep settings, keys TargetName, BuildScript, Executable and Theme, all
- * strings as written (paths not resolved). BuildScript, Executable and Theme
- * are build settings of the Linux target (GNUSTEP_BUILD_SCRIPT,
- * GNUSTEP_EXECUTABLE, GNUSTEP_THEME); without a Linux target, and for
+/* GNUstep settings, keys TargetName, BuildScript and Executable, all
+ * strings as written (paths not resolved). BuildScript and Executable are
+ * build settings of the Linux target (GNUSTEP_BUILD_SCRIPT,
+ * GNUSTEP_EXECUTABLE); without a Linux target, and for
  * values from before, they are in GNUstep/ProjectCenter.plist beside the
  * .xcodeproj, ProjectCenter's own file. The Linux target's value wins.
  * +projectAtPath:error: puts them in the project dictionary as
  * XCODE_<Key>, with paths resolved. */
 + (NSDictionary *)GNUstepSettingsOfProjectAtPath:(NSString *)path;
 /* Sets one of them; an empty or nil value removes it. With a Linux target,
- * BuildScript, Executable and Theme go into it and out of the plist file;
+ * BuildScript and Executable go into it and out of the plist file;
  * the plist file is created when needed and removed when no setting is
  * left. */
 + (BOOL)setGNUstepSetting:(NSString *)value
@@ -94,8 +103,13 @@
 + (void)forgetInstalledThemes;
 /* Legacy bundle discovery, retained for older project metadata/tools. */
 + (NSArray *)themesInLibraries:(NSArray *)libraries;
-/* Arguments for running the application with the project's Theme on
- * GNUstep (-GSTheme Name), or an empty array. */
+/* The theme a native Build and Run use: the Theme of the run target's
+ * Deployment platform for this system (+[PCDeployment
+ * nativeDeploymentOfTarget:]), nil for none, the application's default. On
+ * the Mac (My Mac (GNUstep)) that is macOS's: none. */
++ (NSString *)themeForProject:(NSDictionary *)projectDict;
+/* Arguments for running the application with that theme on GNUstep
+ * (-GSTheme Name), or an empty array. */
 + (NSArray *)launchArgumentsForProject:(NSDictionary *)projectDict;
 
 /* Schemes, configurations and run destinations, as Xcode's toolbar offers
@@ -146,8 +160,9 @@
 /* The environment after sourcing GNUstep.sh, or nil. */
 + (NSDictionary *)GNUstepEnvironmentForMakefiles:(NSString *)makefiles;
 + (NSDictionary *)GNUstepEnvironment;
-/* Build environment including the project's application-linked Theme. An
- * unset Theme removes an inherited override so the application's default wins. */
+/* Build environment including the application-linked theme
+ * (+themeForProject:). Without one, an inherited override is removed so
+ * the application's default wins. */
 + (NSDictionary *)buildEnvironmentForProject:(NSDictionary *)projectDict;
 + (NSDictionary *)buildEnvironmentForProject:(NSDictionary *)projectDict
                             baseEnvironment:(NSDictionary *)environment;

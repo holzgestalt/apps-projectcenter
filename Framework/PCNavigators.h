@@ -19,6 +19,13 @@
 /* Describe the layout of a navigator's icon and label. */
 void PCAlignNavigatorCell(NSTableCellView *cell);
 
+/* Make a sidebar table or outline a source list. It says so through the standard
+ * AppKit API, selectionHighlightStyle (and on Cocoa the table's style), so
+ * that a theme can draw the platform's sidebar (GTK's navigation-sidebar,
+ * say); on macOS it is the system's source list, over the sidebar material
+ * of the navigator area. */
+void PCMakeSourceList(NSTableView *table, NSScrollView *scrollView);
+
 /* One row in a navigator outline. */
 @interface PCNavigatorItem : NSObject
 {
@@ -52,6 +59,9 @@ void PCAlignNavigatorCell(NSTableCellView *cell);
 - (NSArray *)rootItems;
 - (void)reloadItems;
 - (void)selectionDidChange:(PCNavigatorItem *)item;
+/* The text that Copy puts on the pasteboard for the selected rows, or nil
+ * (the default) when they can't be copied. */
+- (NSString *)textForCopyingItems:(NSArray *)items;
 - (void)_reloadOutlineExpandingAll;
 @end
 

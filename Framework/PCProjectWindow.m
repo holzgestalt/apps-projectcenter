@@ -92,6 +92,38 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 - (void)resizeHorizontalSubiewsWithOldSize:(NSSize)oldSize;
 @end
 
+// ============================================================================
+// ==== Editor area
+// ============================================================================
+
+/* The editor tabs (PCProjectLoadedFiles' tab bar) above the editor box; while
+ * no file is open the bar is hidden and the editor takes all of it. */
+@interface PCEditorAreaView : NSView
+{
+  @public
+  NSView *tabBar;   // not retained, subviews
+  NSView *content;
+}
+@end
+
+@implementation PCEditorAreaView
+
+- (BOOL)isFlipped
+{
+  return YES;
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)oldSize
+{
+  NSRect  bounds = [self bounds];
+  CGFloat barHeight = (tabBar && ![tabBar isHidden]) ? NSHeight([tabBar frame]) : 0;
+
+  [tabBar setFrame:NSMakeRect(0, 0, NSWidth(bounds), NSHeight([tabBar frame]))];
+  [content setFrame:NSMakeRect(0, barHeight, NSWidth(bounds), MAX(0, NSHeight(bounds) - barHeight))];
+}
+
+@end
+
 @implementation PCProjectWindow
 
 // ============================================================================
@@ -116,8 +148,21 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   [contentSplit setDividerStyle:NSSplitViewDividerStyleThin];
   [contentSplit setDelegate:self];
   [contentSplit setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
-  [contentSplit addSubview:customView];
+  editorArea = [[PCEditorAreaView alloc] initWithFrame:[customView frame]];
+  [editorArea setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+  [editorArea addSubview:customView];
+  ((PCEditorAreaView *)editorArea)->content = customView;
   RELEASE(customView);
+  if ([[project projectLoadedFiles] tabBarView])
+  {
+    NSView *tabBar = [[project projectLoadedFiles] tabBarView];
+
+    [editorArea addSubview:tabBar];
+    ((PCEditorAreaView *)editorArea)->tabBar = tabBar;
+  }
+  [editorArea resizeSubviewsWithOldSize:[editorArea bounds].size];
+  [contentSplit addSubview:editorArea];
+  RELEASE(editorArea);
 
   bottomView = [[NSBox alloc] initWithFrame:NSMakeRect(0,0,562,220)];
   [bottomView setTitlePosition:NSNoTitle];
@@ -145,8 +190,13 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   NSArray *views;
   NSInteger i;
 
-  navigatorArea = [[NSView alloc] initWithFrame:frame];
+  /* The sidebar: a visual effect view with the sidebar material, which a
+   * theme can draw as its platform's sidebar; its outlines are source lists
+   * (PCMakeSourceList). */
+  navigatorArea = [[NSVisualEffectView alloc] initWithFrame:frame];
   [navigatorArea setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+  [navigatorArea setMaterial:NSVisualEffectMaterialSidebar];
+  [navigatorArea setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
 
   navigatorSelector = [[[NSSegmentedControl alloc] initWithFrame:
                         NSMakeRect(8, NSHeight(frame) - 30, 160, 24)] autorelease];
@@ -176,6 +226,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   navigatorTabs = [[[NSTabView alloc] initWithFrame:
                     NSMakeRect(0, 0, NSWidth(frame), NSHeight(frame) - 36)] autorelease];
   [navigatorTabs setTabViewType:NSNoTabsNoBorder];
+  [navigatorTabs setDrawsBackground:NO];
   [navigatorTabs setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
   breakpointNavigator = [[PCBreakpointNavigator alloc] initWithProject:project];
   debugNavigator = [[PCDebugNavigator alloc] initWithProject:project];
@@ -678,13 +729,6 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   browserView = navigatorArea;
   [v_split addSubview:browserView];
 
-  /*
-   * LoadedFiles
-   */
-  if (![prefs boolForKey:UseTearOffWindows])
-  {
-    [self showProjectLoadedFiles:self];
-  }
 
   [h_split addSubview:v_split];
   RELEASE(v_split);
@@ -948,40 +992,18 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   }
 }
 
+/* The open files are the editor's tabs (PCProjectLoadedFiles' tab bar,
+ * above the editor). With tear-off windows they are also listed in the
+ * Loaded Files panel. */
 - (void)showProjectLoadedFiles:(id)sender
 {
   id <PCPreferences> prefs = [[project projectManager] prefController];
   NSPanel            *panel = [[project projectManager] loadedFilesPanel];
-  PCProject          *rootActiveProject;
-  NSScrollView       *componentView;
 
-  rootActiveProject = [[project projectManager] rootActiveProject];
-  componentView = (NSScrollView *)[[project projectLoadedFiles] componentView];
-
-  //  PCLogInfo(self, @"showProjectLoadedFiles");
-
-  /* No border: docked, the split view's divider separates it. */
-  [componentView setBorderType:NSNoBorder];
-  if ([prefs boolForKey:UseTearOffWindows])
+  if ([prefs boolForKey:UseTearOffWindows]
+      && [[project projectManager] rootActiveProject] == project)
   {
-    [componentView removeFromSuperview];
-    if (rootActiveProject == project)
-    {
-      [panel orderFront:nil];
-    }
-    [v_split adjustSubviews];
-  }
-  else
-  {
-    if ((rootActiveProject == project) && panel && [panel isVisible])
-    {
-      [panel close];
-    }
-
-    // Preserve width of view in panel
-    //      [componentView setFrame:NSMakeRect(0,0,128,130)];
-    [v_split addSubview:componentView];
-    [v_split adjustSubviews];
+    [panel orderFront:nil];
   }
 }
 
@@ -1153,11 +1175,6 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
     {
       [self showProjectLaunch:self];
     }
-    // Loaded Files
-    if ([[v_split subviews] count] == 2)
-    {
-      [self showProjectLoadedFiles:self];
-    }
     [loadedFilesButton setEnabled:YES];
   }
   else
@@ -1174,11 +1191,6 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
     if ([launchPanel isVisible] == YES)
     {
       [self showProjectLaunch:self];
-    }
-    // Loaded Files
-    if ([[v_split subviews] count] == 1)
-    {
-      [self showProjectLoadedFiles:self];
     }
     [loadedFilesButton setEnabled:NO];
   }
@@ -1421,11 +1433,11 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
 // Content: the editor takes what the bottom area leaves.
 - (void)resizeContentSubviews
 {
-  if (!contentSplit || !customView) return;
+  if (!contentSplit || !editorArea) return;
   NSSize size = [contentSplit bounds].size;
   if (![self isBottomAreaVisible])
   {
-    [customView setFrame:NSMakeRect(0,0,size.width,size.height)];
+    [editorArea setFrame:NSMakeRect(0,0,size.width,size.height)];
     return;
   }
   CGFloat divider = [contentSplit dividerThickness];
@@ -1434,7 +1446,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   height = MAX(0,MIN(MAX(80,height),size.height - divider - 120));
   CGFloat editorHeight = MAX(0,size.height - divider - height);
   BOOL flipped = [contentSplit isFlipped];
-  [customView setFrame:NSMakeRect(0,flipped ? 0 : height + divider,size.width,editorHeight)];
+  [editorArea setFrame:NSMakeRect(0,flipped ? 0 : height + divider,size.width,editorHeight)];
   [bottomView setFrame:NSMakeRect(0,flipped ? editorHeight + divider : 0,size.width,height)];
 }
 

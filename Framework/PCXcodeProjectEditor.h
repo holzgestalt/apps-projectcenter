@@ -59,6 +59,7 @@
   IBOutlet NSTextField        *targetsField;
 
   IBOutlet NSView             *targetForm;
+  IBOutlet NSPopUpButton      *destinationPopUp;
   IBOutlet NSTextField        *targetNameField;
   IBOutlet NSTextField        *typeField;
   IBOutlet NSTextField        *productNameField;
@@ -77,7 +78,6 @@
   IBOutlet NSView             *gnustepSection;
   IBOutlet NSTextField        *buildScriptField;
   IBOutlet NSTextField        *executableField;
-  IBOutlet NSPopUpButton      *themePopUp;
   IBOutlet PCDeploymentEditor *deploymentEditor;
 }
 
@@ -96,14 +96,17 @@
  * [Property, Value] rows follow. An editable row has a third element, the
  * edit: {Kind, Key} with Kind Setting (a build setting of every
  * Configurations identifier), Info (a key of the Info.plist File), Attribute
- * (of the project Object) or GNUstep (GNUstep/ProjectCenter.plist), and
+ * (of the project Object), GNUstep (GNUstep/ProjectCenter.plist) or
+ * Destination (the target's platform, +[PCXcodeProject
+ * setPlatform:ofTarget:ofProjectAtPath:error:]), and
  * Choices [[Title, Value]] when it has a fixed set of values. */
 - (NSArray *)generalRows;
 /* Saves the value of an editable row; nil or empty removes it. The pane is
  * read again afterwards. */
 - (BOOL)setGeneralValue:(NSString *)value atRow:(NSUInteger)index;
 /* Sets a GNUstep setting of the project (GNUstep/ProjectCenter.plist):
- * BuildScript, Executable or Theme; nil or empty removes it. */
+ * BuildScript or Executable; nil or empty removes it. The theme is a
+ * setting of each Deployment platform. */
 - (BOOL)setGNUstepSetting:(NSString *)value forKey:(NSString *)key;
 /* The Build Settings table: all the settings ([Setting, value per
  * configuration]). For a target that builds with GNUstep (Linux or

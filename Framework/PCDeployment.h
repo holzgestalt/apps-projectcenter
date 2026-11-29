@@ -24,6 +24,9 @@
  *   one's settings as GNUSTEP_<KIND>_<SETTING> (KIND being DEBIAN, RPM or
  *   TARBALL, SETTING the key in capitals: GNUSTEP_DEBIAN_PACKAGE_NAME).
  *   ARCHS (Architectures) holds the architectures of all its distributions.
+ * Each GNUstep platform has its own Theme (GNUSTEP_<KIND>_THEME), which
+ * Archive builds it with, and which a native Build and Run use on a system
+ * of its kind (+nativeDeploymentOfTarget:). macOS has none: native UI.
  * Settings are written into every configuration of the target, and only
  * when changed: one that is not there takes its default
  * (+defaultValueForKey:ofDeployment:project:). A deployment is a dictionary
@@ -55,7 +58,8 @@
 
 /* The settings of a kind, in the order the editor shows them:
  * {Section} starts a section; a field is {Key, Title, Type, Help} with Type
- * Text, Choice (and Choices [[Title, Value]]) or Check (YES or NO). */
+ * Text, Choice (and Choices [[Title, Value]]), Check (YES or NO) or Theme
+ * (a GNUstep theme, chosen from the installed ones; empty for none). */
 + (NSArray *)fieldsForKind:(NSString *)kind;
 /* The keys of the fields that the deployment's Build doesn't use. */
 + (NSSet *)unusedKeysOfDeployment:(NSDictionary *)deployment;
@@ -78,6 +82,16 @@
 + (NSArray *)deploymentsOfProjectAtPath:(NSString *)path;
 /* The deployments for the targets that the toolbar scheme archives. */
 + (NSArray *)deploymentsForProject:(NSDictionary *)project scheme:(NSDictionary *)scheme;
+
+/* The platform of the target that describes this computer's system, which a
+ * native Build and Run take their settings (Theme) from: the kind of
+ * +hostKind, or on Linux, the Linux tarball. nil when the target has none:
+ * on the Mac, a Mac target's macOS (whose UI is native) or nothing. */
++ (NSDictionary *)nativeDeploymentOfTarget:(NSDictionary *)target;
++ (NSDictionary *)deploymentOfTarget:(NSDictionary *)target forKind:(NSString *)hostKind;
+/* This system as a kind: macOS, Windows, or for Linux Debian, RPM or Linux
+ * (from /etc/os-release). */
++ (NSString *)hostKind;
 
 /* Edits, written into the target's build settings at once. An empty or nil
  * value removes the setting. */

@@ -38,10 +38,10 @@
                 <outlet property="tabs" destination="tabs31" id="o443"/>
                 <outlet property="targetConfigurationsField" destination="e357" id="o465"/>
                 <outlet property="targetForm" destination="v437" id="o472"/>
+                <outlet property="destinationPopUp" destination="e486" id="o474"/>
                 <outlet property="targetListArea" destination="v1" id="o438"/>
                 <outlet property="targetNameField" destination="e170" id="o453"/>
                 <outlet property="targetsField" destination="e150" id="o451"/>
-                <outlet property="themePopUp" destination="e420" id="o470"/>
                 <outlet property="typeField" destination="e180" id="o454"/>
                 <outlet property="versionField" destination="e235" id="o458"/>
                 <outlet property="view" destination="v60" id="o444"/>
@@ -626,11 +626,41 @@
             </constraints>
         </customView>
         <customView id="v437" userLabel="Target Form">
-            <rect key="frame" x="0.0" y="0.0" width="592" height="896"/>
+            <rect key="frame" x="0.0" y="0.0" width="592" height="935"/>
             <autoresizingMask key="autoresizingMask" widthSizable="YES"/>
             <subviews>
+                <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e480">
+                    <rect key="frame" x="18" y="895" width="556" height="16"/>
+                    <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="Supported Destinations" id="e481">
+                        <font key="font" metaFont="systemBold"/>
+                        <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                        <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                    </textFieldCell>
+                </textField>
+                <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e482">
+                    <rect key="frame" x="20" y="887" width="552" height="5"/>
+                </box>
+                <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e484">
+                    <rect key="frame" x="18" y="859" width="184" height="16"/>
+                    <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Destination" id="e485">
+                        <font key="font" metaFont="system"/>
+                        <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                        <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                    </textFieldCell>
+                </textField>
+                <popUpButton verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e486">
+                    <rect key="frame" x="209" y="855" width="266" height="24"/>
+                    <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" id="e487">
+                        <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                        <font key="font" metaFont="message"/>
+                        <menu key="menu" id="e488"/>
+                    </popUpButtonCell>
+                    <connections>
+                        <action selector="generalChoiceChanged:" target="-2" id="c489"/>
+                    </connections>
+                </popUpButton>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e161">
-                    <rect key="frame" x="18" y="856" width="556" height="16"/>
+                    <rect key="frame" x="18" y="826" width="556" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="Target" id="e162">
                         <font key="font" metaFont="systemBold"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -638,10 +668,10 @@
                     </textFieldCell>
                 </textField>
                 <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e166">
-                    <rect key="frame" x="20" y="850" width="552" height="5"/>
+                    <rect key="frame" x="20" y="820" width="552" height="5"/>
                 </box>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e172">
-                    <rect key="frame" x="18" y="825" width="184" height="16"/>
+                    <rect key="frame" x="18" y="795" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Target" id="e173">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -649,7 +679,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e170">
-                    <rect key="frame" x="210" y="825" width="364" height="16"/>
+                    <rect key="frame" x="210" y="795" width="364" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" id="e171">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -657,7 +687,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e182">
-                    <rect key="frame" x="18" y="798" width="184" height="16"/>
+                    <rect key="frame" x="18" y="768" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Type" id="e183">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -665,7 +695,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e180">
-                    <rect key="frame" x="210" y="798" width="364" height="16"/>
+                    <rect key="frame" x="210" y="768" width="364" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" id="e181">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -673,7 +703,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e194">
-                    <rect key="frame" x="18" y="770" width="184" height="16"/>
+                    <rect key="frame" x="18" y="740" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Product Name" id="e195">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -681,7 +711,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e190">
-                    <rect key="frame" x="212" y="766" width="360" height="24"/>
+                    <rect key="frame" x="212" y="736" width="360" height="24"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e193">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -693,7 +723,7 @@
                     </connections>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e202">
-                    <rect key="frame" x="18" y="737" width="556" height="16"/>
+                    <rect key="frame" x="18" y="707" width="556" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="Identity" id="e203">
                         <font key="font" metaFont="systemBold"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -701,10 +731,10 @@
                     </textFieldCell>
                 </textField>
                 <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e207">
-                    <rect key="frame" x="20" y="731" width="552" height="5"/>
+                    <rect key="frame" x="20" y="701" width="552" height="5"/>
                 </box>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e215">
-                    <rect key="frame" x="18" y="705" width="184" height="16"/>
+                    <rect key="frame" x="18" y="675" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Display Name" id="e216">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -712,7 +742,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e211">
-                    <rect key="frame" x="212" y="701" width="360" height="24"/>
+                    <rect key="frame" x="212" y="671" width="360" height="24"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e214">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -724,7 +754,7 @@
                     </connections>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e227">
-                    <rect key="frame" x="18" y="675" width="184" height="16"/>
+                    <rect key="frame" x="18" y="645" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Bundle Identifier" id="e228">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -732,7 +762,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e223">
-                    <rect key="frame" x="212" y="671" width="360" height="24"/>
+                    <rect key="frame" x="212" y="641" width="360" height="24"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e226">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -744,7 +774,7 @@
                     </connections>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e239">
-                    <rect key="frame" x="18" y="645" width="184" height="16"/>
+                    <rect key="frame" x="18" y="615" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Version" id="e240">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -752,7 +782,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e235">
-                    <rect key="frame" x="212" y="641" width="360" height="24"/>
+                    <rect key="frame" x="212" y="611" width="360" height="24"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e238">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -764,7 +794,7 @@
                     </connections>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e251">
-                    <rect key="frame" x="18" y="615" width="184" height="16"/>
+                    <rect key="frame" x="18" y="585" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Build" id="e252">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -772,7 +802,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e247">
-                    <rect key="frame" x="212" y="611" width="360" height="24"/>
+                    <rect key="frame" x="212" y="581" width="360" height="24"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e250">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -784,7 +814,7 @@
                     </connections>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e259">
-                    <rect key="frame" x="18" y="582" width="556" height="16"/>
+                    <rect key="frame" x="18" y="552" width="556" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="Deployment" id="e260">
                         <font key="font" metaFont="systemBold"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -792,10 +822,10 @@
                     </textFieldCell>
                 </textField>
                 <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e264">
-                    <rect key="frame" x="20" y="576" width="552" height="5"/>
+                    <rect key="frame" x="20" y="546" width="552" height="5"/>
                 </box>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e272">
-                    <rect key="frame" x="18" y="551" width="184" height="16"/>
+                    <rect key="frame" x="18" y="521" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Minimum macOS" id="e273">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -803,7 +833,7 @@
                     </textFieldCell>
                 </textField>
                 <popUpButton verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e268">
-                    <rect key="frame" x="209" y="547" width="266" height="24"/>
+                    <rect key="frame" x="209" y="517" width="266" height="24"/>
                     <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" id="e271">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="message"/>
@@ -814,7 +844,7 @@
                     </connections>
                 </popUpButton>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e284">
-                    <rect key="frame" x="18" y="524" width="184" height="16"/>
+                    <rect key="frame" x="18" y="494" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Main Interface" id="e285">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -822,7 +852,7 @@
                     </textFieldCell>
                 </textField>
                 <popUpButton verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e280">
-                    <rect key="frame" x="209" y="520" width="266" height="24"/>
+                    <rect key="frame" x="209" y="490" width="266" height="24"/>
                     <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" id="e283">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="message"/>
@@ -833,7 +863,7 @@
                     </connections>
                 </popUpButton>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e296">
-                    <rect key="frame" x="18" y="496" width="184" height="16"/>
+                    <rect key="frame" x="18" y="466" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Info.plist" id="e297">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -841,7 +871,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e292">
-                    <rect key="frame" x="212" y="492" width="360" height="24"/>
+                    <rect key="frame" x="212" y="462" width="360" height="24"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e295">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -853,7 +883,7 @@
                     </connections>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e304">
-                    <rect key="frame" x="18" y="463" width="556" height="16"/>
+                    <rect key="frame" x="18" y="433" width="556" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="App Icon" id="e305">
                         <font key="font" metaFont="systemBold"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -861,10 +891,10 @@
                     </textFieldCell>
                 </textField>
                 <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e309">
-                    <rect key="frame" x="20" y="457" width="552" height="5"/>
+                    <rect key="frame" x="20" y="427" width="552" height="5"/>
                 </box>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e317">
-                    <rect key="frame" x="18" y="432" width="184" height="16"/>
+                    <rect key="frame" x="18" y="402" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="App Icon" id="e318">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -872,7 +902,7 @@
                     </textFieldCell>
                 </textField>
                 <popUpButton verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e313">
-                    <rect key="frame" x="209" y="428" width="266" height="24"/>
+                    <rect key="frame" x="209" y="398" width="266" height="24"/>
                     <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" id="e316">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="message"/>
@@ -883,7 +913,7 @@
                     </connections>
                 </popUpButton>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e325">
-                    <rect key="frame" x="18" y="401" width="556" height="16"/>
+                    <rect key="frame" x="18" y="371" width="556" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="Frameworks and Libraries" id="e326">
                         <font key="font" metaFont="systemBold"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -891,10 +921,10 @@
                     </textFieldCell>
                 </textField>
                 <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e330">
-                    <rect key="frame" x="20" y="395" width="552" height="5"/>
+                    <rect key="frame" x="20" y="365" width="552" height="5"/>
                 </box>
                 <scrollView autohidesScrollers="YES" horizontalLineScroll="19" horizontalPageScroll="10" verticalLineScroll="19" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" translatesAutoresizingMaskIntoConstraints="NO" id="e334">
-                    <rect key="frame" x="212" y="294" width="360" height="96"/>
+                    <rect key="frame" x="212" y="264" width="360" height="96"/>
                     <clipView key="contentView" id="e339">
                         <rect key="frame" x="1" y="1" width="358" height="94"/>
                         <autoresizingMask key="autoresizingMask"/>
@@ -940,7 +970,7 @@
                     </tableHeaderView>
                 </scrollView>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e348">
-                    <rect key="frame" x="18" y="258" width="556" height="16"/>
+                    <rect key="frame" x="18" y="228" width="556" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="Build" id="e349">
                         <font key="font" metaFont="systemBold"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -948,10 +978,10 @@
                     </textFieldCell>
                 </textField>
                 <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e353">
-                    <rect key="frame" x="20" y="252" width="552" height="5"/>
+                    <rect key="frame" x="20" y="222" width="552" height="5"/>
                 </box>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e359">
-                    <rect key="frame" x="18" y="227" width="184" height="16"/>
+                    <rect key="frame" x="18" y="197" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Configurations" id="e360">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -959,7 +989,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e357">
-                    <rect key="frame" x="210" y="227" width="364" height="16"/>
+                    <rect key="frame" x="210" y="197" width="364" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" id="e358">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -967,7 +997,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e369">
-                    <rect key="frame" x="18" y="200" width="184" height="16"/>
+                    <rect key="frame" x="18" y="170" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Dependencies" id="e370">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -975,7 +1005,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e367">
-                    <rect key="frame" x="210" y="200" width="364" height="16"/>
+                    <rect key="frame" x="210" y="170" width="364" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" id="e368">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -983,7 +1013,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e379">
-                    <rect key="frame" x="18" y="173" width="184" height="16"/>
+                    <rect key="frame" x="18" y="143" width="184" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Build Tool" id="e380">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -991,7 +1021,7 @@
                     </textFieldCell>
                 </textField>
                 <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e377">
-                    <rect key="frame" x="210" y="173" width="364" height="16"/>
+                    <rect key="frame" x="210" y="143" width="364" height="16"/>
                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" id="e378">
                         <font key="font" metaFont="system"/>
                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -999,10 +1029,10 @@
                     </textFieldCell>
                 </textField>
                 <customView translatesAutoresizingMaskIntoConstraints="NO" id="v432" userLabel="GNUstep Section">
-                    <rect key="frame" x="0.0" y="42" width="592" height="124"/>
+                    <rect key="frame" x="0.0" y="42" width="592" height="94"/>
                     <subviews>
                         <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e387">
-                            <rect key="frame" x="18" y="100" width="556" height="16"/>
+                            <rect key="frame" x="18" y="70" width="556" height="16"/>
                             <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="GNUstep" id="e388">
                                 <font key="font" metaFont="systemBold"/>
                                 <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -1010,10 +1040,10 @@
                             </textFieldCell>
                         </textField>
                         <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="e392">
-                            <rect key="frame" x="20" y="94" width="552" height="5"/>
+                            <rect key="frame" x="20" y="64" width="552" height="5"/>
                         </box>
                         <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e400">
-                            <rect key="frame" x="18" y="68" width="184" height="16"/>
+                            <rect key="frame" x="18" y="38" width="184" height="16"/>
                             <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Build Script" id="e401">
                                 <font key="font" metaFont="system"/>
                                 <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -1021,7 +1051,7 @@
                             </textFieldCell>
                         </textField>
                         <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e396">
-                            <rect key="frame" x="212" y="64" width="360" height="24"/>
+                            <rect key="frame" x="212" y="34" width="360" height="24"/>
                             <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e399">
                                 <font key="font" metaFont="system"/>
                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -1033,7 +1063,7 @@
                             </connections>
                         </textField>
                         <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e412">
-                            <rect key="frame" x="18" y="38" width="184" height="16"/>
+                            <rect key="frame" x="18" y="8" width="184" height="16"/>
                             <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Executable" id="e413">
                                 <font key="font" metaFont="system"/>
                                 <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -1041,7 +1071,7 @@
                             </textFieldCell>
                         </textField>
                         <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e408">
-                            <rect key="frame" x="212" y="34" width="360" height="24"/>
+                            <rect key="frame" x="212" y="4" width="360" height="24"/>
                             <textFieldCell key="cell" lineBreakMode="truncatingMiddle" selectable="YES" editable="YES" borderStyle="bezel" drawsBackground="YES" id="e411">
                                 <font key="font" metaFont="system"/>
                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -1052,25 +1082,6 @@
                                 <outlet property="delegate" destination="-2" id="c410"/>
                             </connections>
                         </textField>
-                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="e424">
-                            <rect key="frame" x="18" y="9" width="184" height="16"/>
-                            <textFieldCell key="cell" lineBreakMode="truncatingMiddle" alignment="right" title="Theme" id="e425">
-                                <font key="font" metaFont="system"/>
-                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                            </textFieldCell>
-                        </textField>
-                        <popUpButton verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="e420">
-                            <rect key="frame" x="209" y="5" width="266" height="24"/>
-                            <popUpButtonCell key="cell" type="push" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" id="e423">
-                                <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
-                                <font key="font" metaFont="message"/>
-                                <menu key="menu" id="e421"/>
-                            </popUpButtonCell>
-                            <connections>
-                                <action selector="generalChoiceChanged:" target="-2" id="c422"/>
-                            </connections>
-                        </popUpButton>
                     </subviews>
                     <constraints>
                         <constraint firstItem="e387" firstAttribute="top" secondItem="v432" secondAttribute="top" constant="8" id="k389"/>
@@ -1091,17 +1102,23 @@
                         <constraint firstItem="e408" firstAttribute="top" secondItem="e396" secondAttribute="bottom" constant="6" id="k417"/>
                         <constraint firstItem="e408" firstAttribute="leading" secondItem="e412" secondAttribute="trailing" constant="12" id="k418"/>
                         <constraint firstAttribute="trailing" secondItem="e408" secondAttribute="trailing" constant="20" id="k419"/>
-                        <constraint firstItem="e424" firstAttribute="leading" secondItem="v432" secondAttribute="leading" constant="20" id="k426"/>
-                        <constraint firstItem="e424" firstAttribute="width" constant="180" id="k427"/>
-                        <constraint firstItem="e424" firstAttribute="centerY" secondItem="e420" secondAttribute="centerY" id="k428"/>
-                        <constraint firstItem="e420" firstAttribute="top" secondItem="e408" secondAttribute="bottom" constant="5" id="k429"/>
-                        <constraint firstItem="e420" firstAttribute="leading" secondItem="e424" secondAttribute="trailing" constant="9" id="k430"/>
-                        <constraint firstItem="e420" firstAttribute="width" constant="266" id="k431"/>
                     </constraints>
                 </customView>
             </subviews>
             <constraints>
-                <constraint firstItem="e161" firstAttribute="top" secondItem="v437" secondAttribute="top" constant="24" id="k163"/>
+                <constraint firstItem="e480" firstAttribute="top" secondItem="v437" secondAttribute="top" constant="24" id="k490"/>
+                <constraint firstItem="e480" firstAttribute="leading" secondItem="v437" secondAttribute="leading" constant="20" id="k491"/>
+                <constraint firstAttribute="trailing" secondItem="e480" secondAttribute="trailing" constant="20" id="k492"/>
+                <constraint firstItem="e482" firstAttribute="top" secondItem="e480" secondAttribute="bottom" constant="3" id="k493"/>
+                <constraint firstItem="e482" firstAttribute="leading" secondItem="v437" secondAttribute="leading" constant="20" id="k494"/>
+                <constraint firstAttribute="trailing" secondItem="e482" secondAttribute="trailing" constant="20" id="k495"/>
+                <constraint firstItem="e484" firstAttribute="leading" secondItem="v437" secondAttribute="leading" constant="20" id="k496"/>
+                <constraint firstItem="e484" firstAttribute="width" constant="180" id="k497"/>
+                <constraint firstItem="e484" firstAttribute="centerY" secondItem="e486" secondAttribute="centerY" id="k498"/>
+                <constraint firstItem="e486" firstAttribute="top" secondItem="e482" secondAttribute="bottom" constant="8" id="k499"/>
+                <constraint firstItem="e486" firstAttribute="leading" secondItem="e484" secondAttribute="trailing" constant="9" id="k500"/>
+                <constraint firstItem="e486" firstAttribute="width" constant="266" id="k501"/>
+                <constraint firstItem="e161" firstAttribute="top" secondItem="e486" secondAttribute="bottom" constant="13" id="k163"/>
                 <constraint firstItem="e161" firstAttribute="leading" secondItem="v437" secondAttribute="leading" constant="20" id="k164"/>
                 <constraint firstAttribute="trailing" secondItem="e161" secondAttribute="trailing" constant="20" id="k165"/>
                 <constraint firstItem="e166" firstAttribute="top" secondItem="e161" secondAttribute="bottom" constant="3" id="k167"/>
@@ -1228,7 +1245,7 @@
                 <constraint firstItem="v432" firstAttribute="top" secondItem="e377" secondAttribute="bottom" constant="7" id="k433"/>
                 <constraint firstItem="v432" firstAttribute="leading" secondItem="v437" secondAttribute="leading" id="k434"/>
                 <constraint firstAttribute="trailing" secondItem="v432" secondAttribute="trailing" id="k435"/>
-                <constraint firstItem="v432" firstAttribute="height" constant="124" id="k436"/>
+                <constraint firstItem="v432" firstAttribute="height" constant="94" id="k436"/>
             </constraints>
         </customView>
     </objects>

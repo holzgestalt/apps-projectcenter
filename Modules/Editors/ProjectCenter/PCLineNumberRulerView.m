@@ -361,18 +361,11 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
     return;
   }
   
-  [[NSColor controlBackgroundColor] set];
+  /* The gutter is part of the editor: the text view's background, with no
+   * shading or lines of its own. */
+  [([_textView drawsBackground] && [_textView backgroundColor]
+    ? [_textView backgroundColor] : [NSColor textBackgroundColor]) set];
   NSRectFill(bounds);
-  [[[NSColor windowBackgroundColor]
-    blendedColorWithFraction:0.08
-    ofColor:[NSColor blackColor]] set];
-  NSRectFill(NSMakeRect(NSMinX(bounds), NSMinY(bounds),
-                        PCBreakpointGutterWidth, NSHeight(bounds)));
-  [[NSColor grayColor] set];
-  NSRectFill(NSMakeRect(PCBreakpointGutterWidth - 1.0, NSMinY(bounds),
-                        1.0, NSHeight(bounds)));
-  [[NSColor grayColor] set];
-  NSRectFill(NSMakeRect(NSMaxX(bounds) - 1.0, NSMinY(bounds), 1.0, NSHeight(bounds)));
   
   layoutManager = [_textView layoutManager];
   textContainer = [_textView textContainer];

@@ -181,6 +181,7 @@ static NSTableCellView *SourceCell(void)
     [outline setDelegate:(id)self];
     [outline setTarget:self];
     [outline setDoubleAction:@selector(doubleClick:)];
+    PCMakeSourceList(outline, sourceScroll);
     [sourceScroll setDocumentView:outline];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(projectDictDidChange:) name:PCProjectDictDidChangeNotification object:nil];

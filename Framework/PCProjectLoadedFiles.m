@@ -35,6 +35,323 @@
 
 #import "Modules/Preferences/Misc/PCMiscPrefs.h"
 
+
+// ============================================================================
+// ==== Editor tabs
+// ============================================================================
+
+/* The tabs above the editor: a segmented control, one segment for each open
+ * file, which themes draw as their platform's tabs or linked buttons. The
+ * control's identifier, PCEditorTabs, tells a theme that it is a tab bar. */
+@interface PCEditorTabControl : NSSegmentedControl
+{
+  @public
+  PCProjectLoadedFiles *files;   // not retained
+  NSArray              *paths;
+}
+- (NSInteger)_segmentAtPoint:(NSPoint)point;
+@end
+
+@interface PCEditorTabBar : NSView
+{
+  @public
+  PCEditorTabControl *control;
+  NSBox              *separator;
+  NSMutableArray     *closeButtons;
+  NSInteger          hoveredTab;
+}
+- (void)setPaths:(NSArray *)paths selected:(NSInteger)index;
+- (void)selectTabAtIndex:(NSInteger)index;
+- (void)tile;
+@end
+
+static const CGFloat PCEditorTabBarHeight = 30;
+static const CGFloat PCEditorTabMaxWidth = 200;
+static const CGFloat PCEditorTabMinWidth = 60;
+
+@implementation PCEditorTabControl
+
+- (void)dealloc
+{
+  [paths release];
+  [super dealloc];
+}
+
+- (NSInteger)_segmentAtPoint:(NSPoint)point
+{
+  NSInteger i;
+  CGFloat   x = 0;
+
+  for (i = 0; i < [self segmentCount]; i++)
+  {
+    x += [self widthForSegment:i];
+    if (point.x < x)
+    {
+      return i;
+    }
+  }
+  return -1;
+}
+
+- (NSString *)_pathForEvent:(NSEvent *)event
+{
+  NSInteger segment = [self _segmentAtPoint:[self convertPoint:[event locationInWindow] fromView:nil]];
+
+  return segment >= 0 && segment < [paths count] ? [paths objectAtIndex:segment] : nil;
+}
+
+- (void)closeTab:(id)sender
+{
+  [files closeFile:[sender representedObject]];
+}
+
+- (void)closeOtherTabs:(id)sender
+{
+  [files closeFilesOtherThan:[sender representedObject]];
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event
+{
+  NSString   *path = [self _pathForEvent:event];
+  NSMenu     *menu;
+  NSMenuItem *item;
+
+  if (path == nil)
+  {
+    return [super menuForEvent:event];
+  }
+  menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  item = [menu addItemWithTitle:@"Close Tab" action:@selector(closeTab:) keyEquivalent:@""];
+  [item setTarget:self];
+  [item setRepresentedObject:path];
+  item = [menu addItemWithTitle:@"Close Other Tabs" action:@selector(closeOtherTabs:) keyEquivalent:@""];
+  [item setTarget:self];
+  [item setRepresentedObject:path];
+  [item setEnabled:[paths count] > 1];
+  return menu;
+}
+
+/* A middle click closes the tab, as in browsers. */
+- (void)otherMouseUp:(NSEvent *)event
+{
+  NSString *path = [self _pathForEvent:event];
+
+  if ([event buttonNumber] == 2 && path != nil)
+  {
+    [files closeFile:path];
+    return;
+  }
+  [super otherMouseUp:event];
+}
+
+@end
+
+@implementation PCEditorTabBar
+
+- (id)initWithFrame:(NSRect)frame
+{
+  if ((self = [super initWithFrame:frame]))
+  {
+    [self setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
+    control = [[PCEditorTabControl alloc] initWithFrame:NSMakeRect(6, 3, 100, 24)];
+    [control setIdentifier:@"PCEditorTabs"];
+    [[control cell] setTrackingMode:NSSegmentSwitchTrackingSelectOne];
+    [control setSegmentCount:0];
+    [self addSubview:control];
+    separator = [[NSBox alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(frame), 1)];
+    [separator setBoxType:NSBoxSeparator];
+    [separator setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+    [self addSubview:separator];
+    closeButtons = [NSMutableArray new];
+    hoveredTab = -1;
+  }
+  return self;
+}
+
+- (void)dealloc
+{
+  [control release];
+  [separator release];
+  [closeButtons release];
+  [super dealloc];
+}
+
+/* Each tab's close button, at its start. On Cocoa it shows on the selected
+ * tab and the one under the mouse, as in Xcode; GNUstep views have no
+ * tracking areas, so there it always shows. */
+- (NSButton *)_newCloseButton
+{
+  NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
+  NSImage  *image = nil;
+
+#ifndef GNUSTEP
+  image = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Close"];
+  image = [image imageWithSymbolConfiguration:
+           [NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightSemibold]];
+#else
+  image = [NSImage imageNamed:NSImageNameStopProgressTemplate];
+#endif
+  [button setBordered:NO];
+  [button setButtonType:NSMomentaryChangeButton];
+  if (image)
+  {
+    [button setImage:image];
+    [button setImagePosition:NSImageOnly];
+  }
+  else
+  {
+    [button setTitle:@"\u00D7"];
+  }
+  [button setToolTip:@"Close Tab"];
+  [button setTarget:self];
+  [button setAction:@selector(closeTabButton:)];
+  return button;
+}
+
+- (void)closeTabButton:(id)sender
+{
+  NSInteger index = [closeButtons indexOfObjectIdenticalTo:sender];
+
+  if (index != NSNotFound && index < [control->paths count])
+  {
+    [control->files closeFile:[control->paths objectAtIndex:index]];
+  }
+}
+
+- (void)_updateCloseButtons
+{
+  NSInteger i;
+
+  for (i = 0; i < [closeButtons count]; i++)
+  {
+#ifdef GNUSTEP
+    [[closeButtons objectAtIndex:i] setHidden:NO];
+#else
+    [[closeButtons objectAtIndex:i] setHidden:i != [control selectedSegment] && i != hoveredTab];
+#endif
+  }
+}
+
+#ifndef GNUSTEP
+- (void)updateTrackingAreas
+{
+  for (NSTrackingArea *area in [self trackingAreas])
+  {
+    [self removeTrackingArea:area];
+  }
+  [self addTrackingArea:[[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                      options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited
+                                                              | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+                                                        owner:self
+                                                     userInfo:nil] autorelease]];
+  [super updateTrackingAreas];
+}
+
+- (void)mouseMoved:(NSEvent *)event
+{
+  NSPoint   point = [control convertPoint:[event locationInWindow] fromView:nil];
+  NSInteger tab = NSPointInRect(point, [control bounds]) ? [control _segmentAtPoint:point] : -1;
+
+  if (tab != hoveredTab)
+  {
+    hoveredTab = tab;
+    [self _updateCloseButtons];
+  }
+}
+
+- (void)mouseExited:(NSEvent *)event
+{
+  hoveredTab = -1;
+  [self _updateCloseButtons];
+}
+#endif
+
+- (void)tile
+{
+  NSInteger count = [control segmentCount];
+  CGFloat   available = NSWidth([self bounds]) - 12;
+  CGFloat   width = count ? floor(available / count) : 0;
+  NSInteger i;
+
+  width = MAX(PCEditorTabMinWidth, MIN(PCEditorTabMaxWidth, width));
+  for (i = 0; i < count; i++)
+  {
+    [control setWidth:width forSegment:i];
+  }
+  [control sizeToFit];
+  [control setFrameOrigin:NSMakePoint(6, floor((NSHeight([self bounds]) - NSHeight([control frame])) / 2))];
+
+  /* One close button for each tab, above the control. */
+  while ([closeButtons count] > count)
+  {
+    [[closeButtons lastObject] removeFromSuperview];
+    [closeButtons removeLastObject];
+  }
+  while ([closeButtons count] < count)
+  {
+    NSButton *button = [self _newCloseButton];
+
+    [closeButtons addObject:button];
+    [self addSubview:button positioned:NSWindowAbove relativeTo:control];
+    [button release];
+  }
+  {
+    NSRect  frame = [control frame];
+    CGFloat x = NSMinX(frame);
+
+    for (i = 0; i < count; i++)
+    {
+      NSButton *button = [closeButtons objectAtIndex:i];
+
+      [button setFrame:NSMakeRect(x + 5, NSMidY(frame) - 8, 16, 16)];
+      x += [control widthForSegment:i];
+    }
+  }
+  [self _updateCloseButtons];
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)oldSize
+{
+  [super resizeSubviewsWithOldSize:oldSize];
+  [self tile];
+}
+
+- (void)setPaths:(NSArray *)paths selected:(NSInteger)index
+{
+  NSInteger i;
+  BOOL      wasHidden = [self isHidden];
+
+  ASSIGN(control->paths, paths);
+  [control setSegmentCount:[paths count]];
+  for (i = 0; i < [paths count]; i++)
+  {
+    NSString *path = [paths objectAtIndex:i];
+
+    [control setLabel:[path lastPathComponent] forSegment:i];
+    [[control cell] setToolTip:path forSegment:i];
+  }
+  [self tile];
+  [self selectTabAtIndex:index];
+  /* Shown while files are open; the editor area makes room for it. */
+  [self setHidden:[paths count] == 0];
+  if (wasHidden != [self isHidden])
+  {
+    [[self superview] resizeSubviewsWithOldSize:[[self superview] bounds].size];
+  }
+  [self setNeedsDisplay:YES];
+}
+
+- (void)selectTabAtIndex:(NSInteger)index
+{
+  if (index >= 0 && index < [control segmentCount])
+  {
+    [control setSelectedSegment:index];
+  }
+  [self _updateCloseButtons];
+}
+
+@end
+
 @implementation PCProjectLoadedFiles
 
 - (id)initWithProject:(PCProject *)aProj
@@ -78,9 +395,16 @@
     [filesScroll setHasVerticalScroller:YES];
     [filesScroll setBorderType:NSNoBorder];
 
+    // Tabs
+    tabBar = [[PCEditorTabBar alloc] initWithFrame:NSMakeRect(0, 0, 400, PCEditorTabBarHeight)];
+    tabBar->control->files = self;
+    [tabBar->control setTarget:self];
+    [tabBar->control setAction:@selector(tabClicked:)];
+    [tabBar setHidden:YES];
+
     sortType = PHSortByTime;
 
-    [filesList reloadData];
+    [self _reloadFiles];
 
     [[NSNotificationCenter defaultCenter]
      addObserver:self
@@ -121,6 +445,8 @@
   RELEASE(filesColumn);
   RELEASE(filesList);
   RELEASE(filesScroll);
+  tabBar->control->files = nil;
+  RELEASE(tabBar);
   RELEASE(editedFiles);
 
   [super dealloc];
@@ -129,6 +455,57 @@
 - (NSView *)componentView
 {
   return filesScroll;
+}
+
+- (NSView *)tabBarView
+{
+  return tabBar;
+}
+
+/* The list and the tabs show the same files, in the same order, with the
+ * same one selected. */
+- (void)_reloadFiles
+{
+  [filesList reloadData];
+  [tabBar setPaths:[self editedFilesRep] selected:[filesList selectedRow]];
+}
+
+- (void)_selectRow:(NSInteger)row
+{
+  if (row < 0 || row >= [editedFiles count])
+  {
+    return;
+  }
+  [filesList selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+  [tabBar selectTabAtIndex:row];
+}
+
+- (void)tabClicked:(id)sender
+{
+  NSInteger row = [tabBar->control selectedSegment];
+
+  if (row < 0 || row >= [editedFiles count])
+  {
+    return;
+  }
+  [self _selectRow:row];
+  [self click:self];
+}
+
+- (void)closeFile:(NSString *)path
+{
+  [[project projectEditor] closeEditorForFile:path];
+}
+
+- (void)closeFilesOtherThan:(NSString *)path
+{
+  for (NSString *file in [NSArray arrayWithArray:editedFiles])
+  {
+    if (![file isEqualToString:path])
+    {
+      [self closeFile:file];
+    }
+  }
 }
 
 - (NSArray *)editedFilesRep
@@ -158,13 +535,13 @@
   }
 
   sortType = type;
-  [filesList reloadData];
+  [self _reloadFiles];
 
 
   if ([editedFiles count] > 0)
   {
     row = [[self editedFilesRep] indexOfObject:filePath];
-    [filesList selectRow:row byExtendingSelection:NO];
+    [self _selectRow:row];
   }
 }
 
@@ -184,11 +561,11 @@
 
   if (row == ([filesList numberOfRows]-1))
   {
-    [filesList selectRow:0 byExtendingSelection:NO];
+    [self _selectRow:0];
   }
   else
   {
-    [filesList selectRow:row+1 byExtendingSelection:NO];
+    [self _selectRow:row+1];
   }
   [self click:self];
 }
@@ -199,11 +576,11 @@
 
   if (row == 0)
   {
-    [filesList selectRow:[filesList numberOfRows]-1 byExtendingSelection:NO];
+    [self _selectRow:[filesList numberOfRows]-1];
   }
   else
   {
-    [filesList selectRow:row-1 byExtendingSelection:NO];
+    [self _selectRow:row-1];
   }
   [self click:self];
 }
@@ -242,16 +619,15 @@
 
   filePath = [editor path];
 
-  if ([editedFiles containsObject:filePath] == YES)
+  /* Like tabs, the files keep their order: a new one is added at the end. */
+  if ([editedFiles containsObject:filePath] == NO)
   {
-    [editedFiles removeObject:filePath];
+    [editedFiles addObject:filePath];
   }
-
-  [editedFiles insertObject:filePath atIndex:0];
-  [filesList reloadData];
+  [self _reloadFiles];
 
   row = [[self editedFilesRep] indexOfObject:filePath];
-  [filesList selectRow:row byExtendingSelection:NO];
+  [self _selectRow:row];
 
   //  PCLogInfo(self, @"fileDidOpen.END");
 }
@@ -270,7 +646,7 @@
   if ([editedFiles containsObject:filePath] == YES)
   {
     [editedFiles removeObject:filePath];
-    [filesList reloadData];
+    [self _reloadFiles];
 
     if ([editedFiles count] > 0)
     {
@@ -278,7 +654,7 @@
 
       filePath = [editedFiles objectAtIndex:0];
       row = [[self editedFilesRep] indexOfObject:filePath];
-      [filesList selectRow:row byExtendingSelection:NO];
+      [self _selectRow:row];
     }
   }
 }
@@ -301,7 +677,7 @@
     index = [[self editedFilesRep] indexOfObject:filePath];
     if (index < filesCount)
     {
-      [filesList selectRow:index byExtendingSelection:NO];
+      [self _selectRow:index];
     }
   }
 }
@@ -325,8 +701,8 @@
   {
     index = [editedFiles indexOfObject:_oldFileName];
     [editedFiles replaceObjectAtIndex:index withObject:_newFileName];
-    [filesList reloadData];
-    [filesList selectRow:index byExtendingSelection:NO];
+    [self _reloadFiles];
+    [self _selectRow:index];
   }
 }
 

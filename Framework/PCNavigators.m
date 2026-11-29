@@ -71,6 +71,18 @@ void PCAlignNavigatorCell(NSTableCellView *cell) {
 	]];
 }
 
+void PCMakeSourceList(NSTableView *table, NSScrollView *scrollView)
+{
+  [table setSelectionHighlightStyle:NSTableViewSelectionHighlightStyleSourceList];
+#ifndef GNUSTEP
+  /* The source list draws no background of its own; the sidebar's visual
+   * effect view shows through. */
+  [table setStyle:NSTableViewStyleSourceList];
+  [table setBackgroundColor:[NSColor clearColor]];
+  [scrollView setDrawsBackground:NO];
+#endif
+}
+
 static NSTableCellView *NavigatorCell(void)
 {
   NSTableCellView *cell = [[[NSTableCellView alloc] initWithFrame:NSMakeRect(0,0,230,24)] autorelease];
@@ -98,6 +110,82 @@ static NSImage *SmallIcon(NSString *name)
 // ==== PCNavigator
 // ============================================================================
 
+/* A navigator's outline, with Copy (the Edit menu, Command-C and the context
+ * menu) for the selected rows; the navigator gives the text. */
+@interface PCNavigatorOutlineView : NSOutlineView
+{
+  @public
+  PCNavigator *navigator;       // not retained
+}
+@end
+
+@implementation PCNavigatorOutlineView
+
+- (NSArray *)_selectedItems
+{
+  NSMutableArray *items = [NSMutableArray array];
+  NSIndexSet     *rows = [self selectedRowIndexes];
+  NSUInteger     row;
+
+  for (row = [rows firstIndex]; row != NSNotFound; row = [rows indexGreaterThanIndex:row])
+  {
+    [items addObject:[self itemAtRow:row]];
+  }
+  return items;
+}
+
+- (NSString *)_textToCopy
+{
+  NSArray *items = [self _selectedItems];
+
+  return [items count] ? [navigator textForCopyingItems:items] : nil;
+}
+
+- (void)copy:(id)sender
+{
+  NSString     *text = [self _textToCopy];
+  NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+
+  if ([text length] == 0)
+  {
+    NSBeep();
+    return;
+  }
+  [pasteboard declareTypes:[NSArray arrayWithObject:NSPasteboardTypeString] owner:nil];
+  [pasteboard setString:text forType:NSPasteboardTypeString];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+  if ([item action] == @selector(copy:))
+  {
+    return [[self _textToCopy] length] > 0;
+  }
+  return [super validateMenuItem:item];
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event
+{
+  NSInteger row = [self rowAtPoint:[self convertPoint:[event locationInWindow] fromView:nil]];
+  NSMenu    *menu;
+
+  /* The clicked row, unless it is part of the selection. */
+  if (row >= 0 && ![self isRowSelected:row])
+  {
+    [self selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+  }
+  if ([[self _textToCopy] length] == 0)
+  {
+    return [super menuForEvent:event];
+  }
+  menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  [[menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""] setTarget:self];
+  return menu;
+}
+
+@end
+
+
 @implementation PCNavigator
 
 - (id)initWithProject:(PCProject *)aProject
@@ -116,7 +204,8 @@ static NSImage *SmallIcon(NSString *name)
     [scrollView setHasVerticalScroller:YES];
     [scrollView setHasHorizontalScroller:NO];
     [scrollView setAutohidesScrollers:YES];
-    outline = [[NSOutlineView alloc] initWithFrame:[[scrollView contentView] bounds]];
+    outline = [[PCNavigatorOutlineView alloc] initWithFrame:[[scrollView contentView] bounds]];
+    ((PCNavigatorOutlineView *)outline)->navigator = self;
     column = [[NSTableColumn alloc] initWithIdentifier:@"Navigator"];
     [column setWidth:230];
     [column setMinWidth:80];
@@ -135,6 +224,7 @@ static NSImage *SmallIcon(NSString *name)
     [outline setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     [outline setDataSource:(id)self];
     [outline setDelegate:(id)self];
+    PCMakeSourceList(outline, scrollView);
     [scrollView setDocumentView:outline];
     [view addSubview:scrollView];
   }
@@ -158,6 +248,7 @@ static NSImage *SmallIcon(NSString *name)
 - (NSArray *)rootItems { return roots; }
 - (void)reloadItems { }
 - (void)selectionDidChange:(PCNavigatorItem *)item { }
+- (NSString *)textForCopyingItems:(NSArray *)items { return nil; }
 
 - (void)_reloadOutlineExpandingAll
 {
@@ -571,6 +662,7 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
     [logButton setAutoresizingMask:NSViewMaxXMargin | NSViewMaxYMargin];
     [bar addSubview:logButton];
     [view addSubview:bar];
+    [outline setAllowsMultipleSelection:YES];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(builderDidChange:)
@@ -689,6 +781,54 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
   {
     [builder showIssue:item->info];
   }
+}
+
+/* As the compiler writes it: file:line:column: type: message. */
+static NSString *IssueLine(NSDictionary *issue)
+{
+  NSMutableString *line = [NSMutableString stringWithString:[issue objectForKey:@"File"] ?: @""];
+
+  if ([[issue objectForKey:@"Line"] intValue] > 0)
+  {
+    [line appendFormat:@":%@", [issue objectForKey:@"Line"]];
+    if ([[issue objectForKey:@"Column"] intValue] > 0)
+    {
+      [line appendFormat:@":%@", [issue objectForKey:@"Column"]];
+    }
+  }
+  [line appendFormat:@": %@: %@", [issue objectForKey:@"Type"], [issue objectForKey:@"Message"]];
+  return line;
+}
+
+/* The selected rows, one line each: the summary's text, an issue as the
+ * compiler wrote it, and a file's issues for its file row. An issue
+ * selected together with its file is copied once. */
+- (NSString *)textForCopyingItems:(NSArray *)items
+{
+  NSMutableArray *lines = [NSMutableArray array];
+
+  for (PCNavigatorItem *item in items)
+  {
+    NSArray *issues = item->info == nil ? nil
+      : [item->info objectForKey:@"Message"] ? [NSArray arrayWithObject:item]
+      : item->children;
+
+    if (issues == nil)
+    {
+      [lines addObject:item->title];
+      continue;
+    }
+    for (PCNavigatorItem *issue in issues)
+    {
+      NSString *text = IssueLine(issue->info);
+
+      if (![lines containsObject:text])
+      {
+        [lines addObject:text];
+      }
+    }
+  }
+  return [lines count] ? [[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"] : nil;
 }
 
 - (void)showBuildLog:(id)sender

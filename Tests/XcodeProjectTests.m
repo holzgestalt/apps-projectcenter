@@ -395,7 +395,7 @@ static void Write(NSString *root, NSString *path, NSString *contents)
 }
 
 /* The GNUstep settings beside an Xcode project, which the General pane
- * edits, and the themes it offers. */
+ * edits, and the installed themes the Deployment offers. */
 static void TestGNUstepSettings(void)
 {
   NSFileManager *fm = [NSFileManager defaultManager];
@@ -412,37 +412,29 @@ static void TestGNUstepSettings(void)
         "APP={isa=PBXNativeTarget;name=Sample;productType=\"com.apple.product-type.application\";};"
         "ROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}");
   Check([[PCXcodeProject GNUstepSettingsOfProjectAtPath:bundle] count] == 0, @"no settings file");
-  Check([PCXcodeProject setGNUstepSetting:@"GTK4 \"Native\"" forKey:@"Theme" ofProjectAtPath:bundle error:&error],
-        error);
   Check([PCXcodeProject setGNUstepSetting:@"scripts/build.sh" forKey:@"BuildScript"
                           ofProjectAtPath:[bundle stringByAppendingPathComponent:@"project.pbxproj"] error:&error],
         error);
   Check([[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:NULL]
-         isEqual:@"{\n    BuildScript = \"scripts/build.sh\";\n    Theme = \"GTK4 \\\"Native\\\"\";\n}\n"],
+         isEqual:@"{\n    BuildScript = \"scripts/build.sh\";\n}\n"],
         @"settings written as an OpenStep property list, sorted and quoted");
   dict = [PCXcodeProject projectAtPath:bundle error:&error];
-  Check([[dict objectForKey:@"XCODE_Theme"] isEqual:@"GTK4 \"Native\""]
+  Check([dict objectForKey:@"XCODE_Theme"] == nil
         && [[dict objectForKey:@"XCODE_BuildScript"] isEqual:[root stringByAppendingPathComponent:@"scripts/build.sh"]],
-        @"the project reads the theme, and the build script's path is resolved");
-  Check([[PCXcodeProject launchArgumentsForProject:dict] isEqual:(@[@"-GSTheme", @"GTK4 \"Native\""])],
-        @"Run passes the theme");
+        @"the build script's path is resolved; the theme is not a project setting");
+  /* A Mac target's platform is native: no theme for Build and Run. */
+  Check([[PCXcodeProject launchArgumentsForProject:dict] count] == 0, @"Run passes no theme on the Mac");
   NSDictionary *baseEnvironment = @{@"PATH": @"/example/tools", @"GNUSTEP_APPLICATION_THEME": @"ParentTheme"};
   NSDictionary *buildEnvironment = [PCXcodeProject buildEnvironmentForProject:dict baseEnvironment:baseEnvironment];
-  Check([[buildEnvironment objectForKey:@"GNUSTEP_APPLICATION_THEME"] isEqual:@"GTK4 \"Native\""]
+  Check([buildEnvironment objectForKey:@"GNUSTEP_APPLICATION_THEME"] == nil
         && [[buildEnvironment objectForKey:@"PATH"] isEqual:@"/example/tools"]
         && [[baseEnvironment objectForKey:@"GNUSTEP_APPLICATION_THEME"] isEqual:@"ParentTheme"],
-        @"Build passes the selected provider to scripts/make without mutating its base environment");
-  Check([[PCXcodeProject buildEnvironmentForProject:@{} baseEnvironment:baseEnvironment]
-         objectForKey:@"GNUSTEP_APPLICATION_THEME"] == nil, @"Default clears an inherited theme override");
-  Check([PCXcodeProject setGNUstepSetting:@"" forKey:@"Theme" ofProjectAtPath:bundle error:&error]
-        && [[PCXcodeProject GNUstepSettingsOfProjectAtPath:bundle] objectForKey:@"Theme"] == nil
-        && [[PCXcodeProject launchArgumentsForProject:[PCXcodeProject projectAtPath:bundle error:NULL]] count] == 0,
-        @"Default removes the theme");
+        @"without a theme, Build clears an inherited override without changing its base environment");
   Check([PCXcodeProject setGNUstepSetting:nil forKey:@"BuildScript" ofProjectAtPath:bundle error:&error]
         && ![fm fileExistsAtPath:[file stringByDeletingLastPathComponent]],
         @"the file, and the empty GNUstep folder, go with the last setting");
   Write(root, @"GNUstep/ProjectCenter.plist", @"{ broken");
-  Check(![PCXcodeProject setGNUstepSetting:@"X" forKey:@"Theme" ofProjectAtPath:bundle error:&error]
+  Check(![PCXcodeProject setGNUstepSetting:@"X" forKey:@"BuildScript" ofProjectAtPath:bundle error:&error]
         && [error length]
         && [[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:NULL] isEqual:@"{ broken"],
         @"an unreadable file is not overwritten");
@@ -687,6 +679,28 @@ static void TestDeployment(void)
         && [[[list objectAtIndex:1] objectForKey:@"Configuration"] isEqual:@"Beta"]
         && [[[list objectAtIndex:1] objectForKey:@"Architectures"] isEqual:@"x86_64 aarch64"],
         [NSString stringWithFormat:@"read back from the target: %@", list]);
+
+  /* Each GNUstep platform has its own theme; a native Build and Run take
+   * the one of this system's platform. */
+  Check([[[PCDeployment fieldsForKind:@"Debian"] valueForKey:@"Key"] containsObject:@"Theme"]
+        && ![[[PCDeployment fieldsForKind:@"macOS"] valueForKey:@"Key"] containsObject:@"Theme"],
+        @"GNUstep platforms have a Theme, macOS (native UI) none");
+  Check([PCDeployment setValue:@"GTK4Native" forKey:@"Theme" ofDeployment:[list objectAtIndex:0]
+                        target:linuxTarget projectAtPath:bundle error:&error], error);
+  linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
+  Check([[PCXcodeProject buildSetting:@"GNUSTEP_DEBIAN_THEME" ofTarget:linuxTarget] isEqual:@"GTK4Native"]
+        && [PCXcodeProject buildSetting:@"GNUSTEP_RPM_THEME" ofTarget:linuxTarget] == nil,
+        @"the theme is a setting of the Debian platform only");
+  Check([[[PCDeployment deploymentOfTarget:linuxTarget forKind:@"Debian"] objectForKey:@"Theme"] isEqual:@"GTK4Native"]
+        && [[[PCDeployment deploymentOfTarget:linuxTarget forKind:@"RPM"] objectForKey:@"Kind"] isEqual:@"RPM"]
+        && [[PCDeployment valueForKey:@"Theme" ofDeployment:[PCDeployment deploymentOfTarget:linuxTarget forKind:@"RPM"]
+                              project:projectDict] isEqual:@""]
+        && [PCDeployment deploymentOfTarget:linuxTarget forKind:@"Linux"] == nil
+        && [PCDeployment deploymentOfTarget:linuxTarget forKind:@"macOS"] == nil,
+        @"a native build on Debian takes Debian's theme, on Fedora RPM's (none); other systems have none");
+  Check([[PCDeployment hostKind] isEqual:@"macOS"] && [PCDeployment nativeDeploymentOfTarget:linuxTarget] == nil
+        && [[[PCDeployment nativeDeploymentOfTarget:macTarget] objectForKey:@"Kind"] isEqual:@"macOS"],
+        @"on the Mac, the Mac target's platform, native, is this computer's");
   list = [PCDeployment deploymentsOfProjectAtPath:bundle];
   Check([[list valueForKey:@"Name"] isEqual:(@[@"macOS", @"Debian / Ubuntu (amd64)", @"Debian / Ubuntu (arm64)",
                                               @"Fedora / openSUSE (x86_64)", @"Fedora / openSUSE (aarch64)"])]
@@ -720,6 +734,8 @@ static void TestDeployment(void)
         && [PCXcodeProject buildSetting:@"GNUSTEP_RPM_CONFIGURATION" ofTarget:linuxTarget] == nil
         && [PCXcodeProject buildSetting:@"GNUSTEP_TARBALL_TARGET" ofTarget:linuxTarget] == nil,
         @"RPM made a tarball, in its place, with its settings");
+  Check([[[PCDeployment deploymentOfTarget:linuxTarget forKind:@"RPM"] objectForKey:@"Kind"] isEqual:@"Linux"],
+        @"on a Linux system that the target has no platform for, the Linux tarball's settings apply");
   Check([PCDeployment removeDistribution:@"Debian" fromTarget:linuxTarget projectAtPath:bundle error:&error], error);
   linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
   Check([[PCDeployment distributionsOfTarget:linuxTarget] isEqual:(@[@"Linux"])]
@@ -738,17 +754,14 @@ static void TestDeployment(void)
   /* The GNUstep settings move from ProjectCenter.plist to the Linux target. */
   Check([[[PCXcodeProject GNUstepSettingsOfProjectAtPath:bundle] objectForKey:@"BuildScript"] isEqual:@"build.sh"],
         @"a setting from before is still read from ProjectCenter.plist");
-  Check([PCXcodeProject setGNUstepSetting:@"GTK4Native" forKey:@"Theme" ofProjectAtPath:bundle error:&error]
-        && [PCXcodeProject setGNUstepSetting:@"build.sh" forKey:@"BuildScript" ofProjectAtPath:bundle error:&error],
+  Check([PCXcodeProject setGNUstepSetting:@"build.sh" forKey:@"BuildScript" ofProjectAtPath:bundle error:&error],
         error);
   linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
-  Check([[PCXcodeProject buildSetting:@"GNUSTEP_THEME" ofTarget:linuxTarget] isEqual:@"GTK4Native"]
-        && [[PCXcodeProject buildSetting:@"GNUSTEP_BUILD_SCRIPT" ofTarget:linuxTarget] isEqual:@"build.sh"]
+  Check([[PCXcodeProject buildSetting:@"GNUSTEP_BUILD_SCRIPT" ofTarget:linuxTarget] isEqual:@"build.sh"]
         && ![fm fileExistsAtPath:[root stringByAppendingPathComponent:@"GNUstep/ProjectCenter.plist"]],
         @"set again, they are build settings of the Linux target, and the plist file is gone");
   projectDict = [PCXcodeProject projectAtPath:bundle error:&error];
-  Check([[projectDict objectForKey:@"XCODE_BuildScript"] isEqual:[root stringByAppendingPathComponent:@"build.sh"]]
-        && [[projectDict objectForKey:@"XCODE_Theme"] isEqual:@"GTK4Native"],
+  Check([[projectDict objectForKey:@"XCODE_BuildScript"] isEqual:[root stringByAppendingPathComponent:@"build.sh"]],
         @"the project reads them from the Linux target");
 
   debian = @{@"Kind": @"Debian", @"Name": @"Debian / Ubuntu (amd64)", @"Architecture": @"amd64"};
@@ -866,7 +879,7 @@ static void TestDeployment(void)
   scripts = [PCDeployment archiveScriptsForProject:compiled
                                        deployments:@[@{@"Kind": @"Debian", @"Name": @"Debian (arm64)",
                                                        @"Architecture": @"arm64", @"Target": @"Sample Linux",
-                                                       @"Build": @"Container"}]
+                                                       @"Build": @"Container", @"Theme": @"GTK4Native"}]
                                             folder:folder makeTool:@"/usr/bin/make"];
   Check([[scripts objectForKey:@"1-Debian-arm64.sh"] rangeOfString:
          @"python3 \"$ROOT/build/Deployment/pc-xcode-build.py\" --project \"$ROOT\"/'Sample.xcodeproj' "
@@ -1398,6 +1411,62 @@ static void TestSeveralApplicationTargets(void)
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
 
+/* The General pane's Supported Destinations: a target made a GNUstep
+ * (Linux) target and back into a Mac target. */
+static void TestTargetPlatform(void)
+{
+  NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString *bundle = [root stringByAppendingPathComponent:@"Sample.xcodeproj"];
+  NSString *error = nil;
+  NSDictionary *target;
+  NSString *(^project)(NSString *) = ^NSString *(NSString *projectSettings) {
+    return [NSString stringWithFormat:@"// !$*UTF8*$!\n{\n\tobjectVersion = 77;\n\trootObject = PROJ;\n\tobjects = {\n"
+            "\t\tPROJ = {isa = PBXProject; mainGroup = ROOT; targets = (APP, COPY); buildConfigurationList = PL; };\n"
+            "\t\tPL = {isa = XCConfigurationList; buildConfigurations = (PD); };\n"
+            "\t\tPD = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n%@\t\t\t};\n\t\t\tname = Debug;\n\t\t};\n"
+            "\t\tAPP = {isa = PBXNativeTarget; name = App; productType = \"com.apple.product-type.application\"; buildConfigurationList = TL; };\n"
+            "\t\tCOPY = {isa = PBXNativeTarget; name = \"App copy\"; productType = \"com.apple.product-type.application\"; buildConfigurationList = CL; };\n"
+            "\t\tTL = {isa = XCConfigurationList; buildConfigurations = (TD); };\n"
+            "\t\tTD = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tPRODUCT_NAME = App;\n\t\t\t};\n\t\t\tname = Debug;\n\t\t};\n"
+            "\t\tCL = {isa = XCConfigurationList; buildConfigurations = (CD); };\n"
+            "\t\tCD = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tPRODUCT_NAME = App;\n\t\t\t};\n\t\t\tname = Debug;\n\t\t};\n"
+            "\t\tROOT = {isa = PBXGroup; children = (); sourceTree = \"<group>\"; };\n\t};\n}\n", projectSettings];
+  };
+  NSDictionary *(^copyTarget)(void) = ^NSDictionary *(void) {
+    return [[[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL] objectForKey:@"Targets"] objectAtIndex:1];
+  };
+
+  Write(root, @"Sample.xcodeproj/project.pbxproj", project(@"\t\t\t\tSDKROOT = macosx;\n"));
+  target = copyTarget();
+  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"macOS"], @"a duplicated target starts as a Mac target");
+  Check([PCXcodeProject setPlatform:@"Linux" ofTarget:target ofProjectAtPath:bundle error:&error], error);
+  target = copyTarget();
+  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"Linux"]
+        && [[PCXcodeProject buildSetting:@"SDKROOT" ofTarget:target] isEqual:@"gnustep"]
+        && [[PCXcodeProject buildSetting:@"SUPPORTED_PLATFORMS" ofTarget:target] isEqual:@"gnustep"],
+        @"GNUstep: SDKROOT and SUPPORTED_PLATFORMS are gnustep");
+  Check([[PCXcodeProject platformOfTarget:[[[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]
+                                             objectForKey:@"Targets"] objectAtIndex:0]] isEqual:@"macOS"],
+        @"the other target stays a Mac target");
+  Check([PCXcodeProject setPlatform:@"macOS" ofTarget:target ofProjectAtPath:bundle error:&error], error);
+  target = copyTarget();
+  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"macOS"]
+        && [PCXcodeProject buildSetting:@"SDKROOT" ofTarget:target] == nil
+        && [PCXcodeProject buildSetting:@"SUPPORTED_PLATFORMS" ofTarget:target] == nil,
+        @"Mac: the target's SDKROOT and SUPPORTED_PLATFORMS are removed, the project's SDK applies");
+  Check(![PCXcodeProject setPlatform:@"Windows" ofTarget:target ofProjectAtPath:bundle error:&error] && [error length],
+        @"Windows can't be chosen yet");
+
+  /* Without macOS as the project's SDK, the Mac target names it. */
+  Write(root, @"Sample.xcodeproj/project.pbxproj", project(@""));
+  target = copyTarget();
+  Check([PCXcodeProject setPlatform:@"Linux" ofTarget:target ofProjectAtPath:bundle error:&error]
+        && [PCXcodeProject setPlatform:@"macOS" ofTarget:copyTarget() ofProjectAtPath:bundle error:&error], error);
+  Check([[PCXcodeProject buildSetting:@"SDKROOT" ofTarget:copyTarget()] isEqual:@"macosx"],
+        @"Mac without a project SDK: SDKROOT = macosx");
+  [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+}
+
 int main(int argc, char **argv)
 {
   @autoreleasepool
@@ -1497,6 +1566,7 @@ int main(int argc, char **argv)
     }
     TestBuildSelection();
     TestSeveralApplicationTargets();
+    TestTargetPlatform();
     TestConvertToXIB();
     TestGNUstepSettings();
     TestDeployment();

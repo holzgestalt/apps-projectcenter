@@ -35,6 +35,10 @@
 // ==== Project and targets list
 // ============================================================================
 
+@interface PCNavigator (CellViews)
+- (NSView *)outlineView:(NSOutlineView *)v viewForTableColumn:(NSTableColumn *)column item:(id)item;
+@end
+
 @interface PCTargetList : PCNavigator
 {
   @public
@@ -43,30 +47,70 @@
 }
 @end
 
+/* As in Xcode, a flat list: the PROJECT and TARGETS headers and, aligned
+ * with them, the project and its targets, with nothing to expand. */
 @implementation PCTargetList
+
+- (id)initWithProject:(PCProject *)aProject
+{
+  if ((self = [super initWithProject:aProject]))
+  {
+    [outline setIndentationPerLevel:0];
+  }
+  return self;
+}
 
 - (void)reloadItems
 {
-  PCNavigatorItem *projectGroup;
-  PCNavigatorItem *targetGroup;
   NSInteger index = 1;
 
   [roots removeAllObjects];
-  projectGroup = [PCNavigatorItem itemWithTitle:@"PROJECT" icon:nil info:nil];
-  [projectGroup->children addObject:[PCNavigatorItem itemWithTitle:[overview objectForKey:@"Name"]
-                                                              icon:[NSImage imageNamed:@"FileProject"]
-                                                              info:[NSDictionary dictionaryWithObject:[NSNumber numberWithInteger:0] forKey:@"Index"]]];
-  [roots addObject:projectGroup];
-  targetGroup = [PCNavigatorItem itemWithTitle:@"TARGETS" icon:nil info:nil];
+  [roots addObject:[PCNavigatorItem itemWithTitle:@"PROJECT" icon:nil info:nil]];
+  [roots addObject:[PCNavigatorItem itemWithTitle:[overview objectForKey:@"Name"]
+                                             icon:[NSImage imageNamed:@"FileProject"]
+                                             info:[NSDictionary dictionaryWithObject:[NSNumber numberWithInteger:0] forKey:@"Index"]]];
+  [roots addObject:[PCNavigatorItem itemWithTitle:@"TARGETS" icon:nil info:nil]];
   for (NSDictionary *target in [overview objectForKey:@"Targets"])
   {
     BOOL application = [[target objectForKey:@"ProductType"] hasPrefix:@"com.apple.product-type.application"];
-    [targetGroup->children addObject:[PCNavigatorItem itemWithTitle:[target objectForKey:@"Name"]
-                                                               icon:[NSImage imageNamed:application ? @"NSApplicationIcon" : @"GSBuildTemplate"]
-                                                               info:[NSDictionary dictionaryWithObject:[NSNumber numberWithInteger:index++] forKey:@"Index"]]];
+    [roots addObject:[PCNavigatorItem itemWithTitle:[target objectForKey:@"Name"]
+                                               icon:[NSImage imageNamed:application ? @"NSApplicationIcon" : @"GSBuildTemplate"]
+                                               info:[NSDictionary dictionaryWithObject:[NSNumber numberWithInteger:index++] forKey:@"Index"]]];
   }
-  [roots addObject:targetGroup];
   [self _reloadOutlineExpandingAll];
+}
+
+/* A header: its title in small secondary text, where an entry's icon starts. */
+- (NSView *)outlineView:(NSOutlineView *)v viewForTableColumn:(NSTableColumn *)column item:(id)item
+{
+  NSTableCellView *cell;
+  NSTextField     *label;
+
+  if (((PCNavigatorItem *)item)->info != nil)
+  {
+    return [super outlineView:v viewForTableColumn:column item:item];
+  }
+  cell = [[[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 230, 24)] autorelease];
+  label = [[[NSTextField alloc] initWithFrame:NSMakeRect(4, 4, 224, 16)] autorelease];
+  [label setEditable:NO];
+  [label setSelectable:NO];
+  [label setBezeled:NO];
+  [label setBordered:NO];
+  [label setDrawsBackground:NO];
+  [label setFont:[NSFont boldSystemFontOfSize:[NSFont smallSystemFontSize]]];
+  [label setTextColor:[NSColor secondaryLabelColor]];
+  [label setStringValue:((PCNavigatorItem *)item)->title];
+  [label setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin | NSViewMaxYMargin];
+  [cell addSubview:label];
+  [cell setTextField:label];
+  [cell setObjectValue:item];
+  return cell;
+}
+
+/* Cocoa styles header rows as a source list's groups. */
+- (BOOL)outlineView:(NSOutlineView *)v isGroupItem:(id)item
+{
+  return ((PCNavigatorItem *)item)->info == nil;
 }
 
 - (void)selectIndex:(NSInteger)index
@@ -170,6 +214,7 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
                        projectConfigurationsField, @"Configurations",
                        targetsField, @"Targets", nil];
     targetControls = [[NSDictionary alloc] initWithObjectsAndKeys:
+                      destinationPopUp, @"Destination",
                       targetNameField, @"Target",
                       typeField, @"Type",
                       productNameField, @"Product Name",
@@ -185,8 +230,7 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
                       dependenciesField, @"Dependencies",
                       buildToolField, @"Build Tool",
                       buildScriptField, @"Build Script",
-                      executableField, @"Executable",
-                      themePopUp, @"Theme", nil];
+                      executableField, @"Executable", nil];
     targetFormHeight = NSHeight([targetForm frame]);
 
     formContainer = [[PCFormView alloc] initWithFrame:NSMakeRect(0, 0, [generalScroll contentSize].width, 100)];
@@ -281,7 +325,8 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
   NSString *selectedName = [selection objectForKey:@"Name"];
   NSInteger index = 0, i = 1;
 
-  /* Themes installed since the editor was last shown are listed again. */
+  /* Themes installed since the editor was last shown are listed again (the
+   * Deployment's Theme). */
   [PCXcodeProject forgetInstalledThemes];
   ASSIGN(overview, fresh);
   targetList->overview = overview;
@@ -575,6 +620,27 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
       return found ? Expanded(found, settings) : nil;
     };
 
+    /* As in Xcode, where the target builds for: the Mac, or GNUstep (a Linux
+     * target). Only applications and tools can build with GNUstep. */
+    section(@"Supported Destinations");
+    {
+      NSString     *platform = [PCXcodeProject platformOfTarget:selection];
+      NSString     *kind = [selection objectForKey:@"ProductType"];
+      NSArray      *list = @[Choice(@"Mac", @"macOS"), Choice(@"GNUstep", @"gnustep")];
+      NSDictionary *how = nil;
+
+      if ([configurations count] && projectPath && [[selection objectForKey:@"Kind"] isEqual:@"Native"]
+          && ([kind hasPrefix:@"com.apple.product-type.application"] || [kind isEqual:@"com.apple.product-type.tool"]))
+      {
+        how = [NSDictionary dictionaryWithObjectsAndKeys:@"Destination", @"Kind", @"SDKROOT", @"Key",
+               list, @"Choices", @"Mac builds with Xcode. GNUstep builds with GNUstep, and Xcode shows "
+               @"the target as missing its SDK: saved as SDKROOT and SUPPORTED_PLATFORMS = gnustep "
+               @"in every configuration of the target.", @"ToolTip", nil];
+      }
+      /* Shown as its title where it can't be changed. */
+      edit(@"Destination", (how ? platform : [platform isEqual:@"macOS"] ? @"Mac" : @"GNUstep"), how);
+    }
+
     section(@"Target");
     add(@"Target", name);
     /* Fixed when the target is made, as in Xcode. */
@@ -582,7 +648,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
     edit(@"Product Name", productName, setting(@"PRODUCT_NAME"));
 
     /* Xcode's General pane, without what only the App Store and Xcode use
-     * (App Category, Supported Destinations, Development Assets). */
+     * (App Category, Development Assets). */
     section(@"Identity");
     edit(@"Display Name", value(@"CFBundleDisplayName", nil), infoKey(@"CFBundleDisplayName", nil));
     edit(@"Bundle Identifier", value(@"CFBundleIdentifier", @"PRODUCT_BUNDLE_IDENTIFIER"),
@@ -653,7 +719,6 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
       /* The target ProjectCenter builds and runs on GNUstep; its settings
        * are ProjectCenter's own. */
       NSDictionary *gnustep = [PCXcodeProject GNUstepSettingsOfProjectAtPath:projectPath];
-      NSString     *theme = [gnustep objectForKey:@"Theme"];
       NSString     *pathTip = (linuxTarget ? @"A path, relative to the folder of the .xcodeproj or absolute. "
                                @"Saved as a build setting of this target (GNUSTEP_BUILD_SCRIPT, GNUSTEP_EXECUTABLE)."
                                : @"A path, relative to the folder of the .xcodeproj or absolute. "
@@ -667,9 +732,6 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
       edit(@"Executable", [gnustep objectForKey:@"Executable"],
            [NSDictionary dictionaryWithObjectsAndKeys:@"GNUstep", @"Kind", @"Executable", @"Key",
             @"found in the GNUstep build folders", @"Placeholder", pathTip, @"ToolTip", nil]);
-      edit(@"Theme", ([theme length] ? theme : @"Default"),
-           [NSDictionary dictionaryWithObjectsAndKeys:@"GNUstep", @"Kind", @"Theme", @"Key",
-            @"Theme", @"Control", nil]);
     }
   }
   if ([rows count] == sectionStart + 1) [rows removeLastObject];
@@ -677,34 +739,6 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
 }
 
 // --- The General form
-
-/* The themes, Default passing none: the user's own GSTheme default applies. */
-- (void)_fillThemePopUp:(NSPopUpButton *)popUp selected:(NSString *)theme
-{
-  NSArray    *installed = [PCXcodeProject installedThemes];
-  NSMenuItem *item;
-
-  /* An unset choice uses the application's own build default. */
-  [popUp addItemWithTitle:@"Application Default"];
-  [[popUp menu] addItem:[NSMenuItem separatorItem]];
-  for (NSString *name in installed)
-  {
-    [popUp addItemWithTitle:name];
-    [[popUp lastItem] setRepresentedObject:name];
-  }
-  if ([theme length] && ![installed containsObject:theme])
-  {
-    [popUp addItemWithTitle:[NSString stringWithFormat:@"%@ (not installed)", theme]];
-    [[popUp lastItem] setRepresentedObject:theme];
-  }
-  for (item in [popUp itemArray])
-  {
-    if ([theme length] ? [[item representedObject] isEqual:theme] : [[item title] isEqual:@"Application Default"])
-    {
-      [popUp selectItem:item];
-    }
-  }
-}
 
 /* [Title, Value] choices; a current value that is not among them is added,
  * so it is shown as it is. */
@@ -789,12 +823,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
     if ([control isKindOfClass:[NSPopUpButton class]])
     {
       [control removeAllItems];
-      if ([[how objectForKey:@"Control"] isEqual:@"Theme"])
-      {
-        [self _fillThemePopUp:control
-                     selected:[[PCXcodeProject GNUstepSettingsOfProjectAtPath:projectPath] objectForKey:@"Theme"]];
-      }
-      else if ([how objectForKey:@"Choices"])
+      if ([how objectForKey:@"Choices"])
       {
         [self _fillPopUp:control choices:[how objectForKey:@"Choices"] selected:text];
       }
@@ -813,10 +842,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
       [control setDrawsBackground:(how != nil)];
       [[control cell] setPlaceholderString:[how objectForKey:@"Placeholder"]];
     }
-    [control setToolTip:([[how objectForKey:@"Control"] isEqual:@"Theme"]
-                         ? @"The theme used when building and running with GNUstep. Rebuild after "
-                           @"changing it. Application Default uses the application's own default."
-                         : [how objectForKey:@"ToolTip"] ? [how objectForKey:@"ToolTip"]
+    [control setToolTip:([how objectForKey:@"ToolTip"] ? [how objectForKey:@"ToolTip"]
                          : how ? [self _whereSaved:how] : ([text length] ? text : nil))];
   }
 
@@ -873,7 +899,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   }
   return ([PCXcodeProject linuxTargetOfOverview:overview]
           ? [NSString stringWithFormat:@"The build setting %@ of this target, for every configuration.",
-             [@{@"Theme": @"GNUSTEP_THEME", @"BuildScript": @"GNUSTEP_BUILD_SCRIPT",
+             [@{@"BuildScript": @"GNUSTEP_BUILD_SCRIPT",
                 @"Executable": @"GNUSTEP_EXECUTABLE"} objectForKey:[how objectForKey:@"Key"]]]
           : @"Saved in GNUstep/ProjectCenter.plist.");
 }
@@ -902,7 +928,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   }
   /* Build and Run read the settings from the project dictionary. */
   fresh = [PCXcodeProject projectAtPath:path error:&error];
-  for (NSString *name in @[@"BuildScript", @"Executable", @"Theme"])
+  for (NSString *name in @[@"BuildScript", @"Executable"])
   {
     NSString *projectKey = [@"XCODE_" stringByAppendingString:name];
     id       setting = [fresh objectForKey:projectKey];
@@ -941,6 +967,10 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   {
     /* Unchanged: a value shown expanded keeps its $(SETTING). */
     return YES;
+  }
+  else if ([kind isEqual:@"Destination"])
+  {
+    done = [PCXcodeProject setPlatform:value ofTarget:selection ofProjectAtPath:path error:&error];
   }
   else if ([kind isEqual:@"Setting"])
   {
@@ -1169,6 +1199,13 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   return nil;
 }
 
+/* The options' checkboxes take a click, whether their row is selected or
+ * not. */
+- (BOOL)tableView:(NSTableView *)table shouldTrackCell:(NSCell *)cell forTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+  return table == settingsTable && [[column identifier] integerValue] > 0 && [self _optionKeyAtRow:row] != nil;
+}
+
 - (BOOL)tableView:(NSTableView *)table shouldEditTableColumn:(NSTableColumn *)column row:(NSInteger)row
 {
   return table == settingsTable && [[column identifier] integerValue] > 0 && [self _optionKeyAtRow:row] != nil;
@@ -1178,9 +1215,13 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
 {
   NSString   *key = [self _optionKeyAtRow:row];
   NSUInteger index = [[column identifier] integerValue];
+  NSArray    *values = row < (NSInteger)[settingRows count] ? [settingRows objectAtIndex:row] : nil;
+  BOOL       on = [value integerValue] == NSControlStateValueOn;
 
   if (table != settingsTable || key == nil || index == 0) return;
-  [self setOption:key on:([value integerValue] == NSControlStateValueOn) inConfiguration:index - 1];
+  /* Cocoa also sends the value the box already has. */
+  if (index < [values count] && [[values objectAtIndex:index] isEqual:@"YES"] == on) return;
+  [self setOption:key on:on inConfiguration:index - 1];
 }
 
 - (BOOL)setOption:(NSString *)key

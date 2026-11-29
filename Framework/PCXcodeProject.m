@@ -1,4 +1,5 @@
 #import "PCXcodeProject.h"
+#import "PCDeployment.h"
 #import <ProjectCenter/PCLaunchPath.h>
 
 #ifdef __APPLE__
@@ -208,15 +209,23 @@ static NSDictionary *Phase(NSDictionary *objects, NSString *identifier, NSDictio
  * +platformOfTarget:). */
 static NSString *PlatformOfRawTarget(NSDictionary *target, NSDictionary *objects)
 {
-  if (SupportsGNUstep(target, objects)) return @"Linux";
+  if (SupportsGNUstep(target, objects))
+  {
+    return @"gnustep";
+  }
   for (NSString *identifier in [[objects objectForKey:[target objectForKey:@"buildConfigurationList"]]
                                 objectForKey:@"buildConfigurations"])
   {
     id sdk = [[[objects objectForKey:identifier] objectForKey:@"buildSettings"] objectForKey:@"SDKROOT"];
 
-    if (![sdk isKindOfClass:[NSString class]]) continue;
-    if ([[sdk lowercaseString] isEqual:@"linux"]) return @"Linux";
-    if ([[sdk lowercaseString] isEqual:@"windows"]) return @"Windows";
+    if (![sdk isKindOfClass:[NSString class]])
+    {
+      continue;
+    }
+    if ([[sdk lowercaseString] isEqual:@"linux"])
+    {
+      return @"gnustep";
+    }
   }
   return @"macOS";
 }
@@ -232,7 +241,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
 {
   NSString *runTarget = nil;
 #ifdef GNUSTEP
-  NSString *platform = @"Linux";
+  NSString *platform = @"gnustep";
 #else
   NSString *platform = @"macOS";
 #endif
@@ -285,7 +294,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
       settings = [NSDictionary dictionaryWithContentsOfFile:settingsPath];
       if (!settings) [NSException raise:@"XcodeImport" format:@"Invalid %@", settingsPath];
     }
-    for (NSString *key in @[@"TargetName", @"BuildScript", @"Executable", @"Theme"])
+    for (NSString *key in @[@"TargetName", @"BuildScript", @"Executable"])
       if ([settings objectForKey:key] && ![[settings objectForKey:key] isKindOfClass:[NSString class]])
         [NSException raise:@"XcodeImport" format:@"%@ must be a string in %@", key, settingsPath];
     NSMutableArray *targets = [NSMutableArray array];
@@ -307,8 +316,8 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
     NSDictionary *target = [targets count] == 1 ? [targets objectAtIndex:0]
       : PreferredApplicationTarget(targets, objects, [self schemesOfProjectAtPath:path],
                                    [SavedSelection(path) objectForKey:@"Scheme"]);
-    /* BuildScript, Executable and Theme may be build settings of the Linux
-     * target by now. */
+    /* BuildScript and Executable may be build settings of the Linux target
+     * by now. */
     settings = [self GNUstepSettingsOfProjectAtPath:path];
     if (![[target objectForKey:@"name"] isKindOfClass:[NSString class]] || ![[target objectForKey:@"name"] length])
       [NSException raise:@"XcodeImport" format:@"The application target has no name."];
@@ -350,8 +359,6 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
         [result setObject:([value isAbsolutePath] ? value : [[root stringByAppendingPathComponent:value] stringByStandardizingPath])
                    forKey:[@"XCODE_" stringByAppendingString:key]];
     }
-    if ([[settings objectForKey:@"Theme"] length])
-      [result setObject:[settings objectForKey:@"Theme"] forKey:@"XCODE_Theme"];
     return result;
   }
   @catch (NSException *exception)
@@ -895,8 +902,7 @@ static id PropertyListOfString(NSString *text)
 /* The settings kept as build settings of the Linux target. */
 static NSDictionary *TargetGNUstepKeys(void)
 {
-  return @{@"Theme": @"GNUSTEP_THEME", @"BuildScript": @"GNUSTEP_BUILD_SCRIPT",
-           @"Executable": @"GNUSTEP_EXECUTABLE"};
+  return @{@"BuildScript": @"GNUSTEP_BUILD_SCRIPT", @"Executable": @"GNUSTEP_EXECUTABLE"};
 }
 
 + (NSString *)platformOfTarget:(NSDictionary *)target
@@ -905,11 +911,16 @@ static NSDictionary *TargetGNUstepKeys(void)
   {
     NSString *sdk = [[[configuration objectForKey:@"Settings"] objectForKey:@"SDKROOT"] lowercaseString];
 
-    if (![sdk isKindOfClass:[NSString class]]) continue;
+    if (![sdk isKindOfClass:[NSString class]]) {
+      continue;
+    }
     id platforms = [[configuration objectForKey:@"Settings"] objectForKey:@"SUPPORTED_PLATFORMS"];
-    if ([platforms isKindOfClass:[NSString class]]) platforms = [platforms componentsSeparatedByString:@" "];
-    if ([sdk isEqual:@"linux"] || [sdk isEqual:@"gnustep"] || [platforms containsObject:@"gnustep"]) return @"Linux";
-    if ([sdk isEqual:@"windows"]) return @"Windows";
+    if ([platforms isKindOfClass:[NSString class]]) {
+      platforms = [platforms componentsSeparatedByString:@" "];
+    }
+    if ([sdk isEqual:@"gnustep"] || [platforms containsObject:@"gnustep"]) {
+      return @"gnustep";
+    }
   }
   return @"macOS";
 }
@@ -918,7 +929,7 @@ static NSDictionary *TargetGNUstepKeys(void)
 {
   for (NSDictionary *target in [overview objectForKey:@"Targets"])
   {
-    if ([[self platformOfTarget:target] isEqual:@"Linux"]) return target;
+    if ([[self platformOfTarget:target] isEqual:@"gnustep"]) return target;
   }
   return nil;
 }
@@ -960,6 +971,60 @@ static NSDictionary *TargetGNUstepKeys(void)
   }
   return [self setBuildSetting:key to:([value length] ? value : nil) inConfigurations:identifiers
                ofProjectAtPath:path error:error];
+}
+
++ (BOOL)setPlatform:(NSString *)platform
+           ofTarget:(NSDictionary *)target
+    ofProjectAtPath:(NSString *)path
+              error:(NSString **)error
+{
+  NSArray  *identifiers = [[target objectForKey:@"Configurations"] valueForKey:@"Identifier"];
+  BOOL     gnustep = [platform isEqual:@"gnustep"];
+  NSString *sdk = @"gnustep";
+
+  if (!gnustep && ![platform isEqual:@"macOS"])
+  {
+    if (error) *error = [NSString stringWithFormat:@"%@ is not a destination a target can be set to.", platform];
+    return NO;
+  }
+  if ([identifiers count] == 0)
+  {
+    if (error) *error = [NSString stringWithFormat:@"The target %@ has no build configurations.",
+                         [target objectForKey:@"Name"]];
+    return NO;
+  }
+  if (!gnustep)
+  {
+    /* The project's SDK applies again, unless it is another one. */
+    NSDictionary *overview = [self overviewOfProjectAtPath:path error:error];
+
+    if (overview == nil) return NO;
+    sdk = @"macosx";
+    for (NSDictionary *configuration in [overview objectForKey:@"Configurations"])
+    {
+      id projectSDK = [[configuration objectForKey:@"Settings"] objectForKey:@"SDKROOT"];
+
+      if ([projectSDK isKindOfClass:[NSString class]] && [[projectSDK lowercaseString] isEqual:@"macosx"])
+      {
+        sdk = nil;
+      }
+    }
+  }
+  return EditProject(path, error, ^BOOL (NSMutableString *text) {
+    for (NSString *identifier in identifiers)
+    {
+      NSRange      object = ObjectContents(text, identifier);
+      NSDictionary *settings;
+
+      if (object.location == NSNotFound) return NO;
+      settings = Entry(Entries(text, object.location, NSMaxRange(object)), @"buildSettings");
+      if (settings == nil || DictionaryContents(text, settings).location == NSNotFound) return NO;
+      SetEntry(text, DictionaryContents(text, settings), @"SDKROOT", sdk);
+      settings = Entry(Entries(text, object.location, NSMaxRange(ObjectContents(text, identifier))), @"buildSettings");
+      SetEntry(text, DictionaryContents(text, settings), @"SUPPORTED_PLATFORMS", gnustep ? @"gnustep" : nil);
+    }
+    return YES;
+  });
 }
 
 + (NSDictionary *)GNUstepSettingsOfProjectAtPath:(NSString *)path
@@ -1193,9 +1258,30 @@ static NSArray *PathList(NSString *list)
   return [[names allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
 }
 
++ (NSString *)themeForProject:(NSDictionary *)projectDict
+{
+  NSString     *path = [projectDict objectForKey:PCXcodeProjectMarker];
+  NSString     *name;
+  NSDictionary *target = nil;
+  NSString     *theme;
+
+  /* On the Mac, the platform is the Mac target's: native UI, no theme. */
+  if (path == nil || [[PCDeployment hostKind] isEqual:@"macOS"]) return nil;
+  name = [[[self buildSelectionForProject:projectDict] objectForKey:@"Scheme"] objectForKey:@"RunTarget"];
+  if (![name length]) name = [projectDict objectForKey:@"XCODE_TARGET"];
+  for (NSDictionary *entry in [[self overviewOfProjectAtPath:path error:NULL] objectForKey:@"Targets"])
+  {
+    if ([[entry objectForKey:@"Name"] isEqual:name]) target = entry;
+  }
+  theme = [PCDeployment valueForKey:@"Theme"
+                       ofDeployment:[PCDeployment nativeDeploymentOfTarget:target]
+                            project:projectDict];
+  return [theme length] ? theme : nil;
+}
+
 + (NSArray *)launchArgumentsForProject:(NSDictionary *)projectDict
 {
-  NSString *theme = [projectDict objectForKey:@"XCODE_Theme"];
+  NSString *theme = [self themeForProject:projectDict];
 
   return [theme length] ? [NSArray arrayWithObjects:@"-GSTheme", theme, nil] : [NSArray array];
 }
@@ -1986,7 +2072,7 @@ static NSString *XcodebuildOfDeveloperFolder(NSString *folder)
   NSMutableArray *arguments = [NSMutableArray arrayWithObjects:python, PCMSYS2Path(tool),
     @"--project", PCMSYS2Path(path), @"--configuration", [selection objectForKey:@"Configuration"] ?: @"Debug", nil];
   for (NSString *target in targets) [arguments addObjectsFromArray:@[@"--target", target]];
-  NSString *theme = [projectDict objectForKey:@"XCODE_Theme"];
+  NSString *theme = [self themeForProject:projectDict];
   if (theme.length) [arguments addObjectsFromArray:@[@"--theme", theme]];
   if ([action isEqual:@"describe"]) [arguments addObject:@"--describe"];
   else [arguments addObjectsFromArray:@[@"--action", action]];
@@ -2204,7 +2290,7 @@ static BOOL IsGNUstepMakefiles(NSString *path)
                             baseEnvironment:(NSDictionary *)environment
 {
   NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:environment];
-  NSString *theme = [projectDict objectForKey:@"XCODE_Theme"];
+  NSString *theme = [self themeForProject:projectDict];
 
   if ([theme length]) [result setObject:theme forKey:@"GNUSTEP_APPLICATION_THEME"];
   else [result removeObjectForKey:@"GNUSTEP_APPLICATION_THEME"];

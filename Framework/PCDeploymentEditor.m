@@ -121,7 +121,7 @@ static const CGFloat Margin = 20;
 
 - (BOOL)_isLinuxTarget
 {
-  return target && [[PCXcodeProject platformOfTarget:target] isEqual:@"Linux"];
+  return target && [[PCXcodeProject platformOfTarget:target] isEqual:@"gnustep"];
 }
 
 - (void)setTarget:(NSDictionary *)aTarget
@@ -415,7 +415,13 @@ static const CGFloat Margin = 20;
       y += 30;
       continue;
     }
-    if ([type isEqual:@"Choice"])
+    if ([type isEqual:@"Theme"])
+    {
+      /* Filled with the installed themes by -_updateForm. */
+      control = [[[NSPopUpButton alloc] initWithFrame:NSInsetRect(controlFrame, -2, -2) pullsDown:NO] autorelease];
+      [control setAction:@selector(_choiceChanged:)];
+    }
+    else if ([type isEqual:@"Choice"])
     {
       control = [[[NSPopUpButton alloc] initWithFrame:NSInsetRect(controlFrame, -2, -2) pullsDown:NO] autorelease];
       for (NSArray *choice in [field objectForKey:@"Choices"])
@@ -477,6 +483,31 @@ static const CGFloat Margin = 20;
   [self _updateForm];
 }
 
+/* Application Default (empty: the application's own default), then the
+ * installed themes, and the selected one if it is not installed. */
+- (void)_fillThemePopUp:(NSPopUpButton *)popUp selected:(NSString *)theme
+{
+  NSArray   *installed = [PCXcodeProject installedThemes];
+  NSInteger item;
+
+  [popUp removeAllItems];
+  [popUp addItemWithTitle:@"Application Default"];
+  [[popUp lastItem] setRepresentedObject:@""];
+  [[popUp menu] addItem:[NSMenuItem separatorItem]];
+  for (NSString *name in installed)
+  {
+    [popUp addItemWithTitle:name];
+    [[popUp lastItem] setRepresentedObject:name];
+  }
+  if ([theme length] && ![installed containsObject:theme])
+  {
+    [popUp addItemWithTitle:[NSString stringWithFormat:@"%@ (not installed)", theme]];
+    [[popUp lastItem] setRepresentedObject:theme];
+  }
+  item = [popUp indexOfItemWithRepresentedObject:[theme length] ? theme : @""];
+  [popUp selectItemAtIndex:item >= 0 ? item : 0];
+}
+
 /* The values, defaults and status of the selected platform, in the controls
  * that are there; a field being edited keeps what is typed. */
 - (void)_updateForm
@@ -493,7 +524,11 @@ static const CGFloat Margin = 20;
     id       control = [controls objectForKey:key];
     NSString *value = [PCDeployment valueForKey:key ofDeployment:deployment project:projectDict];
 
-    if ([control isKindOfClass:[NSPopUpButton class]])
+    if ([key isEqual:@"Theme"] && [control isKindOfClass:[NSPopUpButton class]])
+    {
+      [self _fillThemePopUp:control selected:value];
+    }
+    else if ([control isKindOfClass:[NSPopUpButton class]])
     {
       NSInteger item = [control indexOfItemWithRepresentedObject:value];
 

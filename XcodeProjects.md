@@ -166,6 +166,15 @@ The rest of the table, **All Settings**, is read-only.
 
 General is laid out in sections, as in Xcode. For a target:
 
+- **Supported Destinations**: where the target builds. **Mac** is a target
+  that Xcode builds; **GNUstep (Linux)** makes it a Linux target, which
+  ProjectCenter builds with GNUstep (see Deployment and Archive). Choosing
+  GNUstep sets `SDKROOT` and `SUPPORTED_PLATFORMS` to `gnustep` in every
+  configuration of the target, and Xcode then shows the target as missing
+  its SDK; choosing Mac removes them again, so the project's SDK applies (or
+  sets `SDKROOT = macosx` where the project has another). To build an
+  application for both, duplicate its target in Xcode and make the copy the
+  GNUstep target. Only applications and tools can be changed.
 - **Target**: its type and product name.
 - **Identity**: display name, bundle identifier, version and build, from the
   target's Info.plist or the build settings Xcode generates it from.
@@ -175,16 +184,17 @@ General is laid out in sections, as in Xcode. For a target:
 - **Build**: configurations (with their base `.xcconfig` files),
   dependencies and an external target's build tool.
 - **GNUstep**, for the Linux target (one whose `SDKROOT` is `linux`), or
-  without one for the target ProjectCenter builds: the build script, the
-  executable and the theme (see below). They can be edited here: a path is
-  saved when you press Return or leave the field. With a Linux target they are
-  its build settings `GNUSTEP_BUILD_SCRIPT`, `GNUSTEP_EXECUTABLE` and
-  `GNUSTEP_THEME`, in every configuration; without one, they are kept in
-  `GNUstep/ProjectCenter.plist`. A value still in that file from before is
-  read until it is changed, and then moves into the Linux target.
+  without one for the target ProjectCenter builds: the build script and the
+  executable. They can be edited here: a path is saved when you press Return
+  or leave the field. With a Linux target they are its build settings
+  `GNUSTEP_BUILD_SCRIPT` and `GNUSTEP_EXECUTABLE`, in every configuration;
+  without one, they are kept in `GNUstep/ProjectCenter.plist`. A value still
+  in that file from before is read until it is changed, and then moves into
+  the Linux target. The theme is a setting of each Deployment platform (see
+  Deployment and Archive).
 
 What Xcode's General pane has only for the App Store or for Xcode itself (App
-Category, Supported Destinations, Development Assets) is left out. Every
+Category, Development Assets) is left out. Every
 field is always shown, empty when the project has no value for it; a field
 that can't be edited here, such as an Info.plist key of a target without an
 Info.plist, is shown as plain text or as a disabled popup.
@@ -209,14 +219,6 @@ where Xcode saves them:
 - **Read-only:** the target's type, which is fixed when the target is made, as
   in Xcode, and everything else.
 
-**Theme** chooses the GNUstep appearance for Build and Run. Build passes the
-selected provider as `GNUSTEP_APPLICATION_THEME` to the build script or make,
-so the executable links that provider. Rebuild after changing it. The menu lists
-installed application providers (for example Default, Classic and GTK4Native).
-**Application Default** removes the override and uses the application's own
-build default; it also clears any theme override inherited from ProjectCenter's
-process. The selection is stored in `GNUstep/ProjectCenter.plist`, and does not
-change the Xcode project or affect Cocoa builds on macOS.
 
 ## Debugging
 
@@ -316,8 +318,9 @@ Where GNUstep is installed on the Mac, the Destination menu also has **My Mac
   the project's GNUmakefile, or its `BuildScript`, with the environment that
   `GNUstep.sh` sets up. The configuration chooses `debug=yes` or `debug=no`.
 - **Run** starts the GNUstep build (`Executable`, or `<Target>.app` in the
-  project folder) in the same environment, with the project's **Theme**
-  (`-GSTheme`).
+  project folder) in the same environment. On the Mac, the platform is the
+  Mac target's, whose UI is native, so no theme is chosen: the application's
+  own default applies.
 - The choice is kept per project, like the other destinations.
 
 ## Deployment and Archive
@@ -339,6 +342,22 @@ target as broken (it has no such SDK); the Mac targets are not affected.
   and **Architectures**, the target's `ARCHS` for all its distributions
   (`x86_64`, `aarch64` or both; This Computer leaves it unset). Archive
   packages each distribution once for every architecture.
+- **Theme**, in each GNUstep platform's Build section, is the GNUstep theme
+  the application is built with for that platform. The menu lists the
+  installed application providers (for example Default, Classic and
+  GTK4Native); **Application Default** links none, so the application's own
+  default applies. There is no Native: a Mac target, which Xcode builds, has
+  the native UI and no theme. Archive builds each platform with its theme
+  (`--theme` for ProjectCenter's compiler, `GNUSTEP_APPLICATION_THEME` for a
+  build script or make). A native Build and Run on this computer take the
+  theme of the run target's platform for this system: Debian / Ubuntu on
+  Debian, Ubuntu and their derivatives, Fedora / openSUSE on Fedora, openSUSE
+  and Red Hat's systems (from `/etc/os-release`), else the Linux tarball.
+  Build passes it as `GNUSTEP_APPLICATION_THEME` and Run as `-GSTheme`;
+  without a matching platform there is none, and an override inherited from
+  ProjectCenter's process is cleared. Rebuild after changing it.
+  `GNUSTEP_THEME` and the `Theme` of `GNUstep/ProjectCenter.plist`, from
+  before, are no longer read.
 
 Everything is saved at once as build settings of the target, in every
 configuration, where Xcode leaves them alone: `GNUSTEP_DISTRIBUTIONS` (such as
