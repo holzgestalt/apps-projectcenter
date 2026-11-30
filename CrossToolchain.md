@@ -46,6 +46,46 @@ architecture in the distribution's words, and `--sources` defaults to `$GNUSTEP_
 
 `--from STEP` starts again at a step after one failed; `--only STEP` redoes one.
 
+## Swift
+
+**Make Toolchain…** runs a Swift step before packaging the runtime. For a Linux
+host building for its own architecture, it uses `swiftc` on the host's PATH
+when available. To select a compiler explicitly, set the `GNUstepSwiftCompiler`
+ProjectCenter default to its absolute path. For another architecture or a Mac
+host, set `GNUstepSwiftResources` to the matching Linux toolchain's
+`usr/lib/swift` directory. The compiler must run on the host, and the resources
+must match that compiler version and the target architecture and distribution.
+The defaults live in the same domain as `GNUstepSources`.
+
+```bash
+defaults write ProjectCenter GNUstepSwiftCompiler /path/to/host/usr/bin/swiftc
+```
+
+The step installs `bin/swiftc` in the deployment toolchain and the target Swift
+runtime in its sysroot. For stock Swift it also installs the `GNUstepSwift`
+subclass bridge. It uses the `Swift` checkout in `GNUstepSources` when present
+and otherwise clones [holzgestalt/libs-swift](https://github.com/holzgestalt/libs-swift).
+Archive uses the installed compiler for Swift files in Xcode source phases.
+An existing GNUmakefile can use `$SWIFTC` from the toolchain's `GNUstep.sh`.
+
+For native syntax such as `class MyView: NSView`, set the compiler and resources
+to a matched build of the
+[experimental GNUstep Swift branch](https://github.com/danjboyd/swift/tree/gnustep-swift)
+and set `GNUstepSwiftObjCInterop` to true. The setup checks that the compiler can
+compile and link an AppKit subclass against the target sysroot.
+
+To add Swift to an existing toolchain and regenerate its runtime package:
+
+```bash
+Framework/Resources/make-toolchain.sh --from swift --sources ~/Code/gnuStep \
+  --swift-compiler /path/to/host/usr/bin/swiftc
+```
+
+The command also accepts `--swift-resources` and `--swift-objc-interop`. Use
+`--only swift` to install Swift without regenerating the runtime package.
+
+## Source updates
+
 Each run starts from up-to-date sources. The folders in `--sources` that are git
 checkouts are updated first, as `build-gnustep.sh` updates them: each one fetches all its
 remotes and fast-forwards its branch to the branch it tracks (libs-gui's

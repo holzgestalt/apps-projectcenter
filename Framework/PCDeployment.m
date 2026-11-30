@@ -1255,12 +1255,18 @@ static NSString *PackageName(NSString *name)
   NSString       *sources = [[[NSUserDefaults standardUserDefaults] stringForKey:@"GNUstepSources"]
                              stringByExpandingTildeInPath];
   NSString       *distribution = ToolchainDistribution(kind);
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  NSString       *swiftCompiler = [[defaults stringForKey:@"GNUstepSwiftCompiler"] stringByExpandingTildeInPath];
+  NSString       *swiftResources = [[defaults stringForKey:@"GNUstepSwiftResources"] stringByExpandingTildeInPath];
   NSMutableArray *arguments;
 
   if (architecture == nil || script == nil || ![folder length]) return nil;
   arguments = [NSMutableArray arrayWithObjects:script, @"--distribution", distribution, @"--arch", architecture,
                @"--release", ToolchainRelease(distribution), nil];
   if ([sources length]) [arguments addObjectsFromArray:@[@"--sources", sources]];
+  if ([swiftCompiler length]) [arguments addObjectsFromArray:@[@"--swift-compiler", swiftCompiler]];
+  if ([swiftResources length]) [arguments addObjectsFromArray:@[@"--swift-resources", swiftResources]];
+  if ([defaults boolForKey:@"GNUstepSwiftObjCInterop"]) [arguments addObject:@"--swift-objc-interop"];
   for (NSString *theme in [self themeSources])
   {
     [arguments addObjectsFromArray:@[@"--theme", theme]];

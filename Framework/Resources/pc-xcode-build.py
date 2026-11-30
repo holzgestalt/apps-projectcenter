@@ -165,6 +165,7 @@ class Project:
 class Build:
     def __init__(self, args):
         self.args = args
+        self.swift_objects = set()
         # The theme the platform chose (ProjectCenter's Deployment); none
         # links no theme, so the application's own default applies.
         self.theme = args.theme or os.environ.get('GNUSTEP_APPLICATION_THEME') or None
@@ -332,7 +333,15 @@ class Build:
             headers += [Path(p) for p in self.sdk.build_inputs()]
         newest_header = max(p.stat().st_mtime_ns for p in headers)
         objects = []
+        swift_sources = []
         for source, file_settings in entries:
+            if source.suffix == '.swift':
+                if not source.is_file():
+                    raise FileNotFoundError(source)
+                if file_settings.get('COMPILER_FLAGS'):
+                    raise ValueError(f'Per-file Swift compiler flags are unsupported: {source}')
+                swift_sources.append(source)
+                continue
             if source.suffix not in ('.m', '.mm', '.c', '.cc', '.cpp'):
                 raise ValueError(f'Unsupported source language: {source}')
             if not source.is_file():
@@ -352,6 +361,45 @@ class Build:
             command += ['-c', str(source), '-o', str(obj)]
             objects.append(obj)
             self.commands.append((command, obj, max(newest_header, source.stat().st_mtime_ns)))
+        if swift_sources:
+            swiftc = os.environ.get('SWIFTC')
+            if not swiftc and not os.environ.get('GNUSTEP_TOOLCHAIN'):
+                swiftc = shutil.which('swiftc')
+            if not swiftc:
+                raise ValueError('Swift sources require swiftc. For a cross build, install Swift through Make Toolchain.')
+            compiler_path = shutil.which(swiftc)
+            if compiler_path is None:
+                raise FileNotFoundError(swiftc)
+            newest_header = max(newest_header, Path(compiler_path).stat().st_mtime_ns)
+            module_name = project.expand(settings.get('PRODUCT_MODULE_NAME', self.name(project, ref)), ref, settings)
+            module_name = re.sub(r'[^A-Za-z0-9_]', '_', module_name)
+            if not module_name or module_name[0].isdigit():
+                module_name = '_' + module_name
+            obj = directory / 'SwiftSources.o'
+            command = [swiftc, '-whole-module-optimization', '-module-name', module_name,
+                       '-module-cache-path', str(directory / 'SwiftModuleCache')]
+            if (project, ref) != self.selected or all(source.name != 'main.swift' for source in swift_sources):
+                command.append('-parse-as-library')
+            if settings.get('SWIFT_VERSION'):
+                command += ['-swift-version', str(settings['SWIFT_VERSION']).split('.')[0]]
+            if settings.get('SWIFT_OPTIMIZATION_LEVEL'):
+                command += words(settings['SWIFT_OPTIMIZATION_LEVEL'])
+            for flag in common:
+                if flag.startswith(('-I', '-D')):
+                    command += ['-Xcc', flag]
+            if settings.get('SWIFT_OBJC_BRIDGING_HEADER'):
+                header = project.root / project.expand(settings['SWIFT_OBJC_BRIDGING_HEADER'], ref, settings)
+                command += ['-import-objc-header', str(header)]
+                newest_header = max(newest_header, header.stat().st_mtime_ns)
+            swift_flags = settings.get('OTHER_SWIFT_FLAGS', '')
+            if isinstance(swift_flags, str):
+                command += words(project.expand(swift_flags, ref, settings))
+            else:
+                command += [project.expand(flag, ref, settings) for flag in words(swift_flags)]
+            command += ['-c', *map(str, swift_sources), '-o', str(obj)]
+            self.swift_objects.add(obj)
+            objects.append(obj)
+            self.commands.append((command, obj, max(newest_header, *(p.stat().st_mtime_ns for p in swift_sources))))
         return objects
 
     def compile_one(self, entry):
@@ -432,11 +480,14 @@ class Build:
         for project, ref in self.ordered:
             if (project, ref) == self.selected:
                 continue
+            members = [obj for obj in target_objects[project, ref] if obj not in self.swift_objects]
+            if not members:
+                continue
             archive = self.directory(project, ref) / ('lib' + self.name(project, ref) + '.a')
-            archive_command = ['ar', 'rcs', str(archive), *map(str, target_objects[project, ref])]
+            archive_command = ['ar', 'rcs', str(archive), *map(str, members)]
             signature = archive.with_suffix('.command')
             key = shlex.join(archive_command)
-            if not archive.exists() or not signature.exists() or signature.read_text() != key or any(o.stat().st_mtime_ns > archive.stat().st_mtime_ns for o in target_objects[project, ref]):
+            if not archive.exists() or not signature.exists() or signature.read_text() != key or any(o.stat().st_mtime_ns > archive.stat().st_mtime_ns for o in members):
                 archive.unlink(missing_ok=True)
                 subprocess.run(archive_command, check=True)
                 signature.write_text(key)
@@ -516,12 +567,19 @@ class Build:
                         print('note: Apple code-signing phase is not used by GNUstep', file=sys.stderr)
                     else:
                         raise ValueError('Shell build phases are not supported by the native compiler')
-        command = [os.environ.get('CXX', 'clang++'), *map(str, target_objects[self.selected])]
-        if archives:
-            command += ['-Wl,--whole-archive', *map(str, archives), '-Wl,--no-whole-archive']
-        command += ['-o', str(executable), *libs]
+        objects = list(target_objects[self.selected])
+        objects += sorted(self.swift_objects.difference(objects))
+        archive_flags = ['-Wl,--whole-archive', *map(str, archives), '-Wl,--no-whole-archive'] if archives else []
+        if self.swift_objects:
+            swiftc = os.environ.get('SWIFTC') or shutil.which('swiftc')
+            command = [swiftc, *map(str, objects), '-o', str(executable)]
+            for flag in [*archive_flags, *libs, '-lstdc++']:
+                command += ['-Xclang-linker', flag]
+        else:
+            command = [os.environ.get('CXX', 'clang++'), *map(str, objects),
+                       *archive_flags, '-o', str(executable), *libs]
         signature = self.build_dir / (name + '.link-command')
-        inputs = [*target_objects[self.selected], *archives]
+        inputs = [*objects, *archives]
         if self.theme_package:
             inputs += [Path(p) for p in words(output(['pkg-config', '--variable=archives', self.theme_package]))]
         key = shlex.join(command)

@@ -28,9 +28,12 @@
 #                       GTK4Native: a folder (built as it is) or a git URL
 #                       (cloned); repeat it for more. ProjectCenter passes
 #                       the GNUstepThemes user default
+#     --swift-compiler PATH  install Swift using this host swiftc
+#     --swift-resources DIR  matching target Linux usr/lib/swift directory
+#     --swift-objc-interop  use a compiler and runtime with native GNUstep interop
 #     --from STEP       start at a step: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-gui,
-#                       libs-back, theme,
+#                       libs-back, theme, swift,
 #                       package (the earlier ones must have been done)
 #     --only STEP       do only that step
 #     --jobs N          parallel jobs
@@ -76,6 +79,9 @@ RELEASE=""
 SOURCES="${GNUSTEP_SOURCES:-}"
 THEME=1
 THEME_SOURCES=""
+SWIFT_COMPILER="${GNUSTEP_SWIFTC:-}"
+SWIFT_RESOURCES="${GNUSTEP_SWIFT_RESOURCES:-}"
+SWIFT_OBJC_INTEROP=${GNUSTEP_SWIFT_OBJC_INTEROP:-no}
 FETCH=1
 FROM=sysroot
 ONLY=""
@@ -92,11 +98,14 @@ while [ $# -gt 0 ]; do
     --no-theme) THEME=0; shift ;;
     --theme) THEME_SOURCES="$THEME_SOURCES
 $2"; shift 2 ;;
+    --swift-compiler) SWIFT_COMPILER="$2"; shift 2 ;;
+    --swift-resources) SWIFT_RESOURCES="$2"; shift 2 ;;
+    --swift-objc-interop) SWIFT_OBJC_INTEROP=yes; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --from) FROM="$2"; shift 2 ;;
     --only) FROM="$2"; ONLY="$2"; shift 2 ;;
     --jobs) JOBS="$2"; shift 2 ;;
-    -h|--help) sed -n '2,53p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^# The host needs/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unknown option $1 (see --help)" >&2; exit 2 ;;
     *) DEST="$1"; shift ;;
   esac
@@ -143,26 +152,31 @@ tool() {
   done
   return 1
 }
-BREW="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
-CLANG="$(tool "$BREW/opt/llvm/bin/clang" clang-21 clang-20 clang-19 clang)" || { echo "error: no clang (brew install llvm)" >&2; exit 1; }
-LLVM_BIN="$(dirname "$CLANG")"
-LLD="$(tool "$BREW/opt/lld/bin/ld.lld" "$LLVM_BIN/ld.lld" ld.lld)" || { echo "error: no ld.lld (brew install lld)" >&2; exit 1; }
-GMAKE="$(tool "$BREW/opt/make/bin/gmake" gmake)" || GMAKE="$(command -v make)"
-"$GMAKE" --version | head -n 1 | grep -q 'GNU Make [4-9]' || { echo "error: GNU make 4 is needed (brew install make)" >&2; exit 1; }
-PKGCONF="$(tool "$BREW/bin/pkgconf" pkgconf pkg-config)" || { echo "error: no pkgconf (brew install pkgconf)" >&2; exit 1; }
-[ -x "$LLVM_BIN/llvm-ar" ] || { echo "error: no llvm-ar next to $CLANG (brew install llvm)" >&2; exit 1; }
-case "$("$CLANG" --version | head -n 1)" in
-  Apple*) echo "error: $CLANG is Apple's clang; use LLVM's (brew install llvm)" >&2; exit 1 ;;
-esac
-if [ "$DISTRIBUTION" = debian ]; then
-  command -v dpkg-deb >/dev/null 2>&1 || { echo "error: no dpkg-deb (brew install dpkg)" >&2; exit 1; }
-else
-  command -v rpmbuild >/dev/null 2>&1 || { echo "error: no rpmbuild (brew install rpm)" >&2; exit 1; }
+find_host_tools() {
+  BREW="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
+  CLANG="$(tool "$BREW/opt/llvm/bin/clang" clang-21 clang-20 clang-19 clang)" || { echo "error: no clang (brew install llvm)" >&2; exit 1; }
+  LLVM_BIN="$(dirname "$CLANG")"
+  LLD="$(tool "$BREW/opt/lld/bin/ld.lld" "$LLVM_BIN/ld.lld" ld.lld)" || { echo "error: no ld.lld (brew install lld)" >&2; exit 1; }
+  GMAKE="$(tool "$BREW/opt/make/bin/gmake" gmake)" || GMAKE="$(command -v make)"
+  "$GMAKE" --version | head -n 1 | grep -q 'GNU Make [4-9]' || { echo "error: GNU make 4 is needed (brew install make)" >&2; exit 1; }
+  PKGCONF="$(tool "$BREW/bin/pkgconf" pkgconf pkg-config)" || { echo "error: no pkgconf (brew install pkgconf)" >&2; exit 1; }
+  [ -x "$LLVM_BIN/llvm-ar" ] || { echo "error: no llvm-ar next to $CLANG (brew install llvm)" >&2; exit 1; }
+  case "$("$CLANG" --version | head -n 1)" in
+    Apple*) echo "error: $CLANG is Apple's clang; use LLVM's (brew install llvm)" >&2; exit 1 ;;
+  esac
+}
+case "$FROM" in swift|package) ;; *) find_host_tools ;; esac
+if [ "$ONLY" != swift ]; then
+  if [ "$DISTRIBUTION" = debian ]; then
+    command -v dpkg-deb >/dev/null 2>&1 || { echo "error: no dpkg-deb (brew install dpkg)" >&2; exit 1; }
+  else
+    command -v rpmbuild >/dev/null 2>&1 || { echo "error: no rpmbuild (brew install rpm)" >&2; exit 1; }
+  fi
 fi
 
 # --- Steps ------------------------------------------------------------------
 
-STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-gui libs-back theme package"
+STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-gui libs-back theme swift package"
 case " $STEPS " in *" $FROM "*) ;; *) echo "error: no step $FROM ($STEPS)" >&2; exit 2 ;; esac
 
 # A process and everything it started.
@@ -211,6 +225,7 @@ TOOLS_MAKE_URL=https://github.com/gnustep/tools-make.git
 LIBS_BASE_URL=https://github.com/holzgestalt/libs-base.git
 LIBS_GUI_URL=https://github.com/holzgestalt/libs-gui.git
 LIBS_BACK_URL=https://github.com/gnustep/libs-back.git
+LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 
 # Brings the sources up to date and lists them, with the commit each is
@@ -563,6 +578,157 @@ step_theme() {
   done
 }
 
+# Installs the Swift compiler entry point and libraries for the target. A host
+# compiler can provide its own Linux resources or use those of a matching
+# toolchain for the target architecture.
+step_swift() {
+  if [ -z "$SWIFT_COMPILER$SWIFT_RESOURCES" ] && [ "$SWIFT_OBJC_INTEROP" != yes ] && [ "$FROM" != swift ]; then
+    case "$(uname -s):$(uname -m)" in
+      "Linux:$PROCESSOR") ;;
+      *) echo "Swift skipped: configure a host compiler and target Linux resources to cross-compile Swift."; return 0 ;;
+    esac
+  fi
+  compiler="$(tool "${SWIFT_COMPILER:-swiftc}")" || {
+    if [ -n "$SWIFT_COMPILER$SWIFT_RESOURCES" ] || [ "$SWIFT_OBJC_INTEROP" = yes ] || [ "$FROM" = swift ]; then
+      echo "error: Swift compiler not found; set --swift-compiler to a host swiftc" >&2
+      return 1
+    fi
+    echo "Swift skipped: no swiftc found; configure GNUstepSwiftCompiler to enable it."
+    return 0
+  }
+  compiler="$(cd "$(dirname "$compiler")" && pwd)/$(basename "$compiler")"
+  [ "$compiler" != "$DEST/bin/swiftc" ] || {
+    echo "error: select a host swiftc, not this cross toolchain's wrapper" >&2
+    return 1
+  }
+  target="$PROCESSOR-unknown-linux-gnu"
+  if [ -z "$SWIFT_RESOURCES" ]; then
+    SWIFT_RESOURCES="$("$compiler" -print-target-info -target "$target" | python3 -I -c \
+      'import json, sys; print(json.load(sys.stdin)["paths"]["runtimeResourcePath"])')"
+  fi
+  SWIFT_RESOURCES="$(cd "$SWIFT_RESOURCES" && pwd)"
+  runtime="$SWIFT_RESOURCES/linux"
+  prefix="$SYSROOT$PREFIX"
+  [ -f "$prefix/lib/libobjc.so" ] && [ -x "$DEST/bin/clang" ] || {
+    echo "error: build the GNUstep sysroot and compiler wrappers before installing Swift" >&2
+    return 1
+  }
+  if [ "$SWIFT_OBJC_INTEROP" = yes ] && [ ! -f "$prefix/include/AppKit/module.modulemap" ]; then
+    echo "error: native Swift interop needs the AppKit module map from libs-gui" >&2
+    return 1
+  fi
+  python3 -I - "$runtime/libswiftCore.so" "$PROCESSOR" <<'PYTHON'
+import struct
+import sys
+
+try:
+    with open(sys.argv[1], 'rb') as runtime:
+        header = runtime.read(20)
+    machine = {'aarch64': 183, 'x86_64': 62}[sys.argv[2]]
+    if header[:6] != b'\x7fELF\x02\x01' or struct.unpack_from('<H', header, 18)[0] != machine:
+        raise ValueError()
+except (OSError, ValueError, struct.error):
+    sys.exit(f"error: {sys.argv[1]} must be a Linux {sys.argv[2]} runtime; use --swift-resources")
+PYTHON
+  stage="$(mktemp -d "$WORK/swift.XXXXXX")"
+  trap 'rm -rf "$stage"' EXIT
+  mkdir -p "$stage/lib" "$stage/include"
+  python3 -I - "$stage/swiftc" "$compiler" "$target" "$SYSROOT" "$prefix" "$DEST/bin" "$SWIFT_RESOURCES" "$SWIFT_OBJC_INTEROP" "$PREFIX" <<'PYTHON'
+from pathlib import Path
+from shlex import quote
+import sys
+
+output, compiler, target, sysroot, prefix, tools, resources, interop, install_prefix = sys.argv[1:]
+flags = [compiler, '-target', target, '-resource-dir', resources,
+         '-tools-directory', tools, '-Xcc', '--sysroot=' + sysroot, '-Xcc', '-I' + prefix + '/include']
+if interop == 'yes':
+    flags += ['-gnustep-objc-interop', '-Xfrontend', '-disable-objc-attr-requires-foundation-module',
+              '-Xcc', '-fmodule-map-file=' + prefix + '/include/AppKit/module.modulemap']
+link_flags = ['-L', prefix + '/lib', '-no-toolchain-stdlib-rpath', '-Xlinker', '-rpath',
+              '-Xlinker', install_prefix + '/lib']
+script = '''#!/bin/sh
+# Written by ProjectCenter's make-toolchain.sh.
+bridge_headers=${GNUSTEP_SWIFT_BRIDGE_HEADERS:-DEFAULT_BRIDGE_HEADERS}
+if [ -d "$bridge_headers/CGNUstepObjC" ]; then
+  set -- -I "$bridge_headers" -I "$bridge_headers/CGNUstepObjC" "$@"
+fi
+link=yes
+for argument; do
+  case "$argument" in
+    -c|-emit-object|-emit-module|-emit-sil|-emit-ir|-emit-assembly|-typecheck|-print-target-info|-version|--version) link=no ;;
+  esac
+done
+if [ "$link" = yes ]; then
+  set -- "$@" LINK_FLAGS
+  if [ -f BRIDGE ]; then set -- "$@" -lGNUstepSwift; fi
+fi
+exec COMPILER "$@"
+'''
+bridge = 'false' if interop == 'yes' else '[ -f ' + quote(prefix + '/lib/libGNUstepSwift.a') + ' ]'
+Path(output).write_text(script.replace('DEFAULT_BRIDGE_HEADERS', quote(prefix + '/include/GNUstepSwift'))
+                        .replace('LINK_FLAGS', ' '.join(map(quote, link_flags)))
+                        .replace('[ -f BRIDGE ]', bridge)
+                        .replace('COMPILER', ' '.join(map(quote, flags))))
+PYTHON
+  chmod 755 "$stage/swiftc"
+  if [ "$SWIFT_OBJC_INTEROP" != yes ]; then
+    if [ -n "$SOURCES" ] && [ -d "$SOURCES/Swift" ]; then
+      swift_source="$SOURCES/Swift/Sources"
+    else
+      source_folder Swift "$LIBS_SWIFT_URL"
+      swift_source="$WORK/Swift/Sources"
+    fi
+    cp -R "$swift_source/CGNUstepObjC" "$stage/include/"
+    GNUSTEP_SWIFT_BRIDGE_HEADERS="$stage/include" "$stage/swiftc" \
+      -swift-version 6 -parse-as-library -module-cache-path "$stage/cache" -module-name GNUstepSwift \
+      -emit-module -emit-module-path "$stage/include/GNUstepSwift.swiftmodule" \
+      -emit-library -static "$swift_source"/GNUstepSwift/*.swift -o "$stage/lib/libGNUstepSwift.a"
+  fi
+  # GNUstep already supplies the shared libdispatch and Blocks runtime.
+  for library in "$runtime"/libswift*.so "$runtime"/libFoundation*.so "$runtime"/lib_FoundationICU.so; do
+    [ -f "$library" ] || continue
+    cp -L "$library" "$stage/lib/"
+  done
+  if [ "$SWIFT_OBJC_INTEROP" = yes ]; then
+    cat > "$stage/hello.swift" <<'SWIFT'
+import AppKit
+@objc(ProjectCenterSwiftProbeView)
+final class ProbeView: NSView {
+    override func layout() {
+        super.layout()
+    }
+}
+print(ProbeView.self)
+SWIFT
+    "$stage/swiftc" -module-cache-path "$stage/cache" "$stage/hello.swift" \
+      -lgnustep-gui -lgnustep-base -lobjc -o "$stage/hello"
+  else
+    printf 'print("Swift deployment toolchain")\n' > "$stage/hello.swift"
+    "$stage/swiftc" -module-cache-path "$stage/cache" "$stage/hello.swift" -o "$stage/hello"
+  fi
+  mkdir -p "$prefix/include/GNUstepSwift" "$prefix/share/licenses/swift"
+  for license in "$SWIFT_RESOURCES/../../share/swift/"*.txt; do
+    [ -f "$license" ] || continue
+    cp "$license" "$prefix/share/licenses/swift/"
+  done
+  if [ ! -f "$stage/lib/libGNUstepSwift.a" ]; then
+    rm -f "$prefix/lib/libGNUstepSwift.a" "$prefix/include/GNUstepSwift/GNUstepSwift."swift*
+    rm -rf "$prefix/include/GNUstepSwift/CGNUstepObjC"
+  fi
+  cp -R "$stage/include/." "$prefix/include/GNUstepSwift/"
+  cp -R "$stage/lib/." "$prefix/lib/"
+  mv -f "$stage/swiftc" "$DEST/bin/swiftc"
+  if [ -f "$DEST/GNUstep.sh" ] && ! grep -q '^# ProjectCenter Swift compiler$' "$DEST/GNUstep.sh"; then
+    cat >> "$DEST/GNUstep.sh" <<'SWIFT_ENV'
+
+# ProjectCenter Swift compiler
+SWIFTC="$GNUSTEP_TOOLCHAIN/bin/swiftc"
+export SWIFTC
+SWIFT_ENV
+  fi
+  file "$stage/hello"
+}
+
 # projectcenter-gnustep: $PREFIX as a package of the distribution, as
 # gnustep-image.sh makes it in the container, with Depends (Requires) from
 # the libraries it links.
@@ -706,7 +872,7 @@ EOF
 
 # The sources, unless no step builds them.
 case "$FROM:$ONLY" in
-  package:*|*:sysroot|*:wrappers) ;;
+  swift:*|package:*|*:sysroot|*:wrappers) ;;
   *) echo "== sources"; update_sources ;;
 esac
 step sysroot step_sysroot
@@ -718,7 +884,13 @@ step libs-base step_libs_base
 step libs-gui step_libs_gui
 step libs-back step_libs_back
 step theme step_theme
+step swift step_swift
 step package step_package
+
+if [ "$ONLY" = swift ]; then
+  printf '\nSwift is installed in %s.\n' "$DEST"
+  exit 0
+fi
 
 cat <<EOF
 
