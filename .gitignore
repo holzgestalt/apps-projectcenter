@@ -19,3 +19,4 @@ xcuserdata/
 
 # Archive and Build output of the ArchiveDemo test project
 Tests/ArchiveDemo/build/
+__pycache__
