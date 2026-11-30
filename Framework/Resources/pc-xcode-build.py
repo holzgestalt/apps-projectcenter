@@ -154,7 +154,9 @@ class Project:
                 entry = self.objects[entryid]
                 fileid = entry.get('fileRef')
                 if fileid is None:
-                    raise ValueError('Build rules without a file reference are unsupported')
+                    if entry == {'isa': 'PBXBuildFile'}:
+                        continue
+                    raise ValueError(f'{self.objects[ref]["name"]}: {kind} entry {entryid} has no file reference')
                 obj = self.objects[fileid]
                 for child in obj.get('children', []) if obj['isa'] == 'PBXVariantGroup' else [fileid]:
                     yield child, entry.get('settings', {})
