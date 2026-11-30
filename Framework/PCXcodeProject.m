@@ -1,5 +1,7 @@
 #import "PCXcodeProject.h"
 #import "PCDeployment.h"
+#import "PCPackageKind.h"
+#import "PCXcodeTarget.h"
 #import <ProjectCenter/PCLaunchPath.h>
 
 #ifdef __APPLE__
@@ -10,23 +12,24 @@ static NSData *RunTool(NSString *tool, NSArray *arguments);
 
 static NSString * const PCXcodeProjectMarker = @"XCODE_PROJECT_PATH";
 
-/* A target builds with GNUstep when its SDKROOT or SUPPORTED_PLATFORMS is
- * gnustep; any other is a Mac target. SDKROOT names only how a target is
- * built (macosx or gnustep): the systems it is packaged for are its
- * Deployment's platforms. */
-static BOOL SupportsGNUstep(NSDictionary *target, NSDictionary *objects)
+/* How a target of project.pbxproj is built (see -[PCXcodeTarget SDK]). */
+static PCTargetSDK SDKOfRawTarget(NSDictionary *target, NSDictionary *objects)
 {
-  NSDictionary *list = [objects objectForKey:[target objectForKey:@"buildConfigurationList"]];
+  NSDictionary   *list = [objects objectForKey:[target objectForKey:@"buildConfigurationList"]];
+  NSMutableArray *settings = [NSMutableArray array];
+
   for (NSString *config in [list objectForKey:@"buildConfigurations"])
   {
-    NSDictionary *settings = [[objects objectForKey:config] objectForKey:@"buildSettings"];
-    NSString *sdk = [[settings objectForKey:@"SDKROOT"] lowercaseString];
-    if ([sdk isEqual:@"gnustep"]) return YES;
-    id platforms = [settings objectForKey:@"SUPPORTED_PLATFORMS"];
-    if ([platforms isKindOfClass:[NSString class]]) platforms = [platforms componentsSeparatedByString:@" "];
-    if ([platforms containsObject:@"gnustep"]) return YES;
+    NSDictionary *found = [[objects objectForKey:config] objectForKey:@"buildSettings"];
+
+    if (found) [settings addObject:found];
   }
-  return NO;
+  return PCTargetSDKOfBuildSettings(settings);
+}
+
+static BOOL SupportsGNUstep(NSDictionary *target, NSDictionary *objects)
+{
+  return [SDKOfRawTarget(target, objects) isEqual:PCTargetSDKGNUstep];
 }
 
 static NSMutableDictionary *Group(NSString *name)
@@ -209,13 +212,6 @@ static NSDictionary *Phase(NSDictionary *objects, NSString *identifier, NSDictio
 }
 
 @implementation PCXcodeProject
-/* The platform of a target as project.pbxproj has it (see
- * +platformOfTarget:). */
-static NSString *PlatformOfRawTarget(NSDictionary *target, NSDictionary *objects)
-{
-  return SupportsGNUstep(target, objects) ? @"gnustep" : @"macOS";
-}
-
 static NSDictionary *SavedSelection(NSString *path);
 
 /* The application target that a project opens with, of several: the run
@@ -227,9 +223,9 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
 {
   NSString *runTarget = nil;
 #ifdef GNUSTEP
-  NSString *platform = @"gnustep";
+  PCTargetSDK sdk = PCTargetSDKGNUstep;
 #else
-  NSString *platform = @"macOS";
+  PCTargetSDK sdk = PCTargetSDKMacOS;
 #endif
 
   for (NSDictionary *scheme in schemes)
@@ -249,7 +245,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
   }
   for (NSDictionary *target in targets)
   {
-    if ([PlatformOfRawTarget(target, objects) isEqual:platform])
+    if ([SDKOfRawTarget(target, objects) isEqual:sdk])
     {
       return target;
     }
@@ -771,16 +767,29 @@ static id PropertyListOfString(NSString *text)
         ofProjectAtPath:(NSString *)path
                   error:(NSString **)error
 {
+  return [self setBuildSettings:[NSDictionary dictionaryWithObject:(value ? (id)value : (id)[NSNull null]) forKey:key]
+               inConfigurations:identifiers ofProjectAtPath:path error:error];
+}
+
++ (BOOL)setBuildSettings:(NSDictionary *)values
+        inConfigurations:(NSArray *)identifiers
+         ofProjectAtPath:(NSString *)path
+                   error:(NSString **)error
+{
   return EditProject(path, error, ^BOOL (NSMutableString *text) {
     for (NSString *identifier in identifiers)
     {
-      NSRange      object = ObjectContents(text, identifier);
-      NSDictionary *settings;
+      for (NSString *key in values)
+      {
+        NSRange      object = ObjectContents(text, identifier);
+        NSDictionary *settings;
+        id           value = [values objectForKey:key];
 
-      if (object.location == NSNotFound) return NO;
-      settings = Entry(Entries(text, object.location, NSMaxRange(object)), @"buildSettings");
-      if (settings == nil || DictionaryContents(text, settings).location == NSNotFound) return NO;
-      SetEntry(text, DictionaryContents(text, settings), key, value);
+        if (object.location == NSNotFound) return NO;
+        settings = Entry(Entries(text, object.location, NSMaxRange(object)), @"buildSettings");
+        if (settings == nil || DictionaryContents(text, settings).location == NSNotFound) return NO;
+        SetEntry(text, DictionaryContents(text, settings), key, [value isKindOfClass:[NSString class]] ? value : nil);
+      }
     }
     return YES;
   });
@@ -891,140 +900,19 @@ static NSDictionary *TargetGNUstepKeys(void)
   return @{@"BuildScript": @"GNUSTEP_BUILD_SCRIPT", @"Executable": @"GNUSTEP_EXECUTABLE"};
 }
 
-+ (NSString *)platformOfTarget:(NSDictionary *)target
-{
-  for (NSDictionary *configuration in [target objectForKey:@"Configurations"])
-  {
-    NSString *sdk = [[[configuration objectForKey:@"Settings"] objectForKey:@"SDKROOT"] lowercaseString];
-
-    if (![sdk isKindOfClass:[NSString class]]) {
-      continue;
-    }
-    id platforms = [[configuration objectForKey:@"Settings"] objectForKey:@"SUPPORTED_PLATFORMS"];
-    if ([platforms isKindOfClass:[NSString class]]) {
-      platforms = [platforms componentsSeparatedByString:@" "];
-    }
-    if ([sdk isEqual:@"gnustep"] || [platforms containsObject:@"gnustep"]) {
-      return @"gnustep";
-    }
-  }
-  return @"macOS";
-}
-
-+ (NSDictionary *)linuxTargetOfOverview:(NSDictionary *)overview
-{
-  for (NSDictionary *target in [overview objectForKey:@"Targets"])
-  {
-    if ([[self platformOfTarget:target] isEqual:@"gnustep"]) return target;
-  }
-  return nil;
-}
-
-+ (NSString *)buildSetting:(NSString *)key ofTarget:(NSDictionary *)target
-{
-  NSArray *configurations = [target objectForKey:@"Configurations"];
-  id      value = nil;
-
-  /* Release first: the configuration Archive builds. */
-  for (NSDictionary *configuration in configurations)
-  {
-    if ([[configuration objectForKey:@"Name"] isEqual:@"Release"])
-    {
-      value = [[configuration objectForKey:@"Settings"] objectForKey:key];
-    }
-  }
-  for (NSDictionary *configuration in configurations)
-  {
-    if (value == nil) value = [[configuration objectForKey:@"Settings"] objectForKey:key];
-  }
-  if ([value isKindOfClass:[NSArray class]]) value = [value componentsJoinedByString:@" "];
-  return [value isKindOfClass:[NSString class]] ? value : nil;
-}
-
-+ (BOOL)setBuildSetting:(NSString *)key
-                     to:(NSString *)value
-               ofTarget:(NSDictionary *)target
-        ofProjectAtPath:(NSString *)path
-                  error:(NSString **)error
-{
-  NSArray *identifiers = [[target objectForKey:@"Configurations"] valueForKey:@"Identifier"];
-
-  if ([identifiers count] == 0)
-  {
-    if (error) *error = [NSString stringWithFormat:@"The target %@ has no build configurations.",
-                         [target objectForKey:@"Name"]];
-    return NO;
-  }
-  return [self setBuildSetting:key to:([value length] ? value : nil) inConfigurations:identifiers
-               ofProjectAtPath:path error:error];
-}
-
-+ (BOOL)setPlatform:(NSString *)platform
-           ofTarget:(NSDictionary *)target
-    ofProjectAtPath:(NSString *)path
-              error:(NSString **)error
-{
-  NSArray  *identifiers = [[target objectForKey:@"Configurations"] valueForKey:@"Identifier"];
-  BOOL     gnustep = [platform isEqual:@"gnustep"];
-  NSString *sdk = @"gnustep";
-
-  if (!gnustep && ![platform isEqual:@"macOS"])
-  {
-    if (error) *error = [NSString stringWithFormat:@"%@ is not a destination a target can be set to.", platform];
-    return NO;
-  }
-  if ([identifiers count] == 0)
-  {
-    if (error) *error = [NSString stringWithFormat:@"The target %@ has no build configurations.",
-                         [target objectForKey:@"Name"]];
-    return NO;
-  }
-  if (!gnustep)
-  {
-    /* The project's SDK applies again, unless it is another one. */
-    NSDictionary *overview = [self overviewOfProjectAtPath:path error:error];
-
-    if (overview == nil) return NO;
-    sdk = @"macosx";
-    for (NSDictionary *configuration in [overview objectForKey:@"Configurations"])
-    {
-      id projectSDK = [[configuration objectForKey:@"Settings"] objectForKey:@"SDKROOT"];
-
-      if ([projectSDK isKindOfClass:[NSString class]] && [[projectSDK lowercaseString] isEqual:@"macosx"])
-      {
-        sdk = nil;
-      }
-    }
-  }
-  return EditProject(path, error, ^BOOL (NSMutableString *text) {
-    for (NSString *identifier in identifiers)
-    {
-      NSRange      object = ObjectContents(text, identifier);
-      NSDictionary *settings;
-
-      if (object.location == NSNotFound) return NO;
-      settings = Entry(Entries(text, object.location, NSMaxRange(object)), @"buildSettings");
-      if (settings == nil || DictionaryContents(text, settings).location == NSNotFound) return NO;
-      SetEntry(text, DictionaryContents(text, settings), @"SDKROOT", sdk);
-      settings = Entry(Entries(text, object.location, NSMaxRange(ObjectContents(text, identifier))), @"buildSettings");
-      SetEntry(text, DictionaryContents(text, settings), @"SUPPORTED_PLATFORMS", gnustep ? @"gnustep" : nil);
-    }
-    return YES;
-  });
-}
 
 + (NSDictionary *)GNUstepSettingsOfProjectAtPath:(NSString *)path
 {
   NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:
                                    [self _sidecarSettingsOfProjectAtPath:path]];
   NSDictionary        *keys = TargetGNUstepKeys();
-  NSDictionary        *target = [self linuxTargetOfOverview:[self overviewOfProjectAtPath:path error:NULL]];
+  PCXcodeTarget       *target = [PCXcodeTarget GNUstepTargetOfOverview:[self overviewOfProjectAtPath:path error:NULL]];
 
   /* A value of the Linux target wins over one GNUstep/ProjectCenter.plist
    * still has from before. */
   for (NSString *key in keys)
   {
-    NSString *value = [self buildSetting:[keys objectForKey:key] ofTarget:target];
+    NSString *value = [target buildSetting:[keys objectForKey:key]];
 
     if ([value length]) [settings setObject:value forKey:key];
   }
@@ -1070,14 +958,15 @@ static NSString *PropertyListText(id value, NSString *indent)
          ofProjectAtPath:(NSString *)path
                     error:(NSString **)error
 {
-  NSString     *setting = [TargetGNUstepKeys() objectForKey:key];
-  NSDictionary *target = setting ? [self linuxTargetOfOverview:[self overviewOfProjectAtPath:path error:NULL]] : nil;
+  NSString      *setting = [TargetGNUstepKeys() objectForKey:key];
+  PCXcodeTarget *target = setting ? [PCXcodeTarget GNUstepTargetOfOverview:[self overviewOfProjectAtPath:path error:NULL]]
+                                  : nil;
 
   if (target)
   {
     /* Into the Linux target; then out of ProjectCenter.plist, if it was
      * there. */
-    if (![self setBuildSetting:setting to:value ofTarget:target ofProjectAtPath:path error:error]) return NO;
+    if (![target setBuildSetting:setting to:value ofProjectAtPath:path error:error]) return NO;
     if ([[self _sidecarSettingsOfProjectAtPath:path] objectForKey:key] == nil) return YES;
     return [self setGNUstepValue:nil forKey:key ofProjectAtPath:path error:error];
   }
@@ -1256,20 +1145,15 @@ static NSArray *PathList(NSString *list)
 {
   NSString     *path = [projectDict objectForKey:PCXcodeProjectMarker];
   NSString     *name;
-  NSDictionary *target = nil;
+  PCDeployment *native;
   NSString     *theme;
 
-  /* On the Mac, the platform is the Mac target's: native UI, no theme. */
-  if (path == nil || [[PCDeployment hostKind] isEqual:@"macOS"]) return nil;
+  /* On the Mac, the deployment is the Mac target's: native UI, no theme. */
+  if (path == nil || ![[PCPackageKind hostKind] buildsWithGNUstep]) return nil;
   name = [[[self buildSelectionForProject:projectDict] objectForKey:@"Scheme"] objectForKey:@"RunTarget"];
   if (![name length]) name = [projectDict objectForKey:@"XCODE_TARGET"];
-  for (NSDictionary *entry in [[self overviewOfProjectAtPath:path error:NULL] objectForKey:@"Targets"])
-  {
-    if ([[entry objectForKey:@"Name"] isEqual:name]) target = entry;
-  }
-  theme = [PCDeployment valueForKey:@"Theme"
-                       ofDeployment:[PCDeployment nativeDeploymentOfTarget:target]
-                            project:projectDict];
+  native = [PCDeployment nativeDeploymentOfTarget:[PCXcodeTarget targetNamed:name ofProjectAtPath:path]];
+  theme = [native valueForSetting:PCDeploymentSettingTheme project:projectDict];
   return [theme length] ? theme : nil;
 }
 

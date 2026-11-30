@@ -14,7 +14,9 @@
 
 #import "PCDeploymentEditor.h"
 #import "PCDeployment.h"
+#import "PCPackageKind.h"
 #import "PCXcodeProject.h"
+#import "PCXcodeTarget.h"
 
 #import <ProjectCenter/PCDefines.h>
 #import <ProjectCenter/PCProject.h>
@@ -93,7 +95,7 @@ static const CGFloat FieldSpacing = 8;
   return [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
 }
 
-- (NSDictionary *)target { return target; }
+- (PCXcodeTarget *)target { return target; }
 - (NSArray *)deployments { return deployments; }
 - (NSDictionary *)controls { return controls; }
 - (NSButton *)makeToolchainButton { return makeToolchainButton; }
@@ -119,14 +121,25 @@ static const CGFloat FieldSpacing = 8;
   }
 }
 
-- (BOOL)_isLinuxTarget
+- (BOOL)_isGNUstepTarget
 {
-  return target && [[PCXcodeProject platformOfTarget:target] isEqual:@"gnustep"];
+  return [target buildsWithGNUstep];
 }
 
-- (void)setTarget:(NSDictionary *)aTarget
+- (PCDeployment *)_deploymentAtIndex:(NSInteger)index
 {
-  BOOL same = [[aTarget objectForKey:@"Identifier"] isEqual:[target objectForKey:@"Identifier"]];
+  return index >= 0 && index < (NSInteger)[deployments count] ? [deployments objectAtIndex:index] : nil;
+}
+
+/* The formats of the deployments shown. */
+- (NSArray *)_formats
+{
+  return [deployments valueForKey:@"format"];
+}
+
+- (void)setTarget:(PCXcodeTarget *)aTarget
+{
+  BOOL same = [[aTarget identifier] isEqual:[target identifier]];
 
   ASSIGN(target, aTarget);
   [self reload];
@@ -151,44 +164,36 @@ static const CGFloat FieldSpacing = 8;
   [self _showSelection];
 }
 
-/* The add menu: the distributions a Linux target doesn't have yet. */
+/* The add menu: the Linux packages a GNUstep target doesn't have yet. */
 - (void)_fillAddButton
 {
-  NSArray *present = [deployments valueForKey:@"Kind"];
+  NSArray *present = [self _formats];
 
   [addButton removeAllItems];
   [addButton addItemWithTitle:@"+"];
-  for (NSString *kind in [PCDeployment kindsForPlatform:@"Linux"])
+  for (PCPackageKind *kind in [PCPackageKind kindsForOperatingSystem:PCOperatingSystemLinux])
   {
-    NSDictionary *entry = [PCDeployment kindNamed:kind];
-
-    if ([present containsObject:kind]) continue;
-    [addButton addItemWithTitle:[NSString stringWithFormat:@"%@ (%@)", [entry objectForKey:@"Title"],
-                                 [entry objectForKey:@"Summary"]]];
-    [[addButton lastItem] setRepresentedObject:kind];
+    if ([present containsObject:[kind format]]) continue;
+    [addButton addItemWithTitle:[NSString stringWithFormat:@"%@ (%@)", [kind title], [kind summary]]];
+    [[addButton lastItem] setRepresentedObject:[kind format]];
   }
-  [addButton setHidden:![self _isLinuxTarget]];
-  [removeButton setHidden:![self _isLinuxTarget]];
+  [addButton setHidden:![self _isGNUstepTarget]];
+  [removeButton setHidden:![self _isGNUstepTarget]];
   [addButton setEnabled:([addButton numberOfItems] > 1)];
 }
 
 - (void)reload
 {
-  NSInteger selected = [self selectedIndex];
-  NSString  *selectedKind = selected >= 0 && selected < (NSInteger)[deployments count]
-    ? [[deployments objectAtIndex:selected] objectForKey:@"Kind"] : nil;
-  NSInteger index;
+  NSInteger       selected = [self selectedIndex];
+  PCPackageFormat selectedFormat = [[self _deploymentAtIndex:selected] format];
+  NSInteger       index;
 
-  [deployments removeAllObjects];
-  for (NSDictionary *deployment in [PCDeployment deploymentsOfTarget:target])
-  {
-    [deployments addObject:[NSMutableDictionary dictionaryWithDictionary:deployment]];
-  }
+  [deployments setArray:[PCDeployment deploymentsOfTarget:target]];
   [platformsTable reloadData];
   [self _fillAddButton];
   /* The same distribution stays selected; its form only takes the new
    * values, so a field being edited keeps its place. */
-  index = selectedKind ? (NSInteger)[[deployments valueForKey:@"Kind"] indexOfObject:selectedKind] : NSNotFound;
+  index = selectedFormat ? (NSInteger)[[self _formats] indexOfObject:selectedFormat] : NSNotFound;
   if (index != NSNotFound && index == selected)
   {
     [self _updateForm];
@@ -222,15 +227,15 @@ static const CGFloat FieldSpacing = 8;
 
 // --- Distributions
 
-- (void)addPlatformOfKind:(NSString *)kind
+- (void)addPlatformOfFormat:(PCPackageFormat)format
 {
   NSString *error = nil;
-  BOOL     done = [PCDeployment addDistribution:kind toTarget:target projectAtPath:[self _projectPath] error:&error];
+  BOOL     done = [PCDeployment addPackageFormat:format toTarget:target projectAtPath:[self _projectPath] error:&error];
 
   if (done)
   {
     /* Shown at once; the project editor's reload confirms it. */
-    [deployments addObject:[NSMutableDictionary dictionaryWithObjectsAndKeys:kind, @"Kind", @"YES", @"Enabled", nil]];
+    [deployments addObject:[PCDeployment deploymentWithFormat:format values:nil]];
     [platformsTable reloadData];
     [self selectIndex:[deployments count] - 1];
   }
@@ -243,8 +248,8 @@ static const CGFloat FieldSpacing = 8;
   BOOL     done;
 
   if (index >= [deployments count]) return;
-  done = [PCDeployment removeDistribution:[[deployments objectAtIndex:index] objectForKey:@"Kind"]
-                               fromTarget:target projectAtPath:[self _projectPath] error:&error];
+  done = [PCDeployment removePackageFormat:[[deployments objectAtIndex:index] format]
+                                fromTarget:target projectAtPath:[self _projectPath] error:&error];
   if (done)
   {
     [deployments removeObjectAtIndex:index];
@@ -256,9 +261,9 @@ static const CGFloat FieldSpacing = 8;
 
 - (void)addPlatform:(id)sender
 {
-  NSString *kind = [[sender selectedItem] representedObject];
+  PCPackageFormat format = [[sender selectedItem] representedObject];
 
-  if (kind) [self addPlatformOfKind:kind];
+  if (format) [self addPlatformOfFormat:format];
 }
 
 - (void)removePlatform:(id)sender
@@ -266,44 +271,42 @@ static const CGFloat FieldSpacing = 8;
   if ([self selectedIndex] >= 0) [self removePlatformAtIndex:[self selectedIndex]];
 }
 
-- (BOOL)setValue:(NSString *)value forSetting:(NSString *)key ofDeploymentAtIndex:(NSUInteger)index
+- (BOOL)setValue:(NSString *)value forSetting:(PCDeploymentSetting)setting ofDeploymentAtIndex:(NSUInteger)index
 {
-  NSMutableDictionary *deployment = index < [deployments count] ? [deployments objectAtIndex:index] : nil;
-  NSString            *old;
-  NSString            *error = nil;
-  BOOL                done;
+  PCDeployment *deployment = [self _deploymentAtIndex:index];
+  NSString     *old;
+  NSString     *error = nil;
+  BOOL         done;
 
   if (deployment == nil || target == nil) return NO;
-  if ([key isEqual:@"Kind"])
+  if ([setting isEqual:PCDeploymentSettingPackageFormat])
   {
-    if ([value isEqual:[deployment objectForKey:@"Kind"]]) return YES;
-    done = [PCDeployment changeDistribution:deployment toKind:value ofTarget:target
-                              projectAtPath:[self _projectPath] error:&error];
+    if ([value isEqual:[deployment format]]) return YES;
+    done = [PCDeployment changeDeployment:deployment toFormat:value ofTarget:target
+                            projectAtPath:[self _projectPath] error:&error];
     /* The reload finds another distribution in its place, and makes the
      * form again for its fields. */
     return [self _succeeded:done error:error];
   }
   value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  old = [deployment objectForKey:key];
+  old = [deployment ownValueForSetting:setting];
   if ([(old ? old : @"") isEqual:(value ? value : @"")]) return YES;
   /* A value that is the default is left out, so it follows the project. */
-  if ([value length] && [value isEqual:[PCDeployment defaultValueForKey:key ofDeployment:deployment
-                                                                project:[project projectDict]]])
+  if ([value length] && [value isEqual:[deployment defaultValueForSetting:setting project:[project projectDict]]])
   {
     value = nil;
   }
-  done = [PCDeployment setValue:value forKey:key ofDeployment:deployment target:target
+  done = [PCDeployment setValue:value forSetting:setting ofDeployment:deployment target:target
                   projectAtPath:[self _projectPath] error:&error];
   if (done)
   {
-    if ([value length]) [deployment setObject:value forKey:key];
-    else [deployment removeObjectForKey:key];
-    /* Architectures belong to the target: every distribution has them. */
-    if ([key isEqual:@"Architectures"])
+    [deployment setOwnValue:value forSetting:setting];
+    /* Architectures belong to the target: every deployment has them. */
+    if ([setting isEqual:PCDeploymentSettingArchitectures])
     {
-      for (NSMutableDictionary *other in deployments)
+      for (PCDeployment *other in deployments)
       {
-        [other setObject:(value ? value : @"") forKey:key];
+        [other setOwnValue:value forSetting:setting];
       }
     }
     [platformsTable reloadData];
@@ -321,8 +324,7 @@ static const CGFloat FieldSpacing = 8;
 
 - (id)tableView:(NSTableView *)table objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
 {
-  return [PCDeployment valueForKey:@"Name" ofDeployment:[deployments objectAtIndex:row]
-                           project:[project projectDict]];
+  return [[deployments objectAtIndex:row] name];
 }
 
 - (BOOL)tableView:(NSTableView *)table shouldEditTableColumn:(NSTableColumn *)column row:(NSInteger)row
@@ -350,12 +352,80 @@ static const CGFloat FieldSpacing = 8;
   return label;
 }
 
+/* A section's title and its rule, as a row of the form. */
+- (void)_addSectionTitle:(NSString *)title
+{
+  NSTextField *label = [self _labelWithTitle:title];
+  NSBox       *separator = [[[NSBox alloc] initWithFrame:NSZeroRect] autorelease];
+
+  [label setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+  [form addSubview:label];
+  [separator setBoxType:NSBoxSeparator];
+  [form addSubview:separator];
+  [formRows addObject:@[label, separator]];
+}
+
+/* The control of a field; -_sizeForm places it. */
+- (id)_controlForField:(PCDeploymentField *)field kind:(PCPackageKind *)kind
+{
+  id control;
+
+  switch ([field type])
+  {
+    case PCDeploymentFieldTheme:
+    case PCDeploymentFieldChoice:
+      /* The Theme menu is filled with the installed themes by -_updateForm. */
+      control = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
+      if ([[field setting] isEqual:PCDeploymentSettingPackageFormat])
+      {
+        /* The kinds of the same system. */
+        for (PCPackageKind *other in [PCPackageKind kindsForOperatingSystem:[kind operatingSystem]])
+        {
+          [control addItemWithTitle:[other title]];
+          [[control lastItem] setRepresentedObject:[other format]];
+        }
+      }
+      for (PCDeploymentChoice *choice in [field choices])
+      {
+        [control addItemWithTitle:[choice title]];
+        [[control lastItem] setRepresentedObject:[choice value]];
+      }
+      [control setAction:@selector(_choiceChanged:)];
+      return control;
+    case PCDeploymentFieldCheck:
+      control = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
+      [control setButtonType:NSSwitchButton];
+      [control setTitle:@""];
+      [control setAction:@selector(_checkChanged:)];
+      return control;
+    case PCDeploymentFieldText:
+    default:
+      control = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
+      [(NSTextField *)control setDelegate:(id)self];
+      [control setAction:@selector(_textChanged:)];
+      return control;
+  }
+}
+
+/* Make Toolchain..., next to the Toolchain field. */
+- (NSButton *)_makeToolchainButton
+{
+  NSButton *button = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
+
+  [button setButtonType:NSMomentaryPushInButton];
+  [button setBezelStyle:NSRoundedBezelStyle];
+  [button setTitle:@"Make Toolchain…"];
+  [button setTarget:self];
+  [button setAction:@selector(makeToolchain:)];
+  [button setToolTip:@"Makes a GNUstep cross toolchain for this platform in "
+          @"~/gnustep-toolchains (make-toolchain.sh): Debian's or Fedora's packages and "
+          @"GNUstep built for them, without Docker."];
+  return button;
+}
+
 - (void)_showSelection
 {
-  NSInteger    index = [self selectedIndex];
-  NSDictionary *deployment = index >= 0 && index < (NSInteger)[deployments count]
-  ? [deployments objectAtIndex:index] : nil;
-  NSArray      *fields = deployment ? [PCDeployment fieldsForKind:[deployment objectForKey:@"Kind"]] : nil;
+  PCDeployment *deployment = [self _deploymentAtIndex:[self selectedIndex]];
 
   for (id control in [controls allValues])
   {
@@ -376,85 +446,41 @@ static const CGFloat FieldSpacing = 8;
                          ? @"Select a target to see its deployment. A Mac target has the architectures "
                            @"it is built for; a GNUstep target (SDKROOT = gnustep) the distributions it is "
                            @"packaged for."
-                         : [self _isLinuxTarget]
+                         : [self _isGNUstepTarget]
                          ? ([deployments count] ? @"Select a distribution to see its settings."
                             : @"Add a distribution with + for each system Archive packages the application for.")
                          : @"This target is not built for macOS or Linux.");
     NSTextField *note = [self _labelWithTitle:text];
+
     [[note cell] setWraps:YES];
     [form addSubview:note];
     [formRows addObject:@[note]];
   }
-  for (NSDictionary *field in fields)
+  for (PCDeploymentSection *section in [[deployment kind] sections])
   {
-    NSString *section = [field objectForKey:@"Section"];
-    NSString *type = [field objectForKey:@"Type"];
-    NSString *key = [field objectForKey:@"Key"];
-    id       control;
-
-    if (section)
+    [self _addSectionTitle:[section title]];
+    for (PCDeploymentField *field in [section fields])
     {
-      NSTextField *title;
-      NSBox       *separator;
+      id          control = [self _controlForField:field kind:[deployment kind]];
+      NSTextField *label = [self _labelWithTitle:[field title]];
+      NSString    *help = [field help];
 
-      title = [self _labelWithTitle:section];
-      [title setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
-      [form addSubview:title];
-      separator = [[[NSBox alloc] initWithFrame:NSZeroRect] autorelease];
-      [separator setBoxType:NSBoxSeparator];
-      [form addSubview:separator];
-      [formRows addObject:@[title, separator]];
-      continue;
-    }
-    if ([type isEqual:@"Choice"] || [type isEqual:@"Theme"])
-    {
-      control = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
-      /* The Theme menu is filled with the installed themes by -_updateForm. */
-      for (NSArray *choice in [field objectForKey:@"Choices"])
+      [control setTarget:self];
+      [control setToolTip:help];
+      [form addSubview:control];
+      [controls setObject:control forKey:[field setting]];
+      [label setToolTip:help];
+      [form addSubview:label];
+      if ([[field setting] isEqual:PCDeploymentSettingToolchain])
       {
-        [control addItemWithTitle:[choice objectAtIndex:0]];
-        [[control lastItem] setRepresentedObject:[choice objectAtIndex:1]];
+        makeToolchainButton = [self _makeToolchainButton];
+        [form addSubview:makeToolchainButton];
+        [formRows addObject:@[label, control, makeToolchainButton]];
       }
-      [control setAction:@selector(_choiceChanged:)];
-    }
-    else if ([type isEqual:@"Check"])
-    {
-      control = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
-      [control setButtonType:NSSwitchButton];
-      [control setTitle:@""];
-      [control setAction:@selector(_checkChanged:)];
-    }
-    else
-    {
-      control = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
-      [(NSTextField *)control setDelegate:(id)self];
-      [control setAction:@selector(_textChanged:)];
-    }
-    [control setTarget:self];
-    [control setToolTip:[field objectForKey:@"Help"]];
-    [form addSubview:control];
-    [controls setObject:control forKey:key];
-
-    NSTextField *label = [self _labelWithTitle:[field objectForKey:@"Title"]];
-    [label setToolTip:[field objectForKey:@"Help"]];
-    [form addSubview:label];
-    if ([key isEqual:@"Toolchain"])
-    {
-      makeToolchainButton = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
-      [makeToolchainButton setButtonType:NSMomentaryPushInButton];
-      [makeToolchainButton setBezelStyle:NSRoundedBezelStyle];
-      [makeToolchainButton setTitle:@"Make Toolchain…"];
-      [makeToolchainButton setTarget:self];
-      [makeToolchainButton setAction:@selector(makeToolchain:)];
-      [makeToolchainButton setToolTip:@"Makes a GNUstep cross toolchain for this platform in "
-                           @"~/gnustep-toolchains (make-toolchain.sh): Debian's or Fedora's packages and "
-                           @"GNUstep built for them, without Docker."];
-      [form addSubview:makeToolchainButton];
-      [formRows addObject:@[label, control, makeToolchainButton]];
-    }
-    else
-    {
-      [formRows addObject:@[label, control]];
+      else
+      {
+        [formRows addObject:@[label, control]];
+      }
     }
   }
   [self _updateForm];
@@ -463,24 +489,24 @@ static const CGFloat FieldSpacing = 8;
   [formScroll reflectScrolledClipView:[formScroll contentView]];
 }
 
-/* Application Default (empty: no theme), then the themes the platform's
- * GNUstep has (+[PCDeployment themesForDeployment:project:]), and the
- * selected one if it isn't there. */
+/* Application Default (empty: no theme), then the themes the deployment's
+ * GNUstep has (-[PCDeployment themesForProject:]), and the selected one if
+ * it isn't there. */
 - (void)_fillThemePopUp:(NSPopUpButton *)popUp
                selected:(NSString *)theme
-             deployment:(NSDictionary *)deployment
+             deployment:(PCDeployment *)deployment
 {
-  NSArray   *installed = [PCDeployment themesForDeployment:deployment project:[project projectDict]];
+  NSArray   *installed = [deployment themesForProject:[project projectDict]];
   NSInteger item;
 
   [popUp removeAllItems];
   [popUp addItemWithTitle:@"Application Default"];
   [[popUp lastItem] setRepresentedObject:@""];
   [[popUp menu] addItem:[NSMenuItem separatorItem]];
-  for (NSString *name in installed)
+  for (NSString *themeName in installed)
   {
-    [popUp addItemWithTitle:name];
-    [[popUp lastItem] setRepresentedObject:name];
+    [popUp addItemWithTitle:themeName];
+    [[popUp lastItem] setRepresentedObject:themeName];
   }
   if ([theme length] && ![installed containsObject:theme])
   {
@@ -492,23 +518,22 @@ static const CGFloat FieldSpacing = 8;
   [popUp selectItemAtIndex:item >= 0 ? item : 0];
 }
 
-/* The values, defaults and status of the selected platform, in the controls
- * that are there; a field being edited keeps what is typed. */
+/* The values, defaults and status of the selected deployment, in the
+ * controls that are there; a field being edited keeps what is typed. */
 - (void)_updateForm
 {
-  NSInteger    index = [self selectedIndex];
-  NSDictionary *deployment = index >= 0 && index < (NSInteger)[deployments count]
-  ? [deployments objectAtIndex:index] : nil;
+  PCDeployment *deployment = [self _deploymentAtIndex:[self selectedIndex]];
   NSDictionary *projectDict = [project projectDict];
-  NSSet        *unused = [PCDeployment unusedKeysOfDeployment:deployment];
+  NSSet        *unused = [deployment unusedSettings];
   NSArray      *problems;
 
-  for (NSString *key in controls)
+  for (PCDeploymentSetting setting in controls)
   {
-    id       control = [controls objectForKey:key];
-    NSString *value = [PCDeployment valueForKey:key ofDeployment:deployment project:projectDict];
+    id       control = [controls objectForKey:setting];
+    NSString *value = [setting isEqual:PCDeploymentSettingPackageFormat] ? [deployment format]
+                    : [deployment valueForSetting:setting project:projectDict];
 
-    if ([key isEqual:@"Theme"] && [control isKindOfClass:[NSPopUpButton class]])
+    if ([setting isEqual:PCDeploymentSettingTheme] && [control isKindOfClass:[NSPopUpButton class]])
     {
       [self _fillThemePopUp:control selected:value deployment:deployment];
     }
@@ -520,28 +545,25 @@ static const CGFloat FieldSpacing = 8;
     }
     else if ([control isKindOfClass:[NSTextField class]])
     {
-      if ([control currentEditor] == nil)
-      {
-        [control setStringValue:[[deployment objectForKey:key] isKindOfClass:[NSString class]]
-         ? [deployment objectForKey:key] : @""];
-      }
-      [[control cell] setPlaceholderString:[PCDeployment defaultValueForKey:key ofDeployment:deployment
-                                                                   project:projectDict]];
+      NSString *own = [deployment ownValueForSetting:setting];
+
+      if ([control currentEditor] == nil) [control setStringValue:own ? own : @""];
+      [[control cell] setPlaceholderString:[deployment defaultValueForSetting:setting project:projectDict]];
     }
     else
     {
       [control setState:[value boolValue] ? NSOnState : NSOffState];
     }
-    [control setEnabled:![unused containsObject:key]];
+    [control setEnabled:![unused containsObject:setting]];
   }
   if (makeToolchainButton)
   {
     PCProjectBuilder *builder = [project projectBuilder];
 
-    /* Also while Build is Container: a platform whose Build is the default
-     * builds with the toolchain once it is made. */
+    /* Also while Build is Container: a deployment whose Build is the
+     * default builds with the toolchain once it is made. */
     [makeToolchainButton setEnabled:deployment != nil
-     && [PCDeployment makeToolchainArgumentsForDeployment:deployment project:projectDict] != nil
+     && [deployment makeToolchainArgumentsForProject:projectDict] != nil
      && ![builder isBuilding] && ![builder isCleaning]];
   }
 
@@ -551,11 +573,11 @@ static const CGFloat FieldSpacing = 8;
     [statusField setToolTip:nil];
     return;
   }
-  problems = [PCDeployment problemsWithDeployment:deployment project:projectDict];
+  problems = [deployment problemsForProject:projectDict];
   if ([problems count] == 0)
   {
     [statusField setStringValue:[NSString stringWithFormat:@"Ready: Archive makes %@.",
-                                 [PCDeployment fileNameOfDeployment:deployment project:projectDict]]];
+                                 [deployment fileNameForProject:projectDict]]];
     [statusField setTextColor:[NSColor disabledControlTextColor]];
     [statusField setToolTip:[statusField stringValue]];
   }
@@ -642,22 +664,22 @@ static const CGFloat FieldSpacing = 8;
   [form setFrameSize:NSMakeSize(viewport.width, MAX(y + FormMargin, viewport.height))];
 }
 
-- (NSString *)_keyOfControl:(id)control
+- (PCDeploymentSetting)_settingOfControl:(id)control
 {
-  for (NSString *key in controls)
+  for (PCDeploymentSetting setting in controls)
   {
-    if ([controls objectForKey:key] == control) return key;
+    if ([controls objectForKey:setting] == control) return setting;
   }
   return nil;
 }
 
 - (void)_textChanged:(id)sender
 {
-  NSString *key = [self _keyOfControl:sender];
+  PCDeploymentSetting setting = [self _settingOfControl:sender];
 
-  if (key && [self selectedIndex] >= 0)
+  if (setting && [self selectedIndex] >= 0)
   {
-    [self setValue:[sender stringValue] forSetting:key ofDeploymentAtIndex:[self selectedIndex]];
+    [self setValue:[sender stringValue] forSetting:setting ofDeploymentAtIndex:[self selectedIndex]];
   }
 }
 
@@ -668,22 +690,22 @@ static const CGFloat FieldSpacing = 8;
 
 - (void)_choiceChanged:(id)sender
 {
-  NSString *key = [self _keyOfControl:sender];
+  PCDeploymentSetting setting = [self _settingOfControl:sender];
 
-  if (key && [self selectedIndex] >= 0)
+  if (setting && [self selectedIndex] >= 0)
   {
-    [self setValue:[[sender selectedItem] representedObject] forSetting:key
+    [self setValue:[[sender selectedItem] representedObject] forSetting:setting
 ofDeploymentAtIndex:[self selectedIndex]];
   }
 }
 
 - (void)_checkChanged:(id)sender
 {
-  NSString *key = [self _keyOfControl:sender];
+  PCDeploymentSetting setting = [self _settingOfControl:sender];
 
-  if (key && [self selectedIndex] >= 0)
+  if (setting && [self selectedIndex] >= 0)
   {
-    [self setValue:[sender state] == NSOnState ? @"YES" : @"NO" forSetting:key
+    [self setValue:[sender state] == NSOnState ? @"YES" : @"NO" forSetting:setting
 ofDeploymentAtIndex:[self selectedIndex]];
   }
 }

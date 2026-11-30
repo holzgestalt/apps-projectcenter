@@ -31,6 +31,7 @@
 @class PCProject;
 @class PCButton;
 @class PCProjectBuilderOptions;
+@class PCDeployment;
 
 /* Posted by a project builder (the object) when a build or clean starts, finds
  * an issue or ends. */
@@ -131,9 +132,9 @@ typedef enum _ErrorLevel {
 - (void)performStartArchive;
 - (BOOL)isArchiving;
 /* Make Toolchain... of the Deployment tab: makes the deployment's cross
- * toolchain (+[PCDeployment makeToolchainArgumentsForDeployment:project:])
+ * toolchain (-[PCDeployment makeToolchainArgumentsForProject:])
  * after asking, with its output in the build log, as Archive does. */
-- (void)performMakeToolchainForDeployment:(NSDictionary *)deployment;
+- (void)performMakeToolchainForDeployment:(PCDeployment *)deployment;
 - (BOOL)isMakingToolchain;
 - (NSArray *)buildArguments;
 

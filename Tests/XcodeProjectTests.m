@@ -1,6 +1,8 @@
 #import <Foundation/Foundation.h>
 #import "PCXcodeProject.h"
 #import "PCDeployment.h"
+#import "PCPackageKind.h"
+#import "PCXcodeTarget.h"
 #import "PCGormArchive.h"
 #import "PCGormXIBWriter.h"
 #import "PCInterfaceDocument.h"
@@ -550,6 +552,21 @@ static int Shell(NSString *command)
   return [task terminationStatus];
 }
 
+/* A deployment for the tests: its settings, and Name, Architecture and
+ * Target. */
+static PCDeployment *Deploy(PCPackageFormat format, NSDictionary *values)
+{
+  NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:values];
+  PCDeployment        *deployment;
+
+  [settings removeObjectsForKeys:@[@"Name", @"Architecture", @"Target"]];
+  deployment = [PCDeployment deploymentWithFormat:format values:settings];
+  [deployment setName:[values objectForKey:@"Name"]];
+  [deployment setArchitecture:[values objectForKey:@"Architecture"]];
+  [deployment setTargetName:[values objectForKey:@"Target"]];
+  return deployment;
+}
+
 /* Deployment: the platforms in GNUstep/ProjectCenter.plist, their defaults,
  * and the Archive scripts, run with a stand-in toolchain. */
 static void TestDeployment(void)
@@ -558,8 +575,10 @@ static void TestDeployment(void)
   NSString            *root = [[NSTemporaryDirectory() stringByAppendingPathComponent:
                                 [[NSProcessInfo processInfo] globallyUniqueString]] stringByResolvingSymlinksInPath];
   NSString            *bundle, *error = nil, *text, *script, *folder;
-  NSDictionary        *projectDict, *scripts, *debian, *container, *overview, *macTarget, *linuxTarget;
-  NSMutableDictionary *tarball, *windows, *compiled, *boxed;
+  NSDictionary        *projectDict, *scripts, *overview;
+  PCXcodeTarget       *macTarget, *linuxTarget;
+  PCDeployment        *debian, *container, *tarball, *windows, *boxed;
+  NSMutableDictionary *compiled;
   NSArray             *list;
   NSString            *repository = [[[NSString stringWithUTF8String:__FILE__]
                                       stringByDeletingLastPathComponent]
@@ -613,100 +632,104 @@ static void TestDeployment(void)
 
   /* Targets: SDKROOT = gnustep makes the GNUstep (Linux) target. */
   overview = [PCXcodeProject overviewOfProjectAtPath:bundle error:&error];
-  macTarget = [[overview objectForKey:@"Targets"] objectAtIndex:0];
-  linuxTarget = [PCXcodeProject linuxTargetOfOverview:overview];
-  Check([[PCXcodeProject platformOfTarget:macTarget] isEqual:@"macOS"]
-        && [[linuxTarget objectForKey:@"Name"] isEqual:@"Sample Linux"], @"a Mac and a Linux target");
+  macTarget = [[PCXcodeTarget targetsOfOverview:overview] objectAtIndex:0];
+  linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:overview];
+  Check([[macTarget SDK] isEqual:PCTargetSDKMacOS]
+        && [[linuxTarget name] isEqual:@"Sample Linux"], @"a Mac and a Linux target");
   list = [PCDeployment deploymentsOfProjectAtPath:bundle];
-  Check([list count] == 1 && [[[list objectAtIndex:0] objectForKey:@"Kind"] isEqual:@"macOS"]
-        && [[[list objectAtIndex:0] objectForKey:@"Name"] isEqual:@"macOS"],
+  Check([list count] == 1 && [[[list objectAtIndex:0] format] isEqual:PCPackageFormatMacApp]
+        && [[[list objectAtIndex:0] name] isEqual:@"macOS"],
         [NSString stringWithFormat:@"a Mac application target archives for macOS, no distribution yet: %@", list]);
 
-  Check([[[PCDeployment productOfProject:projectDict] objectForKey:@"Version"] isEqual:@"2.1"]
-        && [[[PCDeployment productOfProject:projectDict] objectForKey:@"Product"] isEqual:@"Sample App"],
-        [NSString stringWithFormat:@"the product's name and version: %@", [PCDeployment productOfProject:projectDict]]);
-  Check([[[[PCDeployment fieldsForKind:@"Debian"] objectAtIndex:1] objectForKey:@"Key"] isEqual:@"Kind"]
-        && [[[[PCDeployment fieldsForKind:@"Debian"] objectAtIndex:2] objectForKey:@"Key"] isEqual:@"Architectures"]
-        && [[[PCDeployment fieldsForKind:@"macOS"] valueForKey:@"Key"] containsObject:@"Architectures"]
-        && [[[PCDeployment fieldsForKind:@"macOS"] filteredArrayUsingPredicate:
-             [NSPredicate predicateWithFormat:@"Key != nil"]] count] == 1,
+  Check([[[PCDeploymentProduct productOfProject:projectDict] version] isEqual:@"2.1"]
+        && [[[PCDeploymentProduct productOfProject:projectDict] productName] isEqual:@"Sample App"],
+        [NSString stringWithFormat:@"the product's name and version: %@", [PCDeploymentProduct productOfProject:projectDict]]);
+  Check([PCDeploymentProduct productOfProject:projectDict] == [PCDeploymentProduct productOfProject:projectDict],
+        @"the product is read once");
+  Check([PCXcodeProject setBuildSetting:@"MARKETING_VERSION" to:@"2.2" inConfigurations:@[@"PR"]
+                        ofProjectAtPath:bundle error:&error]
+        && [[[PCDeploymentProduct productOfProject:projectDict] version] isEqual:@"2.2"]
+        && [PCXcodeProject setBuildSetting:@"MARKETING_VERSION" to:@"2.1" inConfigurations:@[@"PR"]
+                           ofProjectAtPath:bundle error:&error]
+        && [[[PCDeploymentProduct productOfProject:projectDict] version] isEqual:@"2.1"],
+        @"and read again when the project changes");
+  Check([[[PCPackageKind kindWithFormat:PCPackageFormatDebian] settings] indexOfObject:PCDeploymentSettingPackageFormat] == 0
+        && [[[PCPackageKind kindWithFormat:PCPackageFormatDebian] settings] indexOfObject:PCDeploymentSettingArchitectures] == 1
+        && [[[PCPackageKind kindWithFormat:PCPackageFormatMacApp] settings] isEqual:@[PCDeploymentSettingArchitectures]],
         @"a distribution's form starts with it and the architectures; macOS has only those");
-  Check([[PCDeployment buildSettingForKey:@"PackageName" ofKind:@"Debian"] isEqual:@"GNUSTEP_DEBIAN_PACKAGE_NAME"]
-        && [[PCDeployment buildSettingForKey:@"AutomaticDependencies" ofKind:@"RPM"]
+  Check([[[PCPackageKind kindWithFormat:PCPackageFormatDebian] buildSettingForSetting:PCDeploymentSettingPackageName] isEqual:@"GNUSTEP_DEBIAN_PACKAGE_NAME"]
+        && [[[PCPackageKind kindWithFormat:PCPackageFormatRPM] buildSettingForSetting:PCDeploymentSettingAutomaticDependencies]
             isEqual:@"GNUSTEP_RPM_AUTOMATIC_DEPENDENCIES"]
-        && [[PCDeployment buildSettingForKey:@"FileName" ofKind:@"Linux"] isEqual:@"GNUSTEP_TARBALL_FILE_NAME"]
-        && [[PCDeployment buildSettingForKey:@"Architectures" ofKind:@"macOS"] isEqual:@"ARCHS"]
-        && [PCDeployment buildSettingForKey:@"Name" ofKind:@"Debian"] == nil
-        && [PCDeployment buildSettingForKey:@"Target" ofKind:@"RPM"] == nil
-        && [PCDeployment buildSettingForKey:@"Maintainer" ofKind:@"RPM"] == nil,
+        && [[[PCPackageKind kindWithFormat:PCPackageFormatTarball] buildSettingForSetting:PCDeploymentSettingFileName] isEqual:@"GNUSTEP_TARBALL_FILE_NAME"]
+        && [[[PCPackageKind kindWithFormat:PCPackageFormatMacApp] buildSettingForSetting:PCDeploymentSettingArchitectures] isEqual:@"ARCHS"]
+        && [[PCPackageKind kindWithFormat:PCPackageFormatDebian] buildSettingForSetting:PCDeploymentSettingScheme] == nil
+        && [[PCPackageKind kindWithFormat:PCPackageFormatRPM] buildSettingForSetting:@"Target"] == nil
+        && [[PCPackageKind kindWithFormat:PCPackageFormatRPM] buildSettingForSetting:PCDeploymentSettingMaintainer] == nil,
         @"the build setting of each setting");
   {
-    NSDictionary *own = @{@"Kind": @"Debian", @"Architectures": @"x86_64", @"Configuration": @"Beta",
-                          @"Maintainer": @"Me", @"Build": @"Container"};
-    NSDictionary *rpm = [PCDeployment deployment:own changedToKind:@"RPM"];
+    PCDeployment *own = Deploy(PCPackageFormatDebian, @{PCDeploymentSettingArchitectures: @"x86_64", PCDeploymentSettingConfiguration: @"Beta",
+                          PCDeploymentSettingMaintainer: @"Me", PCDeploymentSettingBuild: PCBuildMethodContainer});
+    PCDeployment *rpm = [own deploymentChangedToFormat:PCPackageFormatRPM];
 
-    Check([[rpm objectForKey:@"Configuration"] isEqual:@"Beta"] && [[rpm objectForKey:@"Build"] isEqual:@"Container"]
-          && [[rpm objectForKey:@"Architectures"] isEqual:@"x86_64"] && [rpm objectForKey:@"Maintainer"] == nil,
+    Check([[rpm ownValueForSetting:PCDeploymentSettingConfiguration] isEqual:@"Beta"]
+          && [[rpm buildMethodForProject:nil] isEqual:PCBuildMethodContainer]
+          && [[rpm ownValueForSetting:PCDeploymentSettingArchitectures] isEqual:@"x86_64"]
+          && [rpm ownValueForSetting:PCDeploymentSettingMaintainer] == nil,
           [NSString stringWithFormat:@"Debian made RPM keeps the shared settings: %@", rpm]);
-    Check([PCDeployment deployment:own changedToKind:@"Nothing"] == nil
-          && [PCDeployment deployment:own changedToKind:@"Debian"] == own, @"an unknown or unchanged kind");
+    Check([own deploymentChangedToFormat:@"Nothing"] == nil
+          && [own deploymentChangedToFormat:PCPackageFormatDebian] == own, @"an unknown or unchanged kind");
   }
 
   /* Distributions, written as build settings of the Linux target. */
-  Check([PCDeployment addDistribution:@"Debian" toTarget:linuxTarget projectAtPath:bundle error:&error]
-        && [PCDeployment addDistribution:@"RPM" toTarget:linuxTarget projectAtPath:bundle error:&error], error);
-  Check(![PCDeployment addDistribution:@"macOS" toTarget:linuxTarget projectAtPath:bundle error:&error],
+  Check([PCDeployment addPackageFormat:PCPackageFormatDebian toTarget:linuxTarget projectAtPath:bundle error:&error]
+        && [PCDeployment addPackageFormat:PCPackageFormatRPM toTarget:linuxTarget projectAtPath:bundle error:&error], error);
+  Check(![PCDeployment addPackageFormat:PCPackageFormatMacApp toTarget:linuxTarget projectAtPath:bundle error:&error],
         @"only Linux distributions in a Linux target");
-  linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
+  linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
   debian = [[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:0];
-  Check([PCDeployment setValue:@"Me <me@example.com>" forKey:@"Maintainer" ofDeployment:debian target:linuxTarget
-                 projectAtPath:bundle error:&error]
-        && [PCDeployment setValue:@"x86_64 aarch64" forKey:@"Architectures" ofDeployment:debian target:linuxTarget
-                    projectAtPath:bundle error:&error]
-        && [PCDeployment setValue:@"Beta" forKey:@"Configuration"
-                     ofDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1]
-                           target:linuxTarget projectAtPath:bundle error:&error], error);
+  Check([PCDeployment setValue:@"Me <me@example.com>" forSetting:PCDeploymentSettingMaintainer ofDeployment:debian target:linuxTarget projectAtPath:bundle error:&error]
+        && [PCDeployment setValue:@"x86_64 aarch64" forSetting:PCDeploymentSettingArchitectures ofDeployment:debian target:linuxTarget projectAtPath:bundle error:&error]
+        && [PCDeployment setValue:@"Beta" forSetting:PCDeploymentSettingConfiguration ofDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1] target:linuxTarget projectAtPath:bundle error:&error], error);
   text = [NSString stringWithContentsOfFile:[bundle stringByAppendingPathComponent:@"project.pbxproj"]
                                    encoding:NSUTF8StringEncoding error:NULL];
   Check([[text componentsSeparatedByString:@"GNUSTEP_DEBIAN_MAINTAINER = \"Me <me@example.com>\";"] count] == 3
         && [[text componentsSeparatedByString:@"GNUSTEP_DISTRIBUTIONS = \"Debian RPM\";"] count] == 3
         && [[text componentsSeparatedByString:@"ARCHS = \"x86_64 aarch64\";"] count] == 3,
         [NSString stringWithFormat:@"written into both configurations of the Linux target: %@", text]);
-  linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
+  linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
   list = [PCDeployment deploymentsOfTarget:linuxTarget];
-  Check([[list valueForKey:@"Kind"] isEqual:(@[@"Debian", @"RPM"])]
-        && [[[list objectAtIndex:0] objectForKey:@"Maintainer"] isEqual:@"Me <me@example.com>"]
-        && [[[list objectAtIndex:1] objectForKey:@"Configuration"] isEqual:@"Beta"]
-        && [[[list objectAtIndex:1] objectForKey:@"Architectures"] isEqual:@"x86_64 aarch64"],
+  Check([[list valueForKey:@"format"] isEqual:(@[PCPackageFormatDebian, PCPackageFormatRPM])]
+        && [[[list objectAtIndex:0] ownValueForSetting:PCDeploymentSettingMaintainer] isEqual:@"Me <me@example.com>"]
+        && [[[list objectAtIndex:1] ownValueForSetting:PCDeploymentSettingConfiguration] isEqual:@"Beta"]
+        && [[[list objectAtIndex:1] ownValueForSetting:PCDeploymentSettingArchitectures] isEqual:@"x86_64 aarch64"],
         [NSString stringWithFormat:@"read back from the target: %@", list]);
 
   /* Each GNUstep platform has its own theme; a native Build and Run take
    * the one of this system's platform. */
-  Check([[[PCDeployment fieldsForKind:@"Debian"] valueForKey:@"Key"] containsObject:@"Theme"]
-        && ![[[PCDeployment fieldsForKind:@"macOS"] valueForKey:@"Key"] containsObject:@"Theme"],
+  Check([[PCPackageKind kindWithFormat:PCPackageFormatDebian] hasSetting:PCDeploymentSettingTheme]
+        && ![[PCPackageKind kindWithFormat:PCPackageFormatMacApp] hasSetting:PCDeploymentSettingTheme],
         @"GNUstep platforms have a Theme, macOS (native UI) none");
-  Check([PCDeployment setValue:@"GTK4Native" forKey:@"Theme" ofDeployment:[list objectAtIndex:0]
-                        target:linuxTarget projectAtPath:bundle error:&error], error);
-  linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
-  Check([[PCXcodeProject buildSetting:@"GNUSTEP_DEBIAN_THEME" ofTarget:linuxTarget] isEqual:@"GTK4Native"]
-        && [PCXcodeProject buildSetting:@"GNUSTEP_RPM_THEME" ofTarget:linuxTarget] == nil,
+  Check([PCDeployment setValue:@"GTK4Native" forSetting:PCDeploymentSettingTheme ofDeployment:[list objectAtIndex:0] target:linuxTarget projectAtPath:bundle error:&error], error);
+  linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
+  Check([[linuxTarget buildSetting:@"GNUSTEP_DEBIAN_THEME"] isEqual:@"GTK4Native"]
+        && [linuxTarget buildSetting:@"GNUSTEP_RPM_THEME"] == nil,
         @"the theme is a setting of the Debian platform only");
-  Check([[[PCDeployment deploymentOfTarget:linuxTarget forKind:@"Debian"] objectForKey:@"Theme"] isEqual:@"GTK4Native"]
-        && [[[PCDeployment deploymentOfTarget:linuxTarget forKind:@"RPM"] objectForKey:@"Kind"] isEqual:@"RPM"]
-        && [[PCDeployment valueForKey:@"Theme" ofDeployment:[PCDeployment deploymentOfTarget:linuxTarget forKind:@"RPM"]
-                              project:projectDict] isEqual:@""]
-        && [PCDeployment deploymentOfTarget:linuxTarget forKind:@"Linux"] == nil
-        && [PCDeployment deploymentOfTarget:linuxTarget forKind:@"macOS"] == nil,
+  Check([[[PCDeployment deploymentOfTarget:linuxTarget forHostKind:[PCPackageKind kindWithFormat:PCPackageFormatDebian]] ownValueForSetting:PCDeploymentSettingTheme] isEqual:@"GTK4Native"]
+        && [[[PCDeployment deploymentOfTarget:linuxTarget forHostKind:[PCPackageKind kindWithFormat:PCPackageFormatRPM]] format] isEqual:PCPackageFormatRPM]
+        && [[[PCDeployment deploymentOfTarget:linuxTarget forHostKind:[PCPackageKind kindWithFormat:PCPackageFormatRPM]] valueForSetting:PCDeploymentSettingTheme project:projectDict] isEqual:@""]
+        && [PCDeployment deploymentOfTarget:linuxTarget forHostKind:[PCPackageKind kindWithFormat:PCPackageFormatTarball]] == nil
+        && [PCDeployment deploymentOfTarget:linuxTarget forHostKind:[PCPackageKind kindWithFormat:PCPackageFormatMacApp]] == nil,
         @"a native build on Debian takes Debian's theme, on Fedora RPM's (none); other systems have none");
-  Check([[PCDeployment hostKind] isEqual:@"macOS"] && [PCDeployment nativeDeploymentOfTarget:linuxTarget] == nil
-        && [[[PCDeployment nativeDeploymentOfTarget:macTarget] objectForKey:@"Kind"] isEqual:@"macOS"],
+  Check([[[PCPackageKind hostKind] format] isEqual:PCPackageFormatMacApp]
+        && [PCDeployment nativeDeploymentOfTarget:linuxTarget] == nil
+        && [[[PCDeployment nativeDeploymentOfTarget:macTarget] format] isEqual:PCPackageFormatMacApp],
         @"on the Mac, the Mac target's platform, native, is this computer's");
   list = [PCDeployment deploymentsOfProjectAtPath:bundle];
-  Check([[list valueForKey:@"Name"] isEqual:(@[@"macOS", @"Debian / Ubuntu (amd64)", @"Debian / Ubuntu (arm64)",
+  Check([[list valueForKey:@"name"] isEqual:(@[@"macOS", @"Debian / Ubuntu (amd64)", @"Debian / Ubuntu (arm64)",
                                               @"Fedora / openSUSE (x86_64)", @"Fedora / openSUSE (aarch64)"])]
-        && [[[list objectAtIndex:2] objectForKey:@"Architecture"] isEqual:@"arm64"],
+        && [[(PCDeployment *)[list objectAtIndex:2] architecture] isEqual:@"arm64"],
         [NSString stringWithFormat:@"Archive: each distribution once per architecture, in its words: %@",
-         [list valueForKey:@"Name"]]);
+         [list valueForKey:@"name"]]);
 
 	Write(root, @"Sample.xcodeproj/xcshareddata/xcschemes/Linux Archive.xcscheme", @"<Scheme><BuildAction><BuildActionEntries>"
 		"<BuildActionEntry buildForRunning=\"YES\" buildForArchiving=\"NO\"><BuildableReference BlueprintName=\"Sample\"/></BuildActionEntry>"
@@ -718,37 +741,34 @@ static void TestDeployment(void)
 	Check([linuxArchives isEqual:[list subarrayWithRange:NSMakeRange(1, 4)]],
 		@"Product Archive uses the scheme's archive targets, separate from its run targets");
 	NSArray *macArchives = [PCDeployment deploymentsForProject:projectDict scheme:@{@"Name": @"Mac Release", @"RunTarget": @"Sample"}];
-	Check([macArchives count] == 1 && [[[macArchives firstObject] objectForKey:@"Scheme"] isEqual:@"Mac Release"]
+	Check([macArchives count] == 1 && [[[macArchives firstObject] ownValueForSetting:PCDeploymentSettingScheme] isEqual:@"Mac Release"]
 		&& [[PCDeployment deploymentsForProject:projectDict scheme:@{@"RunTarget": @"Sample", @"ArchiveTargets": @[]}] count] == 0,
 		@"A Mac archive uses the selected scheme, and a disabled archive has no deployments");
 
   /* Changing and removing a distribution takes its settings along. */
-  Check(![PCDeployment changeDistribution:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1]
-                                   toKind:@"Debian" ofTarget:linuxTarget projectAtPath:bundle error:&error],
+  Check(![PCDeployment changeDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1] toFormat:PCPackageFormatDebian ofTarget:linuxTarget projectAtPath:bundle error:&error],
         @"a distribution the target has already is refused");
-  Check([PCDeployment changeDistribution:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1]
-                                  toKind:@"Linux" ofTarget:linuxTarget projectAtPath:bundle error:&error], error);
-  linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
-  Check([[PCDeployment distributionsOfTarget:linuxTarget] isEqual:(@[@"Debian", @"Linux"])]
-        && [[PCXcodeProject buildSetting:@"GNUSTEP_TARBALL_CONFIGURATION" ofTarget:linuxTarget] isEqual:@"Beta"]
-        && [PCXcodeProject buildSetting:@"GNUSTEP_RPM_CONFIGURATION" ofTarget:linuxTarget] == nil
-        && [PCXcodeProject buildSetting:@"GNUSTEP_TARBALL_TARGET" ofTarget:linuxTarget] == nil,
+  Check([PCDeployment changeDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1] toFormat:PCPackageFormatTarball ofTarget:linuxTarget projectAtPath:bundle error:&error], error);
+  linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
+  Check([[[PCDeployment packageKindsOfTarget:linuxTarget] valueForKey:@"format"] isEqual:(@[PCPackageFormatDebian, PCPackageFormatTarball])]
+        && [[linuxTarget buildSetting:@"GNUSTEP_TARBALL_CONFIGURATION"] isEqual:@"Beta"]
+        && [linuxTarget buildSetting:@"GNUSTEP_RPM_CONFIGURATION"] == nil
+        && [linuxTarget buildSetting:@"GNUSTEP_TARBALL_TARGET"] == nil,
         @"RPM made a tarball, in its place, with its settings");
-  Check([[[PCDeployment deploymentOfTarget:linuxTarget forKind:@"RPM"] objectForKey:@"Kind"] isEqual:@"Linux"],
+  Check([[[PCDeployment deploymentOfTarget:linuxTarget forHostKind:[PCPackageKind kindWithFormat:PCPackageFormatRPM]] format] isEqual:PCPackageFormatTarball],
         @"on a Linux system that the target has no platform for, the Linux tarball's settings apply");
-  Check([PCDeployment removeDistribution:@"Debian" fromTarget:linuxTarget projectAtPath:bundle error:&error], error);
-  linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
-  Check([[PCDeployment distributionsOfTarget:linuxTarget] isEqual:(@[@"Linux"])]
-        && [PCXcodeProject buildSetting:@"GNUSTEP_DEBIAN_MAINTAINER" ofTarget:linuxTarget] == nil,
+  Check([PCDeployment removePackageFormat:PCPackageFormatDebian fromTarget:linuxTarget projectAtPath:bundle error:&error], error);
+  linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
+  Check([[[PCDeployment packageKindsOfTarget:linuxTarget] valueForKey:@"format"] isEqual:(@[PCPackageFormatTarball])]
+        && [linuxTarget buildSetting:@"GNUSTEP_DEBIAN_MAINTAINER"] == nil,
         @"a removed distribution leaves no settings");
 
   /* The Mac target: only its ARCHS. */
-  Check([PCDeployment setValue:@"arm64" forKey:@"Architectures"
-                  ofDeployment:[[PCDeployment deploymentsOfTarget:macTarget] objectAtIndex:0]
-                        target:macTarget projectAtPath:bundle error:&error], error);
-  macTarget = [[[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL] objectForKey:@"Targets"] objectAtIndex:0];
-  Check([[[[PCDeployment deploymentsOfTarget:macTarget] objectAtIndex:0] objectForKey:@"Architectures"] isEqual:@"arm64"]
-        && [PCXcodeProject buildSetting:@"GNUSTEP_DISTRIBUTIONS" ofTarget:macTarget] == nil,
+  Check([PCDeployment setValue:@"arm64" forSetting:PCDeploymentSettingArchitectures ofDeployment:[[PCDeployment deploymentsOfTarget:macTarget] objectAtIndex:0] target:macTarget projectAtPath:bundle error:&error], error);
+  macTarget = [macTarget reloadedFromProjectAtPath:bundle];
+  Check([[[[PCDeployment deploymentsOfTarget:macTarget] objectAtIndex:0] ownValueForSetting:PCDeploymentSettingArchitectures]
+         isEqual:@"arm64"]
+        && [macTarget buildSetting:@"GNUSTEP_DISTRIBUTIONS"] == nil,
         @"the Mac target's architectures are its ARCHS");
 
   /* The GNUstep settings move from ProjectCenter.plist to the Linux target. */
@@ -756,46 +776,45 @@ static void TestDeployment(void)
         @"a setting from before is still read from ProjectCenter.plist");
   Check([PCXcodeProject setGNUstepSetting:@"build.sh" forKey:@"BuildScript" ofProjectAtPath:bundle error:&error],
         error);
-  linuxTarget = [PCXcodeProject linuxTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
-  Check([[PCXcodeProject buildSetting:@"GNUSTEP_BUILD_SCRIPT" ofTarget:linuxTarget] isEqual:@"build.sh"]
+  linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
+  Check([[linuxTarget buildSetting:@"GNUSTEP_BUILD_SCRIPT"] isEqual:@"build.sh"]
         && ![fm fileExistsAtPath:[root stringByAppendingPathComponent:@"GNUstep/ProjectCenter.plist"]],
         @"set again, they are build settings of the Linux target, and the plist file is gone");
   projectDict = [PCXcodeProject projectAtPath:bundle error:&error];
   Check([[projectDict objectForKey:@"XCODE_BuildScript"] isEqual:[root stringByAppendingPathComponent:@"build.sh"]],
         @"the project reads them from the Linux target");
 
-  debian = @{@"Kind": @"Debian", @"Name": @"Debian / Ubuntu (amd64)", @"Architecture": @"amd64"};
-  Check([[PCDeployment valueForKey:@"PackageName" ofDeployment:debian project:projectDict] isEqual:@"sample-app"]
-        && [[PCDeployment valueForKey:@"Version" ofDeployment:debian project:projectDict] isEqual:@"2.1"],
+  debian = Deploy(PCPackageFormatDebian, @{@"Name": @"Debian / Ubuntu (amd64)", @"Architecture": @"amd64"});
+  Check([[debian valueForSetting:PCDeploymentSettingPackageName project:projectDict] isEqual:@"sample-app"]
+        && [[debian valueForSetting:PCDeploymentSettingVersion project:projectDict] isEqual:@"2.1"],
         @"package name and version from the project");
-  Check([[PCDeployment fileNameOfDeployment:@{@"Kind": @"Debian", @"Architecture": @"arm64"} project:projectDict]
+  Check([[Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64"}) fileNameForProject:projectDict]
          isEqual:@"sample-app_2.1_arm64.deb"], @"Debian file name");
-  Check([[PCDeployment fileNameOfDeployment:@{@"Kind": @"RPM", @"Architecture": @"aarch64", @"Version": @"2.1-beta"}
-                                    project:projectDict] isEqual:@"sample-app-2.1_beta-1.aarch64.rpm"],
+  Check([[Deploy(PCPackageFormatRPM, @{@"Architecture": @"aarch64", PCDeploymentSettingVersion: @"2.1-beta"}) fileNameForProject:projectDict] isEqual:@"sample-app-2.1_beta-1.aarch64.rpm"],
         @"RPM file name");
-  Check([[PCDeployment unusedKeysOfDeployment:@{@"Kind": @"Debian", @"Build": @"Container"}] containsObject:@"Toolchain"]
-        && ![[PCDeployment unusedKeysOfDeployment:@{@"Kind": @"Debian", @"Build": @"Container"}] containsObject:@"Image"],
+  Check([[Deploy(PCPackageFormatDebian, @{PCDeploymentSettingBuild: PCBuildMethodContainer}) unusedSettings] containsObject:PCDeploymentSettingToolchain]
+        && ![[Deploy(PCPackageFormatDebian, @{PCDeploymentSettingBuild: PCBuildMethodContainer}) unusedSettings] containsObject:PCDeploymentSettingImage],
         @"the settings a way to build uses");
 #ifdef __APPLE__
-  Check([[[PCDeployment problemsWithDeployment:@{@"Kind": @"Debian", @"Build": @"Native"} project:projectDict]
+  Check([[[Deploy(PCPackageFormatDebian, @{PCDeploymentSettingBuild: PCBuildMethodNative}) problemsForProject:projectDict]
           componentsJoinedByString:@" "] rangeOfString:@"need a Linux computer"].location != NSNotFound,
         @"no native Linux build on a Mac");
 #endif
-  Check([[[PCDeployment problemsWithDeployment:@{@"Kind": @"Windows", @"Build": @"Toolchain"} project:projectDict]
+  Check([[[Deploy(PCPackageFormatWindows, @{PCDeploymentSettingBuild: PCBuildMethodToolchain}) problemsForProject:projectDict]
           componentsJoinedByString:@" "] rangeOfString:@"Set Toolchain"].location != NSNotFound,
         @"a toolchain needs its folder");
-  Check([[[PCDeployment problemsWithDeployment:@{@"Kind": @"Linux", @"Build": @"Toolchain"} project:projectDict]
+  Check([[[Deploy(PCPackageFormatTarball, @{PCDeploymentSettingBuild: PCBuildMethodToolchain}) problemsForProject:projectDict]
           componentsJoinedByString:@" "] rangeOfString:@"Make Toolchain"].location != NSNotFound,
         @"Linux's standard toolchain, not made yet");
-  container = @{@"Kind": @"RPM", @"Name": @"Fedora \"arm\"", @"Build": @"Container",
-                @"Architecture": @"aarch64", @"Setup": @"dnf install -y it's"};
+  container = Deploy(PCPackageFormatRPM, @{@"Name": @"Fedora \"arm\"", PCDeploymentSettingBuild: PCBuildMethodContainer,
+                @"Architecture": @"aarch64", PCDeploymentSettingSetup: @"dnf install -y it's"});
 
   /* The scripts: well formed, the container run with its platform. */
   folder = [root stringByAppendingPathComponent:@"build/Archives/Test"];
   scripts = [PCDeployment archiveScriptsForProject:projectDict
                                        deployments:@[debian, container,
-                                                     @{@"Kind": @"macOS", @"Format": @"dmg", @"SigningIdentity": @"Me"},
-                                                     @{@"Kind": @"Windows", @"Build": @"Toolchain"}]
+                                                     Deploy(PCPackageFormatMacApp, @{PCDeploymentSettingMacArchiveFormat: @"dmg", PCDeploymentSettingSigningIdentity: @"Me"}),
+                                                     Deploy(PCPackageFormatWindows, @{PCDeploymentSettingBuild: PCBuildMethodToolchain})]
                                             folder:folder makeTool:@"/usr/bin/make"];
   Check([scripts count] == 5, [NSString stringWithFormat:@"a script for each platform: %@", [scripts allKeys]]);
   for (NSString *name in scripts)
@@ -814,9 +833,8 @@ static void TestDeployment(void)
         && [script rangeOfString:@"dnf install -y it'\\''s && exec /bin/sh"].location != NSNotFound,
         [NSString stringWithFormat:@"the container build, in ProjectCenter's image, at the project's own path: %@",
          script]);
-  Check([[PCDeployment valueForKey:@"Setup" ofDeployment:@{@"Kind": @"Debian"} project:projectDict] isEqual:@""]
-        && [[PCDeployment valueForKey:@"Setup" ofDeployment:@{@"Kind": @"Debian", @"Image": @"debian:stable"}
-                                  project:projectDict] hasPrefix:@"apt-get"],
+  Check([[Deploy(PCPackageFormatDebian, @{}) valueForSetting:PCDeploymentSettingSetup project:projectDict] isEqual:@""]
+        && [[Deploy(PCPackageFormatDebian, @{PCDeploymentSettingImage: @"debian:stable"}) valueForSetting:PCDeploymentSettingSetup project:projectDict] hasPrefix:@"apt-get"],
         @"ProjectCenter's image needs no setup; another one installs GNUstep");
   Check([[scripts objectForKey:@"2-Fedora-arm.sh"] rangeOfString:@"/opt/projectcenter/packages/*.rpm"].location
         == NSNotFound
@@ -841,21 +859,19 @@ static void TestDeployment(void)
   }
 
   /* Archive, with the stand-in toolchain: a tar.gz and a Windows zip. */
-  tarball = [NSMutableDictionary dictionaryWithDictionary:@{@"Kind": @"Linux", @"Name": @"Linux (x86_64)"}];
-  [tarball setObject:@"Toolchain" forKey:@"Build"];
-  [tarball setObject:[root stringByAppendingPathComponent:@"Toolchain"] forKey:@"Toolchain"];
-  windows = [NSMutableDictionary dictionaryWithDictionary:tarball];
-  [windows setObject:@"Windows" forKey:@"Kind"];
-  [windows setObject:@"x86_64" forKey:@"Architecture"];
-  [windows setObject:@"Windows" forKey:@"Name"];
-  Check([[PCDeployment problemsWithDeployment:tarball project:projectDict] count] == 0,
-        [NSString stringWithFormat:@"ready to archive: %@", [PCDeployment problemsWithDeployment:tarball project:projectDict]]);
+  tarball = Deploy(PCPackageFormatTarball, @{@"Name": @"Linux (x86_64)", PCDeploymentSettingBuild: PCBuildMethodToolchain,
+                                             PCDeploymentSettingToolchain: [root stringByAppendingPathComponent:@"Toolchain"]});
+  windows = [tarball deploymentChangedToFormat:PCPackageFormatWindows];
+  [windows setArchitecture:@"x86_64"];
+  [windows setName:@"Windows"];
+  Check([[tarball problemsForProject:projectDict] count] == 0,
+        [NSString stringWithFormat:@"ready to archive: %@", [tarball problemsForProject:projectDict]]);
   script = [PCDeployment writeArchiveScriptsForProject:projectDict deployments:@[tarball, windows]
                                                 folder:folder makeTool:@"/usr/bin/make" error:&error];
   Check(script != nil, error);
   Check(Shell([NSString stringWithFormat:@"/bin/sh '%@'", script]) == 0, @"Archive runs");
   Check(Shell([NSString stringWithFormat:@"tar -tzf '%@/%@' | grep -q '^Sample.app/Sample$'", folder,
-               [PCDeployment fileNameOfDeployment:tarball project:projectDict]]) == 0,
+               [tarball fileNameForProject:projectDict]]) == 0,
         @"the tar.gz holds the application");
   text = [NSString stringWithFormat:@"cd '%@' && rm -rf Unpacked && mkdir Unpacked && tar -xzf '%@/%@' -C Unpacked && "
           @"cd Unpacked/Sample.app/GNUstep && [ -f lib/libgnustep-base.so.1.31 ] "
@@ -864,11 +880,11 @@ static void TestDeployment(void)
           @"&& grep -qx 'GNUSTEP_SYSTEM_LIBRARY=../../lib/GNUstep' etc/GNUstep/GNUstep.conf "
           @"&& grep -qx 'GNUSTEP_USER_DIR_LIBRARY=GNUstep/Library' etc/GNUstep/GNUstep.conf "
           @"&& [ -x run ] && grep -qx 'exec \"$here/../Sample\" \"$@\"' run",
-          root, folder, [PCDeployment fileNameOfDeployment:tarball project:projectDict]];
+          root, folder, [tarball fileNameForProject:projectDict]];
   Check(Shell(text) == 0, @"the tar.gz has GNUstep inside the bundle: libraries, back end, tools, GNUstep.conf, run");
   Check(Shell([NSString stringWithFormat:@"unzip -l '%@/SampleApp-2.1-windows-x86_64.zip' | grep -q 'Sample/Sample.app/Sample.exe'",
                folder]) == 0, @"the Windows zip holds the application in its folder");
-  [windows setObject:[root stringByAppendingPathComponent:@"Missing"] forKey:@"Toolchain"];
+  [windows setOwnValue:[root stringByAppendingPathComponent:@"Missing"] forSetting:PCDeploymentSettingToolchain];
   script = [PCDeployment writeArchiveScriptsForProject:projectDict deployments:@[windows]
                                                 folder:folder makeTool:@"/usr/bin/make" error:&error];
   Check(Shell([NSString stringWithFormat:@"/bin/sh '%@'", script]) != 0, @"a failed platform fails Archive");
@@ -877,9 +893,9 @@ static void TestDeployment(void)
   compiled = [NSMutableDictionary dictionaryWithDictionary:projectDict];
   [compiled removeObjectForKey:@"XCODE_BuildScript"];
   scripts = [PCDeployment archiveScriptsForProject:compiled
-                                       deployments:@[@{@"Kind": @"Debian", @"Name": @"Debian (arm64)",
+                                       deployments:@[Deploy(PCPackageFormatDebian, @{@"Name": @"Debian (arm64)",
                                                        @"Architecture": @"arm64", @"Target": @"Sample Linux",
-                                                       @"Build": @"Container", @"Theme": @"GTK4Native"}]
+                                                       PCDeploymentSettingBuild: PCBuildMethodContainer, PCDeploymentSettingTheme: @"GTK4Native"})]
                                             folder:folder makeTool:@"/usr/bin/make"];
   Check([[scripts objectForKey:@"1-Debian-arm64.sh"] rangeOfString:
          @"python3 \"$ROOT/build/Deployment/pc-xcode-build.py\" --project \"$ROOT\"/'Sample.xcodeproj' "
@@ -896,9 +912,9 @@ static void TestDeployment(void)
         && [script rangeOfString:@"Bundles/libgnustep-back"].location == NSNotFound,
         [NSString stringWithFormat:@"a cross toolchain's Depends, with GNUstep in the bundle: %@", script]);
   scripts = [PCDeployment archiveScriptsForProject:compiled
-                                       deployments:@[@{@"Kind": @"Debian", @"Name": @"Debian (arm64)",
-                                                       @"Architecture": @"arm64", @"Build": @"Container",
-                                                       @"IncludeGNUstep": @"NO"}]
+                                       deployments:@[Deploy(PCPackageFormatDebian, @{@"Name": @"Debian (arm64)",
+                                                       @"Architecture": @"arm64", PCDeploymentSettingBuild: PCBuildMethodContainer,
+                                                       PCDeploymentSettingIncludeGNUstep: @"NO"})]
                                             folder:folder makeTool:@"/usr/bin/make"];
   script = [scripts objectForKey:@"1-Debian-arm64.sh"];
   Check([script rangeOfString:@"${GNUSTEP_TOOLCHAIN:+\"$GNUSTEP_TOOLCHAIN\"/packages/*.deb}"].location != NSNotFound
@@ -977,8 +993,8 @@ static void TestDeployment(void)
   Write(root, @"Sources/libobjc2/README", @"libobjc2\n");
   Write(root, @"Sources/libdispatch/README", @"libdispatch\n");
   Write(root, @"Sources/libobjc2/.git/HEAD", @"ref\n");
-  boxed = [NSMutableDictionary dictionaryWithDictionary:@{@"Kind": @"Linux", @"Name": @"Linux (aarch64)",
-                                                          @"Architecture": @"aarch64", @"Build": @"Container"}];
+  boxed = Deploy(PCPackageFormatTarball, @{@"Name": @"Linux (aarch64)",
+                                                          @"Architecture": @"aarch64", PCDeploymentSettingBuild: PCBuildMethodContainer});
   script = [PCDeployment writeArchiveScriptsForProject:projectDict deployments:@[boxed]
                                                 folder:folder makeTool:@"/usr/bin/make" error:&error];
   Check(script != nil
@@ -989,7 +1005,7 @@ static void TestDeployment(void)
           @"GNUSTEP_MAKEFILES='%@/Toolchain' /bin/sh '%@'", standIn, root, root, root, script];
   Check(Shell(text) == 0, @"Archive runs in the stand-in container");
   Check(Shell([NSString stringWithFormat:@"tar -tzf '%@/%@' | grep -q '^Sample.app/Sample$'", folder,
-               [PCDeployment fileNameOfDeployment:boxed project:projectDict]]) == 0,
+               [boxed fileNameForProject:projectDict]]) == 0,
         @"the container made the tar.gz");
   Check(Shell([NSString stringWithFormat:@"grep -q \"^build --platform linux/arm64 --build-arg BASE=debian:trixie "
                @"--build-arg THEME_URLS= --build-arg THEMES= "
@@ -1042,37 +1058,37 @@ static void TestCrossToolchain(void)
                               stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Framework/Resources"];
   NSString     *toolchains = [root stringByAppendingPathComponent:@"Toolchains"];
   NSString     *arm64 = [toolchains stringByAppendingPathComponent:@"debian-trixie-arm64"];
-  NSDictionary *debian = @{@"Kind": @"Debian", @"Architecture": @"arm64"};
-  NSDictionary *linux = @{@"Kind": @"Linux", @"Architecture": @"aarch64"};
-  NSDictionary *amd64 = @{@"Kind": @"Debian", @"Architecture": @"amd64"};
+  PCDeployment *debian = Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64"});
+  PCDeployment *linux = Deploy(PCPackageFormatTarball, @{@"Architecture": @"aarch64"});
+  PCDeployment *amd64 = Deploy(PCPackageFormatDebian, @{@"Architecture": @"amd64"});
   NSArray      *arguments;
-  BOOL         linuxHost = [[PCDeployment hostPlatform] isEqual:@"Linux"];
+  BOOL         linuxHost = [[PCPackageKind hostOperatingSystem] isEqual:PCOperatingSystemLinux];
 
   setenv("PROJECTCENTER_RESOURCES", [resources fileSystemRepresentation], 1);
   setenv("PROJECTCENTER_TOOLCHAINS", [toolchains fileSystemRepresentation], 1);
   Check([[PCDeployment toolchainsFolder] isEqual:toolchains], @"the toolchains' folder");
-  Check([[PCDeployment standardToolchainForDeployment:debian project:nil] isEqual:arm64]
-        && [[PCDeployment standardToolchainForDeployment:linux project:nil] isEqual:arm64]
-        && [[[PCDeployment standardToolchainForDeployment:amd64 project:nil] lastPathComponent]
+  Check([[debian standardToolchainForProject:nil] isEqual:arm64]
+        && [[linux standardToolchainForProject:nil] isEqual:arm64]
+        && [[[amd64 standardToolchainForProject:nil] lastPathComponent]
             isEqual:@"debian-trixie-amd64"],
         @"Debian packages and Linux tarballs share the toolchain of their architecture");
-  Check([[PCDeployment standardToolchainForDeployment:@{@"Kind": @"RPM", @"Architecture": @"aarch64"} project:nil]
+  Check([[Deploy(PCPackageFormatRPM, @{@"Architecture": @"aarch64"}) standardToolchainForProject:nil]
          isEqual:[toolchains stringByAppendingPathComponent:@"fedora-45-aarch64"]]
-        && [[[PCDeployment standardToolchainForDeployment:@{@"Kind": @"RPM", @"Architecture": @"x86_64"} project:nil]
+        && [[[Deploy(PCPackageFormatRPM, @{@"Architecture": @"x86_64"}) standardToolchainForProject:nil]
              lastPathComponent] isEqual:@"fedora-45-x86_64"],
         @"RPMs build with a Fedora toolchain, in Fedora's architecture names");
-  arguments = [PCDeployment makeToolchainArgumentsForDeployment:@{@"Kind": @"RPM", @"Architecture": @"aarch64"} project:nil];
+  arguments = [Deploy(PCPackageFormatRPM, @{@"Architecture": @"aarch64"}) makeToolchainArgumentsForProject:nil];
   Check([[arguments subarrayWithRange:NSMakeRange(1, 6)]
          isEqual:(@[@"--distribution", @"fedora", @"--arch", @"aarch64", @"--release", @"45"])]
         && [[[arguments lastObject] lastPathComponent] isEqual:@"fedora-45-aarch64"],
         [NSString stringWithFormat:@"make-toolchain.sh's arguments for Fedora: %@", arguments]);
-  Check([PCDeployment standardToolchainForDeployment:@{@"Kind": @"Windows", @"Architecture": @"x86_64"} project:nil] == nil
-        && [PCDeployment standardToolchainForDeployment:@{@"Kind": @"Debian", @"Architecture": @"armhf"} project:nil] == nil
-        && [PCDeployment makeToolchainArgumentsForDeployment:@{@"Kind": @"Windows", @"Architecture": @"x86_64"} project:nil] == nil,
+  Check([Deploy(PCPackageFormatWindows, @{@"Architecture": @"x86_64"}) standardToolchainForProject:nil] == nil
+        && [Deploy(PCPackageFormatDebian, @{@"Architecture": @"armhf"}) standardToolchainForProject:nil] == nil
+        && [Deploy(PCPackageFormatWindows, @{@"Architecture": @"x86_64"}) makeToolchainArgumentsForProject:nil] == nil,
         @"no toolchain for Windows or other architectures");
-  Check([[PCDeployment valueForKey:@"Toolchain" ofDeployment:debian project:nil] isEqual:arm64],
+  Check([[debian valueForSetting:PCDeploymentSettingToolchain project:nil] isEqual:arm64],
         @"the default Toolchain is the standard one");
-  arguments = [PCDeployment makeToolchainArgumentsForDeployment:debian project:nil];
+  arguments = [debian makeToolchainArgumentsForProject:nil];
   Check([arguments count] >= 8
         && [[[arguments objectAtIndex:0] lastPathComponent] isEqual:@"make-toolchain.sh"]
         && [[NSFileManager defaultManager] fileExistsAtPath:[arguments objectAtIndex:0]]
@@ -1082,10 +1098,9 @@ static void TestCrossToolchain(void)
         [NSString stringWithFormat:@"make-toolchain.sh's arguments: %@", arguments]);
   if (!linuxHost)
   {
-    Check([[PCDeployment valueForKey:@"Build" ofDeployment:debian project:nil] isEqual:@"Container"],
+    Check([[debian buildMethodForProject:nil] isEqual:PCBuildMethodContainer],
           @"without a toolchain, Debian builds in a container");
-    Check([[[PCDeployment problemsWithDeployment:@{@"Kind": @"Debian", @"Architecture": @"arm64", @"Build": @"Toolchain"}
-                                           project:nil] componentsJoinedByString:@" "]
+    Check([[[Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64", PCDeploymentSettingBuild: PCBuildMethodToolchain}) problemsForProject:nil] componentsJoinedByString:@" "]
            rangeOfString:@"Make Toolchain"].location != NSNotFound,
           @"a missing standard toolchain points to Make Toolchain...");
   }
@@ -1094,8 +1109,8 @@ static void TestCrossToolchain(void)
      * toolchains and ProjectCenter's image are built with. */
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSString       *themeFolder = [toolchains stringByAppendingPathComponent:@"Sources/neos-theme"];
-    NSDictionary   *built = @{@"Kind": @"Debian", @"Architecture": @"arm64", @"Build": @"Toolchain",
-                              @"Toolchain": arm64};
+    PCDeployment   *built = Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64", PCDeploymentSettingBuild: PCBuildMethodToolchain,
+                              PCDeploymentSettingToolchain: arm64});
 
     Write(toolchains, @"Sources/neos-theme/GNUmakefile", @"include x\nGNUSTEP_THEME_NAME := Neos\n");
     Write(arm64, @"sysroot/opt/gnustep/lib/pkgconfig/gnustep-theme-GTK4Native.pc", @"");
@@ -1108,16 +1123,14 @@ static void TestCrossToolchain(void)
     Check([[PCDeployment nameOfThemeSource:themeFolder] isEqual:@"Neos"]
           && [[PCDeployment nameOfThemeSource:@"https://example.com/themes/Aqua.git"] isEqual:@"Aqua"],
           @"a theme's name, from its GNUmakefile or its URL");
-    Check([[PCDeployment themesForDeployment:built project:nil] isEqual:(@[@"Classic", @"GTK4Native"])],
+    Check([[built themesForProject:nil] isEqual:(@[@"Classic", @"GTK4Native"])],
           [NSString stringWithFormat:@"a cross toolchain's themes, from its sysroot: %@",
-           [PCDeployment themesForDeployment:built project:nil]]);
-    Check([[PCDeployment themesForDeployment:@{@"Kind": @"Debian", @"Architecture": @"arm64", @"Build": @"Container"}
-                                     project:nil] isEqual:(@[@"Aqua", @"Classic", @"Default", @"GTK4Native", @"Neos"])]
-          && [PCDeployment themesForDeployment:@{@"Kind": @"Debian", @"Build": @"Container", @"Image": @"debian:trixie"}
-                                       project:nil] == nil
-          && [[PCDeployment themesForDeployment:@{@"Kind": @"macOS"} project:nil] count] == 0,
+           [built themesForProject:nil]]);
+    Check([[Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64", PCDeploymentSettingBuild: PCBuildMethodContainer}) themesForProject:nil] isEqual:(@[@"Aqua", @"Classic", @"Default", @"GTK4Native", @"Neos"])]
+          && [Deploy(PCPackageFormatDebian, @{PCDeploymentSettingBuild: PCBuildMethodContainer, PCDeploymentSettingImage: @"debian:trixie"}) themesForProject:nil] == nil
+          && [[Deploy(PCPackageFormatMacApp, @{}) themesForProject:nil] count] == 0,
           @"ProjectCenter's image has its themes and the other themes; another image's are unknown; macOS has none");
-    arguments = [PCDeployment makeToolchainArgumentsForDeployment:debian project:nil];
+    arguments = [debian makeToolchainArgumentsForProject:nil];
     Check([[arguments componentsJoinedByString:@" "] rangeOfString:
            [NSString stringWithFormat:@"--theme %@ --theme https://example.com/themes/Aqua.git %@", themeFolder, arm64]]
           .location != NSNotFound,
@@ -1127,16 +1140,15 @@ static void TestCrossToolchain(void)
   Write(arm64, @"GNUstep.sh", @"GNUSTEP_TOOLCHAIN=yes\n");
   if (!linuxHost)
   {
-    Check([[PCDeployment valueForKey:@"Build" ofDeployment:debian project:nil] isEqual:@"Toolchain"]
-          && [[PCDeployment valueForKey:@"Build" ofDeployment:linux project:nil] isEqual:@"Toolchain"]
-          && [[PCDeployment valueForKey:@"Build" ofDeployment:amd64 project:nil] isEqual:@"Container"],
+    Check([[debian buildMethodForProject:nil] isEqual:PCBuildMethodToolchain]
+          && [[linux buildMethodForProject:nil] isEqual:PCBuildMethodToolchain]
+          && [[amd64 buildMethodForProject:nil] isEqual:PCBuildMethodContainer],
           @"once the toolchain is there, its platforms build with it");
-    Check([[PCDeployment valueForKey:@"Build" ofDeployment:@{@"Kind": @"Debian", @"Architecture": @"arm64",
-                                                            @"Build": @"Container"} project:nil] isEqual:@"Container"],
+    Check([[Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64",
+                                                            PCDeploymentSettingBuild: PCBuildMethodContainer}) buildMethodForProject:nil] isEqual:PCBuildMethodContainer],
           @"a chosen Build stays");
   }
-  Check([[[PCDeployment problemsWithDeployment:@{@"Kind": @"Debian", @"Architecture": @"arm64", @"Build": @"Toolchain"}
-                                         project:nil] componentsJoinedByString:@" "]
+  Check([[[Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64", PCDeploymentSettingBuild: PCBuildMethodToolchain}) problemsForProject:nil] componentsJoinedByString:@" "]
          rangeOfString:@"toolchain"].location == NSNotFound,
         @"a toolchain that is there is no problem");
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
@@ -1475,12 +1487,12 @@ static void TestSeveralApplicationTargets(void)
 
 /* The General pane's Supported Destinations: a target made a GNUstep
  * (Linux) target and back into a Mac target. */
-static void TestTargetPlatform(void)
+static void TestTargetSDK(void)
 {
   NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
   NSString *bundle = [root stringByAppendingPathComponent:@"Sample.xcodeproj"];
   NSString *error = nil;
-  NSDictionary *target;
+  PCXcodeTarget *target;
   NSString *(^project)(NSString *) = ^NSString *(NSString *projectSettings) {
     return [NSString stringWithFormat:@"// !$*UTF8*$!\n{\n\tobjectVersion = 77;\n\trootObject = PROJ;\n\tobjects = {\n"
             "\t\tPROJ = {isa = PBXProject; mainGroup = ROOT; targets = (APP, COPY); buildConfigurationList = PL; };\n"
@@ -1494,43 +1506,43 @@ static void TestTargetPlatform(void)
             "\t\tCD = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tPRODUCT_NAME = App;\n\t\t\t};\n\t\t\tname = Debug;\n\t\t};\n"
             "\t\tROOT = {isa = PBXGroup; children = (); sourceTree = \"<group>\"; };\n\t};\n}\n", projectSettings];
   };
-  NSDictionary *(^copyTarget)(void) = ^NSDictionary *(void) {
-    return [[[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL] objectForKey:@"Targets"] objectAtIndex:1];
+  PCXcodeTarget *(^copyTarget)(void) = ^PCXcodeTarget *(void) {
+    return [PCXcodeTarget targetNamed:@"App copy" ofProjectAtPath:bundle];
+  };
+  PCXcodeTarget *(^withSDKROOT)(NSString *) = ^PCXcodeTarget *(NSString *sdk) {
+    return [PCXcodeTarget targetWithOverviewEntry:@{@"Configurations": @[@{@"Settings": @{@"SDKROOT": sdk}}]}];
   };
 
   Write(root, @"Sample.xcodeproj/project.pbxproj", project(@"\t\t\t\tSDKROOT = macosx;\n"));
   target = copyTarget();
-  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"macOS"], @"a duplicated target starts as a Mac target");
-  Check([[PCXcodeProject platformOfTarget:@{@"Configurations": @[@{@"Settings": @{@"SDKROOT": @"linux"}}]}]
-         isEqual:@"macOS"]
-        && [[PCXcodeProject platformOfTarget:@{@"Configurations": @[@{@"Settings": @{@"SDKROOT": @"GNUstep"}}]}]
-            isEqual:@"gnustep"],
-        @"SDKROOT is macosx or gnustep: linux is not a platform");
-  Check([PCXcodeProject setPlatform:@"gnustep" ofTarget:target ofProjectAtPath:bundle error:&error], error);
+  Check([[target SDK] isEqual:PCTargetSDKMacOS], @"a duplicated target starts as a Mac target");
+  Check([[withSDKROOT(@"linux") SDK] isEqual:PCTargetSDKMacOS]
+        && [[withSDKROOT(@"GNUstep") SDK] isEqual:PCTargetSDKGNUstep],
+        @"SDKROOT is macosx or gnustep: linux is not an SDK");
+  Check([target setSDK:PCTargetSDKGNUstep ofProjectAtPath:bundle error:&error], error);
   target = copyTarget();
-  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"gnustep"]
-        && [[PCXcodeProject buildSetting:@"SDKROOT" ofTarget:target] isEqual:@"gnustep"]
-        && [[PCXcodeProject buildSetting:@"SUPPORTED_PLATFORMS" ofTarget:target] isEqual:@"gnustep"],
+  Check([target buildsWithGNUstep]
+        && [[target buildSetting:@"SDKROOT"] isEqual:@"gnustep"]
+        && [[target buildSetting:@"SUPPORTED_PLATFORMS"] isEqual:@"gnustep"],
         @"GNUstep: SDKROOT and SUPPORTED_PLATFORMS are gnustep");
-  Check([[PCXcodeProject platformOfTarget:[[[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]
-                                             objectForKey:@"Targets"] objectAtIndex:0]] isEqual:@"macOS"],
+  Check([[[PCXcodeTarget targetNamed:@"App" ofProjectAtPath:bundle] SDK] isEqual:PCTargetSDKMacOS],
         @"the other target stays a Mac target");
-  Check([PCXcodeProject setPlatform:@"macOS" ofTarget:target ofProjectAtPath:bundle error:&error], error);
+  Check([target setSDK:PCTargetSDKMacOS ofProjectAtPath:bundle error:&error], error);
   target = copyTarget();
-  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"macOS"]
-        && [PCXcodeProject buildSetting:@"SDKROOT" ofTarget:target] == nil
-        && [PCXcodeProject buildSetting:@"SUPPORTED_PLATFORMS" ofTarget:target] == nil,
+  Check([[target SDK] isEqual:PCTargetSDKMacOS]
+        && [target buildSetting:@"SDKROOT"] == nil
+        && [target buildSetting:@"SUPPORTED_PLATFORMS"] == nil,
         @"Mac: the target's SDKROOT and SUPPORTED_PLATFORMS are removed, the project's SDK applies");
-  Check(![PCXcodeProject setPlatform:@"Windows" ofTarget:target ofProjectAtPath:bundle error:&error] && [error length]
-        && ![PCXcodeProject setPlatform:@"Linux" ofTarget:target ofProjectAtPath:bundle error:&error],
-        @"Windows can't be chosen yet, and the GNUstep platform is named gnustep");
+  Check(![target setSDK:@"windows" ofProjectAtPath:bundle error:&error] && [error length]
+        && ![target setSDK:PCOperatingSystemLinux ofProjectAtPath:bundle error:&error],
+        @"only macosx and gnustep are SDKs: an operating system is not one");
 
   /* Without macOS as the project's SDK, the Mac target names it. */
   Write(root, @"Sample.xcodeproj/project.pbxproj", project(@""));
   target = copyTarget();
-  Check([PCXcodeProject setPlatform:@"gnustep" ofTarget:target ofProjectAtPath:bundle error:&error]
-        && [PCXcodeProject setPlatform:@"macOS" ofTarget:copyTarget() ofProjectAtPath:bundle error:&error], error);
-  Check([[PCXcodeProject buildSetting:@"SDKROOT" ofTarget:copyTarget()] isEqual:@"macosx"],
+  Check([target setSDK:PCTargetSDKGNUstep ofProjectAtPath:bundle error:&error]
+        && [copyTarget() setSDK:PCTargetSDKMacOS ofProjectAtPath:bundle error:&error], error);
+  Check([[copyTarget() buildSetting:@"SDKROOT"] isEqual:@"macosx"],
         @"Mac without a project SDK: SDKROOT = macosx");
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
@@ -1634,7 +1646,7 @@ int main(int argc, char **argv)
     }
     TestBuildSelection();
     TestSeveralApplicationTargets();
-    TestTargetPlatform();
+    TestTargetSDK();
     TestConvertToXIB();
     TestGNUstepSettings();
     TestDeployment();

@@ -9,6 +9,11 @@
 /* Begin PBXBuildFile section */
 		2892B898DF110317B5DD4A87 /* PCDeploymentEditor.m in Sources */ = {isa = PBXBuildFile; fileRef = 9C982D2DD325327422F1A648 /* PCDeploymentEditor.m */; };
 		EB942323927AB26AE95E1BF7 /* PCDeploymentEditor.h in Headers */ = {isa = PBXBuildFile; fileRef = 2232729BF9A214FF063C4DB9 /* PCDeploymentEditor.h */; };
+		915BFF59AD979DC666EB142C /* PCDeploymentTypes.h in Headers */ = {isa = PBXBuildFile; fileRef = 1269904A7B74CBE62877D137 /* PCDeploymentTypes.h */; };
+		8DBC86A09ADD6337F2027A3E /* PCPackageKind.h in Headers */ = {isa = PBXBuildFile; fileRef = 9BA159EB175554D85DAEEEF4 /* PCPackageKind.h */; };
+		6774A08D37E1F1CC5B587B26 /* PCPackageKind.m in Sources */ = {isa = PBXBuildFile; fileRef = BA2D74C840BA4D165D7F3B09 /* PCPackageKind.m */; };
+		CBED0D274B356591F1104E6F /* PCXcodeTarget.h in Headers */ = {isa = PBXBuildFile; fileRef = B39D357FC94117ABCDF75A13 /* PCXcodeTarget.h */; };
+		9D0028AADD1BF4D6AEDCF0D9 /* PCXcodeTarget.m in Sources */ = {isa = PBXBuildFile; fileRef = 6AA7D44117C72A6096653934 /* PCXcodeTarget.m */; };
 		9D6BE243490D88EE9C483B69 /* PCDeployment.m in Sources */ = {isa = PBXBuildFile; fileRef = 0FAFA04BB9EFD90FD6B2B8DB /* PCDeployment.m */; };
 		DEFF7BF64BBAA36442E0A186 /* PCDeployment.h in Headers */ = {isa = PBXBuildFile; fileRef = 955FC4E24376C52D170A2D7D /* PCDeployment.h */; };
 		CCDE00000000000000000001 /* pc-xcode-build.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000002 /* pc-xcode-build.py */; };
@@ -600,6 +605,11 @@
 /* Begin PBXFileReference section */
 		9C982D2DD325327422F1A648 /* PCDeploymentEditor.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCDeploymentEditor.m; sourceTree = "<group>"; };
 		2232729BF9A214FF063C4DB9 /* PCDeploymentEditor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCDeploymentEditor.h; sourceTree = "<group>"; };
+		1269904A7B74CBE62877D137 /* PCDeploymentTypes.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCDeploymentTypes.h; sourceTree = "<group>"; };
+		9BA159EB175554D85DAEEEF4 /* PCPackageKind.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCPackageKind.h; sourceTree = "<group>"; };
+		BA2D74C840BA4D165D7F3B09 /* PCPackageKind.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCPackageKind.m; sourceTree = "<group>"; };
+		B39D357FC94117ABCDF75A13 /* PCXcodeTarget.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCXcodeTarget.h; sourceTree = "<group>"; };
+		6AA7D44117C72A6096653934 /* PCXcodeTarget.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCXcodeTarget.m; sourceTree = "<group>"; };
 		0FAFA04BB9EFD90FD6B2B8DB /* PCDeployment.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCDeployment.m; sourceTree = "<group>"; };
 		955FC4E24376C52D170A2D7D /* PCDeployment.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCDeployment.h; sourceTree = "<group>"; };
 		CCDE00000000000000000002 /* pc-xcode-build.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = Framework/Resources/pc-xcode-build.py; sourceTree = SOURCE_ROOT; };
@@ -1296,6 +1306,11 @@
 				3DD55CD424FFE8D9EE0E5AA7 /* PCXcodeProject.m */,
 				0FAFA04BB9EFD90FD6B2B8DB /* PCDeployment.m */,
 				955FC4E24376C52D170A2D7D /* PCDeployment.h */,
+				1269904A7B74CBE62877D137 /* PCDeploymentTypes.h */,
+				9BA159EB175554D85DAEEEF4 /* PCPackageKind.h */,
+				BA2D74C840BA4D165D7F3B09 /* PCPackageKind.m */,
+				B39D357FC94117ABCDF75A13 /* PCXcodeTarget.h */,
+				6AA7D44117C72A6096653934 /* PCXcodeTarget.m */,
 				6ACBC8B0BB394DCEE011E4F2 /* PCXcodeProjectEditor.h */,
 				C01F94471077A9159E5D7314 /* PCXcodeProjectEditor.m */,
 				9C982D2DD325327422F1A648 /* PCDeploymentEditor.m */,
@@ -1949,6 +1964,9 @@
 				060C81676E30859C93EF0355 /* PCXcodeProject.h in Headers */,
 				EB942323927AB26AE95E1BF7 /* PCDeploymentEditor.h in Headers */,
 				DEFF7BF64BBAA36442E0A186 /* PCDeployment.h in Headers */,
+				915BFF59AD979DC666EB142C /* PCDeploymentTypes.h in Headers */,
+				8DBC86A09ADD6337F2027A3E /* PCPackageKind.h in Headers */,
+				CBED0D274B356591F1104E6F /* PCXcodeTarget.h in Headers */,
 				6F245A8FB3ABF02C5074DBA0 /* PCXcodeProjectEditor.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2764,6 +2782,8 @@
 				BD3559D12C621D9E4000D2FA /* PCXcodeProject.m in Sources */,
 				2892B898DF110317B5DD4A87 /* PCDeploymentEditor.m in Sources */,
 				9D6BE243490D88EE9C483B69 /* PCDeployment.m in Sources */,
+				6774A08D37E1F1CC5B587B26 /* PCPackageKind.m in Sources */,
+				9D0028AADD1BF4D6AEDCF0D9 /* PCXcodeTarget.m in Sources */,
 				56D673BF9ED679357366154C /* PCNavigators.m in Sources */,
 				60EE038B12DDFC515D329672 /* PCXcodeProjectEditor.m in Sources */,
 				746F499D4347D230CBB87E6F /* PCProject.m in Sources */,

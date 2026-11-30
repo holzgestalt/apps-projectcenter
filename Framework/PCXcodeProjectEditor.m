@@ -14,6 +14,7 @@
 
 #import "PCXcodeProjectEditor.h"
 #import "PCXcodeProject.h"
+#import "PCXcodeTarget.h"
 #import "PCNavigators.h"
 #import "PCDeploymentEditor.h"
 
@@ -534,8 +535,8 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
     BOOL                generated = [DisplayValue([settings objectForKey:@"GENERATE_INFOPLIST_FILE"]) isEqual:@"YES"];
     /* The GNUstep settings belong to the Linux target; without one, to the
      * target ProjectCenter builds. */
-    NSDictionary        *linuxTarget = [PCXcodeProject linuxTargetOfOverview:overview];
-    BOOL                built = linuxTarget ? [[linuxTarget objectForKey:@"Identifier"] isEqual:[selection objectForKey:@"Identifier"]]
+    PCXcodeTarget       *GNUstepTarget = [PCXcodeTarget GNUstepTargetOfOverview:overview];
+    BOOL                built = GNUstepTarget ? [[GNUstepTarget identifier] isEqual:[selection objectForKey:@"Identifier"]]
                                       : [name isEqual:([[project projectDict] objectForKey:@"XCODE_TARGET"]
                                                        ?: [[project projectDict] objectForKey:@"PROJECT_NAME"])];
 
@@ -619,9 +620,9 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
      * target). Only applications and tools can build with GNUstep. */
     section(@"Supported Destinations");
     {
-      NSString     *platform = [PCXcodeProject platformOfTarget:selection];
+      PCTargetSDK  sdk = [[PCXcodeTarget targetWithOverviewEntry:selection] SDK];
       NSString     *kind = [selection objectForKey:@"ProductType"];
-      NSArray      *list = @[Choice(@"Mac", @"macOS"), Choice(@"GNUstep", @"gnustep")];
+      NSArray      *list = @[Choice(@"Mac", PCTargetSDKMacOS), Choice(@"GNUstep", PCTargetSDKGNUstep)];
       NSDictionary *how = nil;
 
       if ([configurations count] && projectPath && [[selection objectForKey:@"Kind"] isEqual:@"Native"]
@@ -633,7 +634,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
                @"in every configuration of the target.", @"ToolTip", nil];
       }
       /* Shown as its title where it can't be changed. */
-      edit(@"Destination", (how ? platform : [platform isEqual:@"macOS"] ? @"Mac" : @"GNUstep"), how);
+      edit(@"Destination", (how ? sdk : [sdk isEqual:PCTargetSDKMacOS] ? @"Mac" : @"GNUstep"), how);
     }
 
     section(@"Target");
@@ -714,7 +715,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
       /* The target ProjectCenter builds and runs on GNUstep; its settings
        * are ProjectCenter's own. */
       NSDictionary *gnustep = [PCXcodeProject GNUstepSettingsOfProjectAtPath:projectPath];
-      NSString     *pathTip = (linuxTarget ? @"A path, relative to the folder of the .xcodeproj or absolute. "
+      NSString     *pathTip = (GNUstepTarget ? @"A path, relative to the folder of the .xcodeproj or absolute. "
                                @"Saved as a build setting of this target (GNUSTEP_BUILD_SCRIPT, GNUSTEP_EXECUTABLE)."
                                : @"A path, relative to the folder of the .xcodeproj or absolute. "
                                  @"Saved in GNUstep/ProjectCenter.plist; a target with SDKROOT = gnustep "
@@ -892,7 +893,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   {
     return [NSString stringWithFormat:@"%@ of the project.", [how objectForKey:@"Key"]];
   }
-  return ([PCXcodeProject linuxTargetOfOverview:overview]
+  return ([PCXcodeTarget GNUstepTargetOfOverview:overview]
           ? [NSString stringWithFormat:@"The build setting %@ of this target, for every configuration.",
              [@{@"BuildScript": @"GNUSTEP_BUILD_SCRIPT",
                 @"Executable": @"GNUSTEP_EXECUTABLE"} objectForKey:[how objectForKey:@"Key"]]]
@@ -965,7 +966,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   }
   else if ([kind isEqual:@"Destination"])
   {
-    done = [PCXcodeProject setPlatform:value ofTarget:selection ofProjectAtPath:path error:&error];
+    done = [[PCXcodeTarget targetWithOverviewEntry:selection] setSDK:value ofProjectAtPath:path error:&error];
   }
   else if ([kind isEqual:@"Setting"])
   {
@@ -1035,7 +1036,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   /* ProjectCenter's options, always there, whether set or not, for a
    * target that builds with GNUstep (Linux or Windows); not for the
    * project or a Mac target. */
-  if (selection != overview && ![[PCXcodeProject platformOfTarget:selection] isEqual:@"macOS"])
+  if (selection != overview && [[PCXcodeTarget targetWithOverviewEntry:selection] buildsWithGNUstep])
   {
     [rows addObject:[NSArray arrayWithObject:@"GNUstep"]];
     [rowKeys addObject:[NSNull null]];
@@ -1113,7 +1114,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
 
   ASSIGN(selection, entry);
   [targetList selectIndex:entry == overview ? 0 : index];
-  [deploymentEditor setTarget:(entry == overview ? nil : entry)];
+  [deploymentEditor setTarget:(entry == overview ? nil : [PCXcodeTarget targetWithOverviewEntry:entry])];
   [self _buildGeneralRows];
   [self _buildSettingRows];
   [self _buildPhaseRows];

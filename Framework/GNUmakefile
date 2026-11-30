@@ -83,6 +83,8 @@ ProjectCenter_OBJC_FILES = \
   PCInterfaceInspector.m \
   PCXcodeProject.m \
   PCDeployment.m \
+  PCPackageKind.m \
+  PCXcodeTarget.m \
   PCNavigators.m \
   PCXcodeProjectEditor.m \
   PCDeploymentEditor.m \

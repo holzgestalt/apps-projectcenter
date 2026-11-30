@@ -1,8 +1,8 @@
 /*
  PCDeployment.m
 
- Deployment of an Xcode project: the platforms that Archive builds
- shippable applications for, and the scripts that build and package them.
+ Deployment of an Xcode project: the packages that Archive builds of its
+ targets, and the scripts that build and make them.
 
  This file is part of GNUstep ProjectCenter.
 
@@ -13,80 +13,9 @@
  */
 
 #import "PCDeployment.h"
+#import "PCPackageKind.h"
 #import "PCXcodeProject.h"
-
-#ifndef _WIN32
-#include <sys/utsname.h>
-#endif
-
-
-// --- Kinds and their settings
-
-static NSDictionary *Kind(NSString *kind, NSString *title, NSString *summary, NSString *platform)
-{
-  return [NSDictionary dictionaryWithObjectsAndKeys:kind, @"Kind", title, @"Title",
-          summary, @"Summary", platform, @"Platform", nil];
-}
-
-static NSDictionary *Section(NSString *title)
-{
-  return [NSDictionary dictionaryWithObject:title forKey:@"Section"];
-}
-
-static NSDictionary *Text(NSString *key, NSString *title, NSString *help)
-{
-  return [NSDictionary dictionaryWithObjectsAndKeys:key, @"Key", title, @"Title", @"Text", @"Type",
-          help, @"Help", nil];
-}
-
-static NSDictionary *Check(NSString *key, NSString *title, NSString *help)
-{
-  return [NSDictionary dictionaryWithObjectsAndKeys:key, @"Key", title, @"Title", @"Check", @"Type",
-          help, @"Help", nil];
-}
-
-static NSDictionary *Choice(NSString *key, NSString *title, NSArray *choices, NSString *help)
-{
-  return [NSDictionary dictionaryWithObjectsAndKeys:key, @"Key", title, @"Title", @"Choice", @"Type",
-          choices, @"Choices", help, @"Help", nil];
-}
-
-/* The GNUstep theme a platform's application is built and run with: the
- * editor offers the installed ones. Empty is the application's own default.
- * There is no Native: a Mac target, built with Xcode, has the native UI. */
-static NSDictionary *ThemeField(void)
-{
-  return [NSDictionary dictionaryWithObjectsAndKeys:@"Theme", @"Key", @"Theme", @"Title", @"Theme", @"Type",
-          @"The GNUstep theme the application is built with for this platform (Archive), and run "
-          @"with when Build and Run use this computer's GNUstep on this system. Application "
-          @"Default uses the application's own default. Rebuild after changing it.", @"Help", nil];
-}
-
-static NSArray *Architectures(NSString *kind)
-{
-  if ([kind isEqual:@"Debian"]) return @[@"amd64", @"arm64", @"armhf", @"i386", @"riscv64"];
-  if ([kind isEqual:@"Windows"]) return @[@"x86_64", @"i686"];
-  return @[@"x86_64", @"aarch64"];
-}
-
-/* The name of a machine (as uname says it) in a kind's packages. */
-static NSString *ArchitectureOfMachine(NSString *kind, NSString *machine)
-{
-  BOOL arm64 = [machine isEqual:@"arm64"] || [machine isEqual:@"aarch64"];
-  BOOL x86 = [machine isEqual:@"i386"] || [machine isEqual:@"i686"];
-
-  if ([kind isEqual:@"Debian"])
-  {
-    if ([machine isEqual:@"x86_64"]) return @"amd64";
-    if (arm64) return @"arm64";
-    if ([machine hasPrefix:@"armv7"]) return @"armhf";
-    if (x86) return @"i386";
-    return machine;
-  }
-  if (arm64) return @"aarch64";
-  if (x86) return @"i686";
-  return machine;
-}
+#import "PCXcodeTarget.h"
 
 /* docker run --platform for an architecture of any kind. */
 static NSString *ContainerPlatform(NSString *architecture)
@@ -103,47 +32,6 @@ static NSString *ContainerPlatform(NSString *architecture)
   };
 
   return [platforms objectForKey:architecture];
-}
-
-/* The distribution of ProjectCenter's cross toolchains for a kind
- * (make-toolchain.sh --distribution), or nil: Debian for Debian packages
- * and Linux tarballs, which run on Debian's glibc, Fedora for RPMs. */
-static NSString *ToolchainDistribution(NSString *kind)
-{
-  if ([kind isEqual:@"Debian"] || [kind isEqual:@"Linux"])
-  {
-    return @"debian";
-  }
-  if ([kind isEqual:@"RPM"])
-  {
-    return @"fedora";
-  }
-  return nil;
-}
-
-/* The architecture of a kind's cross toolchain for one of its
- * architectures (make-toolchain.sh --arch), in its distribution's words,
- * or nil. */
-static NSString *ToolchainArchitecture(NSString *kind, NSString *architecture)
-{
-  NSDictionary *debian = @{@"amd64": @"amd64", @"x86_64": @"amd64", @"arm64": @"arm64", @"aarch64": @"arm64"};
-  NSDictionary *fedora = @{@"amd64": @"x86_64", @"x86_64": @"x86_64", @"arm64": @"aarch64", @"aarch64": @"aarch64"};
-  NSString     *distribution = ToolchainDistribution(kind);
-
-  if (distribution == nil) return nil;
-  return [([distribution isEqual:@"fedora"] ? fedora : debian) objectForKey:architecture];
-}
-
-/* The release of the toolchains make-toolchain.sh makes for a distribution. */
-static NSString *ToolchainRelease(NSString *distribution)
-{
-  return [distribution isEqual:@"fedora"] ? @"45" : @"trixie";
-}
-
-static BOOL IsGNUstepKind(NSString *kind)
-{
-  return [kind isEqual:@"Debian"] || [kind isEqual:@"RPM"] || [kind isEqual:@"Linux"]
-  || [kind isEqual:@"Windows"];
 }
 
 /* ProjectCenter's own image, made from GNUstep-image.Dockerfile. */
@@ -205,551 +93,10 @@ static NSString *RootPath(NSString *path, NSString *root)
   return SQ(path);
 }
 
-@implementation PCDeployment
-
-+ (NSArray *)kinds
+static NSString *ProjectFolder(NSDictionary *projectDict)
 {
-  return @[
-    Kind(@"macOS", @"macOS", @"Application, as a zip archive or disk image", @"macOS"),
-    Kind(@"Debian", @"Debian / Ubuntu", @".deb package", @"Linux"),
-    Kind(@"RPM", @"Fedora / openSUSE", @".rpm package", @"Linux"),
-    Kind(@"Linux", @"Linux", @".tar.gz archive of the application", @"Linux"),
-    Kind(@"Windows", @"Windows", @".zip archive of the application", @"Windows")
-  ];
+  return [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
 }
-
-+ (NSDictionary *)kindNamed:(NSString *)kind
-{
-  for (NSDictionary *entry in [self kinds])
-  {
-    if ([[entry objectForKey:@"Kind"] isEqual:kind])
-    {
-      return entry;
-    }
-  }
-  return nil;
-}
-
-+ (NSArray *)fieldsForKind:(NSString *)kind
-{
-  NSMutableArray *fields = [NSMutableArray array];
-  NSString       *installHelp = @"Where the package installs the application bundle.";
-
-  NSMutableArray *kinds = [NSMutableArray array];
-
-  if ([kind isEqual:@"macOS"])
-  {
-    /* Everything else comes from the Xcode project and its scheme. */
-    [fields addObject:Section(@"Build")];
-    [fields addObject:Choice(@"Architectures", @"Architectures",
-                             @[@[@"Universal (Apple silicon and Intel)", @""], @[@"Apple silicon (arm64)", @"arm64"],
-                               @[@"Intel (x86_64)", @"x86_64"]],
-                             @"ARCHS of the target. Universal leaves it to Xcode's standard architectures.")];
-    return fields;
-  }
-  for (NSString *other in [self kindsForPlatform:[[self kindNamed:kind] objectForKey:@"Platform"]])
-  {
-    [kinds addObject:[NSArray arrayWithObjects:[[self kindNamed:other] objectForKey:@"Title"], other, nil]];
-  }
-  [fields addObject:Section(@"Distribution")];
-  [fields addObject:Choice(@"Kind", @"Distribution", kinds,
-                           @"The system Archive packages for, and the kind of file it makes. Settings that the "
-                           @"other distribution has too are kept.")];
-  [fields addObject:Choice(@"Architectures", @"Architectures",
-                           @[@[@"This Computer", @""], @[@"x86_64", @"x86_64"], @[@"aarch64", @"aarch64"],
-                             @[@"x86_64 and aarch64", @"x86_64 aarch64"]],
-                           @"ARCHS of the target, for all its distributions: Archive packages each "
-                           @"distribution once for every architecture.")];
-  [fields addObject:Section(@"Build")];
-  [fields addObject:Choice(@"Build", @"Build",
-                           @[@[@"Native", @"Native"], @[@"Cross Toolchain", @"Toolchain"],
-                             @[@"Container", @"Container"]],
-                           @"Native builds with this computer's GNUstep; Cross Toolchain with a GNUstep "
-                           @"made for the target; Container in a Docker or Podman container.")];
-  [fields addObject:ThemeField()];
-  [fields addObject:Text(@"Configuration", @"Configuration",
-                         @"Debug builds with debug=yes, any other configuration with debug=no.")];
-  [fields addObject:Text(@"Toolchain", @"Toolchain",
-                         @"For Cross Toolchain: the folder of GNUstep.sh of a GNUstep installation "
-                         @"made for the target. For Debian and Linux, Make Toolchain... makes one "
-                         @"(make-toolchain.sh), which is the default once it is there.")];
-  if (![kind isEqual:@"Windows"])
-  {
-    [fields addObject:Text(@"Image", @"Container Image",
-                           @"For Container: the image to build in. ProjectCenter's own, projectcenter-gnustep:debian, "
-                           @":ubuntu or :fedora, is built once for each architecture when it is missing; any "
-                           @"other image needs GNUstep, or a Setup command that installs it.")];
-    [fields addObject:Text(@"Setup", @"Container Setup",
-                           @"For Container: a shell command run in the container before the build. "
-                           @"Empty for an image that has everything.")];
-  }
-  [fields addObject:Text(@"MakeArguments", @"Make Arguments",
-                         @"More arguments for make or the build script, such as \"strip=yes\".")];
-
-  if ([kind isEqual:@"Debian"] || [kind isEqual:@"RPM"])
-  {
-    BOOL deb = [kind isEqual:@"Debian"];
-
-    [fields addObject:Section(@"Package")];
-    [fields addObject:Text(@"PackageName", @"Package Name", @"The name of the package, in lowercase.")];
-    [fields addObject:Text(@"Version", @"Version", @"The package version; by default the project's.")];
-    if (!deb)
-    {
-      [fields addObject:Text(@"Release", @"Release", @"The release of this version of the package.")];
-      [fields addObject:Text(@"License", @"License", @"The license, such as GPL-2.0-or-later.")];
-    }
-    else
-    {
-      [fields addObject:Text(@"Maintainer", @"Maintainer", @"Name and email address, \"Name <address>\".")];
-      [fields addObject:Text(@"Section", @"Section", @"The archive section of the package.")];
-    }
-    [fields addObject:Text(@"Summary", @"Summary", @"One line that describes the application.")];
-    [fields addObject:Text(@"Homepage", @"Homepage", @"The application's web site.")];
-    [fields addObject:Text(@"Depends", deb ? @"Depends" : @"Requires",
-                           @"More packages the application needs, separated by commas.")];
-    [fields addObject:Check(@"AutomaticDependencies", @"Find Dependencies",
-                            deb ? @"Adds the packages of the libraries the application links, and of "
-                            @"GNUstep's back end, where dpkg knows them (Native and Container)."
-                            : @"Lets rpmbuild add the libraries the application links.")];
-    [fields addObject:Section(@"Installation")];
-    [fields addObject:Text(@"InstallFolder", @"Install Folder", installHelp)];
-    [fields addObject:Check(@"Launcher", @"Command", @"Installs a command in /usr/bin that starts the application.")];
-    [fields addObject:Check(@"IncludeGNUstep", @"Include GNUstep",
-                            @"Puts the GNUstep the application is built with (its libraries, back end, resources and tools) "
-                           @"inside the bundle, with GNUstep/run to start it: the package needs no GNUstep of its own. "
-                           @"Off, it depends on projectcenter-gnustep, which Archive puts next to it.")];
-    [fields addObject:Text(@"Categories", @"Menu Categories",
-                           @"Categories of the desktop entry, separated by semicolons; empty makes no entry.")];
-    [fields addObject:Text(@"Icon", @"Icon", @"A PNG or SVG file of the project for the desktop entry; empty uses the application's icon "
-                           @"(the target's App Icon set).")];
-  }
-  else
-  {
-    [fields addObject:Section(@"Package")];
-    [fields addObject:Text(@"Version", @"Version", @"The version in the file name; by default the project's.")];
-    if ([kind isEqual:@"Linux"])
-    {
-      [fields addObject:Check(@"IncludeGNUstep", @"Include GNUstep",
-                              @"Puts the GNUstep the application is built with inside the bundle, with "
-                              @"GNUstep/run to start it, so it runs where no GNUstep is installed.")];
-    }
-    if ([kind isEqual:@"Windows"])
-    {
-      [fields addObject:Check(@"IncludeLibraries", @"Include DLLs",
-                              @"Copies the DLLs the application needs from GNUstep's folders next to it.")];
-      [fields addObject:Text(@"LibraryFolders", @"Library Folders",
-                             @"More folders to find DLLs in, separated by colons.")];
-    }
-  }
-  [fields addObject:Text(@"FileName", @"File Name", @"The name of the file Archive makes.")];
-  return fields;
-}
-
-+ (NSSet *)unusedKeysOfDeployment:(NSDictionary *)deployment
-{
-  NSString     *kind = [deployment objectForKey:@"Kind"];
-  NSString     *build = [self valueForKey:@"Build" ofDeployment:deployment project:nil];
-  NSMutableSet *keys = [NSMutableSet set];
-
-  if (!IsGNUstepKind(kind)) return keys;
-  if (![build isEqual:@"Toolchain"]) [keys addObject:@"Toolchain"];
-  if (![build isEqual:@"Container"])
-  {
-    [keys addObject:@"Image"];
-    [keys addObject:@"Setup"];
-  }
-  return keys;
-}
-
-// --- Storage: build settings of the targets
-
-/* Kinds by platform: a Mac target has macOS; a Linux target its
- * distributions. */
-+ (NSArray *)kindsForPlatform:(NSString *)platform
-{
-  NSMutableArray *kinds = [NSMutableArray array];
-
-  for (NSDictionary *entry in [self kinds])
-  {
-    if ([[entry objectForKey:@"Platform"] isEqual:platform]) {
-      [kinds addObject:[entry objectForKey:@"Kind"]];
-    }
-  }
-  return kinds;
-}
-
-/* The word for a kind in its build settings, GNUSTEP_<WORD>_<SETTING>. */
-static NSString *KindWord(NSString *kind)
-{
-  if ([kind isEqual:@"Linux"]) return @"TARBALL";
-  return [kind uppercaseString];
-}
-
-/* PackageName -> PACKAGE_NAME. */
-static NSString *SettingWord(NSString *key)
-{
-  NSMutableString *word = [NSMutableString string];
-  NSUInteger      i;
-
-  for (i = 0; i < [key length]; i++)
-  {
-    unichar c = [key characterAtIndex:i];
-
-    if (i > 0 && [[NSCharacterSet uppercaseLetterCharacterSet] characterIsMember:c]
-        && ![[NSCharacterSet uppercaseLetterCharacterSet] characterIsMember:[key characterAtIndex:i - 1]])
-    {
-      [word appendString:@"_"];
-    }
-    [word appendString:[[NSString stringWithCharacters:&c length:1] uppercaseString]];
-  }
-  return word;
-}
-
-+ (NSString *)buildSettingForKey:(NSString *)key ofKind:(NSString *)kind
-{
-  if ([key isEqual:@"Architectures"]) return @"ARCHS";
-  if ([key isEqual:@"Kind"] || !IsGNUstepKind(kind)) return nil;
-  /* Only the kind's own settings; not Name, Enabled, Target... */
-  if (![[[self fieldsForKind:kind] valueForKey:@"Key"] containsObject:key]) return nil;
-  return [NSString stringWithFormat:@"GNUSTEP_%@_%@", KindWord(kind), SettingWord(key)];
-}
-
-+ (NSArray *)distributionsOfTarget:(NSDictionary *)target
-{
-  NSMutableArray *kinds = [NSMutableArray array];
-  NSArray        *known = [self kindsForPlatform:@"Linux"];
-
-  for (NSString *word in [[PCXcodeProject buildSetting:@"GNUSTEP_DISTRIBUTIONS" ofTarget:target]
-                          componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]])
-  {
-    for (NSString *kind in known)
-    {
-      if (([word caseInsensitiveCompare:kind] == NSOrderedSame
-           || [word caseInsensitiveCompare:KindWord(kind)] == NSOrderedSame) && ![kinds containsObject:kind])
-      {
-        [kinds addObject:kind];
-      }
-    }
-  }
-  return kinds;
-}
-
-/* A target's ARCHS as the Architectures setting: empty when unset or
- * Xcode's standard set. */
-static NSString *TargetArchitectures(NSDictionary *target)
-{
-  NSString *archs = Trimmed([PCXcodeProject buildSetting:@"ARCHS" ofTarget:target]);
-
-  if ([archs isEqual:@"$(ARCHS_STANDARD)"] || [archs isEqual:@"${ARCHS_STANDARD}"]) return @"";
-  return archs ? archs : @"";
-}
-
-+ (NSArray *)deploymentsOfTarget:(NSDictionary *)target
-{
-  NSMutableArray *deployments = [NSMutableArray array];
-  if (target == nil) return deployments;
-
-  NSString       *platform = [PCXcodeProject platformOfTarget:target];
-  if ([platform isEqual:@"macOS"])
-  {
-    [deployments addObject:@{
-      @"Kind": @"macOS",
-      @"Enabled": @"YES",
-      @"Target": [target objectForKey:@"Name"],
-      @"Architectures": TargetArchitectures(target)
-    }];
-    return deployments;
-  }
-  if (![platform isEqual:@"gnustep"]) return deployments;
-  for (NSString *kind in [self distributionsOfTarget:target])
-  {
-    NSMutableDictionary *deployment = [NSMutableDictionary dictionaryWithObjectsAndKeys:
-                                       kind, @"Kind", @"YES", @"Enabled", [target objectForKey:@"Name"], @"Target",
-                                       TargetArchitectures(target), @"Architectures", nil];
-
-    for (NSDictionary *field in [self fieldsForKind:kind])
-    {
-      NSString *key = [field objectForKey:@"Key"];
-      NSString *setting = key ? [self buildSettingForKey:key ofKind:kind] : nil;
-      NSString *value = setting && ![setting isEqual:@"ARCHS"]
-        ? [PCXcodeProject buildSetting:setting ofTarget:target] : nil;
-
-      if ([value length]) [deployment setObject:value forKey:key];
-    }
-    [deployments addObject:deployment];
-  }
-  return deployments;
-}
-
-/* The deployments Archive makes from one of a target: a Linux distribution
- * once for each of its architectures, named "Title (architecture)". */
-static NSArray *ArchiveDeployments(NSDictionary *deployment, NSUInteger macTargets)
-{
-  NSString       *kind = [deployment objectForKey:@"Kind"];
-  NSString       *title = [[PCDeployment kindNamed:kind] objectForKey:@"Title"];
-  NSMutableArray *result = [NSMutableArray array];
-  NSArray        *archs = [Trimmed([deployment objectForKey:@"Architectures"])
-                           componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-
-  if ([kind isEqual:@"macOS"])
-  {
-    NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithDictionary:deployment];
-
-    [entry setObject:(macTargets > 1 ? [NSString stringWithFormat:@"%@ (%@)", title, [deployment objectForKey:@"Target"]]
-                      : title) forKey:@"Name"];
-    if ([[deployment objectForKey:@"Architectures"] length])
-    {
-      [entry setObject:[deployment objectForKey:@"Architectures"] forKey:@"Architecture"];
-    }
-    [result addObject:entry];
-    return result;
-  }
-  for (NSString *arch in archs)
-  {
-    NSMutableDictionary *entry;
-    NSString            *architecture;
-
-    if (![arch length]) continue;
-    entry = [NSMutableDictionary dictionaryWithDictionary:deployment];
-    architecture = ArchitectureOfMachine(kind, arch);
-    [entry setObject:architecture forKey:@"Architecture"];
-    [entry setObject:[NSString stringWithFormat:@"%@ (%@)", title, architecture] forKey:@"Name"];
-    [result addObject:entry];
-  }
-  if ([result count] == 0)
-  {
-    NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithDictionary:deployment];
-    NSString            *architecture = [PCDeployment defaultValueForKey:@"Architecture" ofDeployment:deployment
-                                                                 project:nil];
-
-    [entry setObject:[NSString stringWithFormat:@"%@ (%@)", title, architecture] forKey:@"Name"];
-    [result addObject:entry];
-  }
-  return result;
-}
-
-+ (NSArray *)deploymentsOfProjectAtPath:(NSString *)path
-{
-  NSDictionary   *overview = [PCXcodeProject overviewOfProjectAtPath:path error:NULL];
-  NSMutableArray *macTargets = [NSMutableArray array];
-  NSMutableArray *deployments = [NSMutableArray array];
-  NSArray        *schemes;
-
-  if (![path length]) return deployments;
-  schemes = [[PCXcodeProject schemesOfProjectAtPath:path] valueForKey:@"Name"];
-  for (NSDictionary *target in [overview objectForKey:@"Targets"])
-  {
-    if ([[PCXcodeProject platformOfTarget:target] isEqual:@"macOS"]
-        && [[target objectForKey:@"ProductType"] hasPrefix:@"com.apple.product-type.application"])
-    {
-      [macTargets addObject:target];
-    }
-  }
-  for (NSDictionary *target in [overview objectForKey:@"Targets"])
-  {
-    NSString *platform = [PCXcodeProject platformOfTarget:target];
-
-    if ([platform isEqual:@"macOS"] && ![macTargets containsObject:target]) continue;
-    for (NSDictionary *deployment in [self deploymentsOfTarget:target])
-    {
-      for (NSMutableDictionary *entry in ArchiveDeployments(deployment, [macTargets count]))
-      {
-        /* A Mac target is archived with its own scheme, where it has one. */
-        if ([platform isEqual:@"macOS"] && [schemes containsObject:[target objectForKey:@"Name"]])
-        {
-          [entry setObject:[target objectForKey:@"Name"] forKey:@"Scheme"];
-        }
-        [deployments addObject:entry];
-      }
-    }
-  }
-  return deployments;
-}
-
-+ (NSArray *)deploymentsForProject:(NSDictionary *)project scheme:(NSDictionary *)scheme {
-	NSArray *targets = [scheme objectForKey:@"ArchiveTargets"];
-	if (targets == nil) {
-		NSString *runTarget = [scheme objectForKey:@"RunTarget"];
-		targets = runTarget ? @[runTarget] : [scheme objectForKey:@"Targets"];
-	}
-	NSMutableArray *deployments = [NSMutableArray array];
-	BOOL addedMacArchive = NO;
-	for (NSDictionary *deployment in [self deploymentsOfProjectAtPath:[project objectForKey:@"XCODE_PROJECT_PATH"]]) {
-		if (![targets containsObject:[deployment objectForKey:@"Target"]]) continue;
-		if ([[deployment objectForKey:@"Kind"] isEqual:@"macOS"]) {
-			if (addedMacArchive) continue;
-			NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithDictionary:deployment];
-			[entry setObject:[scheme objectForKey:@"Name"] forKey:@"Scheme"];
-			[deployments addObject:entry];
-			addedMacArchive = YES;
-		}
-		else {
-			[deployments addObject:deployment];
-		}
-	}
-	return deployments;
-}
-
-+ (BOOL)setValue:(NSString *)value
-          forKey:(NSString *)key
-    ofDeployment:(NSDictionary *)deployment
-          target:(NSDictionary *)target
-   projectAtPath:(NSString *)path
-           error:(NSString **)error
-{
-  NSString *setting = [self buildSettingForKey:key ofKind:[deployment objectForKey:@"Kind"]];
-
-  if (setting == nil)
-  {
-    if (error) *error = [NSString stringWithFormat:@"%@ is not kept for %@.", key, [deployment objectForKey:@"Kind"]];
-    return NO;
-  }
-  return [PCXcodeProject setBuildSetting:setting to:Trimmed(value) ofTarget:target ofProjectAtPath:path error:error];
-}
-
-+ (BOOL)setDistributions:(NSArray *)kinds
-                ofTarget:(NSDictionary *)target
-           projectAtPath:(NSString *)path
-                   error:(NSString **)error
-{
-  NSMutableArray *words = [NSMutableArray array];
-
-  for (NSString *kind in kinds)
-  {
-    [words addObject:kind];
-  }
-  return [PCXcodeProject setBuildSetting:@"GNUSTEP_DISTRIBUTIONS" to:[words componentsJoinedByString:@" "]
-                                ofTarget:target ofProjectAtPath:path error:error];
-}
-
-/* The target as the project file has it now: a change reads what earlier
- * changes wrote, not the caller's copy. */
-static NSDictionary *FreshTarget(NSDictionary *target, NSString *path)
-{
-  for (NSDictionary *entry in [[PCXcodeProject overviewOfProjectAtPath:path error:NULL] objectForKey:@"Targets"])
-  {
-    if ([[entry objectForKey:@"Identifier"] isEqual:[target objectForKey:@"Identifier"]]) return entry;
-  }
-  return target;
-}
-
-/* Removes the settings of a distribution from the target. */
-static BOOL RemoveSettings(NSString *kind, NSDictionary *target, NSString *path, NSString **error)
-{
-  for (NSDictionary *field in [PCDeployment fieldsForKind:kind])
-  {
-    NSString *key = [field objectForKey:@"Key"];
-    NSString *setting = key ? [PCDeployment buildSettingForKey:key ofKind:kind] : nil;
-
-    if (setting == nil || [setting isEqual:@"ARCHS"]) continue;
-    if ([PCXcodeProject buildSetting:setting ofTarget:target] == nil) continue;
-    if (![PCXcodeProject setBuildSetting:setting to:nil ofTarget:target ofProjectAtPath:path error:error]) return NO;
-  }
-  return YES;
-}
-
-+ (BOOL)addDistribution:(NSString *)kind
-               toTarget:(NSDictionary *)target
-          projectAtPath:(NSString *)path
-                  error:(NSString **)error
-{
-  NSArray *kinds;
-
-  target = FreshTarget(target, path);
-  kinds = [self distributionsOfTarget:target];
-  if (![[self kindsForPlatform:@"Linux"] containsObject:kind])
-  {
-    if (error) *error = [NSString stringWithFormat:@"%@ is not a Linux distribution.", kind];
-    return NO;
-  }
-  if ([kinds containsObject:kind]) return YES;
-  return [self setDistributions:[kinds arrayByAddingObject:kind] ofTarget:target projectAtPath:path error:error];
-}
-
-+ (BOOL)removeDistribution:(NSString *)kind
-                fromTarget:(NSDictionary *)target
-             projectAtPath:(NSString *)path
-                     error:(NSString **)error
-{
-  NSMutableArray *kinds;
-
-  target = FreshTarget(target, path);
-  kinds = [NSMutableArray arrayWithArray:[self distributionsOfTarget:target]];
-  [kinds removeObject:kind];
-  if (!RemoveSettings(kind, target, path, error)) return NO;
-  return [self setDistributions:kinds ofTarget:target projectAtPath:path error:error];
-}
-
-+ (NSDictionary *)deployment:(NSDictionary *)deployment changedToKind:(NSString *)kind
-{
-  NSMutableDictionary *changed;
-  NSMutableSet        *keys = [NSMutableSet set];
-
-  if ([self kindNamed:kind] == nil) return nil;
-  if ([kind isEqual:[deployment objectForKey:@"Kind"]]) return deployment;
-  changed = [NSMutableDictionary dictionaryWithObject:kind forKey:@"Kind"];
-  for (NSDictionary *field in [self fieldsForKind:kind])
-  {
-    if ([field objectForKey:@"Key"]) [keys addObject:[field objectForKey:@"Key"]];
-  }
-  /* The settings the new kind has too. */
-  for (NSString *key in deployment)
-  {
-    if ([key isEqual:@"Kind"] || [key isEqual:@"Name"] || [key isEqual:@"Architecture"]) continue;
-    if ([keys containsObject:key] || [key isEqual:@"Enabled"] || [key isEqual:@"Target"]
-        || [key isEqual:@"Architectures"])
-    {
-      [changed setObject:[deployment objectForKey:key] forKey:key];
-    }
-  }
-  return changed;
-}
-
-+ (BOOL)changeDistribution:(NSDictionary *)deployment
-                    toKind:(NSString *)kind
-                  ofTarget:(NSDictionary *)target
-             projectAtPath:(NSString *)path
-                     error:(NSString **)error
-{
-  NSString       *oldKind = [deployment objectForKey:@"Kind"];
-  NSMutableArray *kinds;
-  NSDictionary   *changed = [self deployment:deployment changedToKind:kind];
-  NSUInteger     index;
-
-  target = FreshTarget(target, path);
-  kinds = [NSMutableArray arrayWithArray:[self distributionsOfTarget:target]];
-  index = [kinds indexOfObject:oldKind];
-
-  if (changed == nil || ![[self kindsForPlatform:@"Linux"] containsObject:kind])
-  {
-    if (error) *error = [NSString stringWithFormat:@"%@ is not a Linux distribution.", kind];
-    return NO;
-  }
-  if (changed == deployment) return YES;
-  if ([kinds containsObject:kind])
-  {
-    if (error) *error = [NSString stringWithFormat:@"The target already has %@.",
-                         [[self kindNamed:kind] objectForKey:@"Title"]];
-    return NO;
-  }
-  if (index == NSNotFound) return NO;
-  [kinds replaceObjectAtIndex:index withObject:kind];
-  if (!RemoveSettings(oldKind, target, path, error)) return NO;
-  for (NSString *key in changed)
-  {
-    NSString *setting = [self buildSettingForKey:key ofKind:kind];
-
-    if (setting == nil || [setting isEqual:@"ARCHS"]) continue;
-    if (![PCXcodeProject setBuildSetting:setting to:[changed objectForKey:key] ofTarget:target
-                         ofProjectAtPath:path error:error])
-    {
-      return NO;
-    }
-  }
-  return [self setDistributions:kinds ofTarget:target projectAtPath:path error:error];
-}
-
-// --- Defaults
 
 /* $(NAME), ${NAME} and $(NAME:modifier) from build settings. */
 static NSString *Expanded(NSString *value, NSDictionary *settings)
@@ -787,58 +134,6 @@ static NSString *Expanded(NSString *value, NSDictionary *settings)
   return text;
 }
 
-+ (NSDictionary *)productOfProject:(NSDictionary *)projectDict
-{
-  NSString            *path = [projectDict objectForKey:@"XCODE_PROJECT_PATH"];
-  NSString            *targetName = [projectDict objectForKey:@"XCODE_TARGET"]
-                                     ?: [projectDict objectForKey:@"PROJECT_NAME"];
-  NSDictionary        *overview = path ? [PCXcodeProject overviewOfProjectAtPath:path error:NULL] : nil;
-  NSMutableDictionary *settings = [NSMutableDictionary dictionary];
-  NSDictionary        *target = nil;
-  NSDictionary        *info = nil;
-  NSString            *product, *version, *display, *identifier, *infoFile;
-
-  for (NSDictionary *candidate in [overview objectForKey:@"Targets"])
-  {
-    if ([[candidate objectForKey:@"Name"] isEqual:targetName]) target = candidate;
-  }
-  /* Release, as Archive builds it; else the last configuration. */
-  for (NSArray *configurations in @[[overview objectForKey:@"Configurations"] ?: @[],
-                                    [target objectForKey:@"Configurations"] ?: @[]])
-  {
-    NSDictionary *chosen = [configurations lastObject];
-
-    for (NSDictionary *configuration in configurations)
-    {
-      if ([[configuration objectForKey:@"Name"] isEqual:@"Release"]) chosen = configuration;
-    }
-    [settings addEntriesFromDictionary:[chosen objectForKey:@"Settings"]];
-  }
-  if (targetName == nil) targetName = @"Application";
-  [settings setObject:targetName forKey:@"TARGET_NAME"];
-  product = Expanded([settings objectForKey:@"PRODUCT_NAME"], settings);
-  if (![product length]) product = [target objectForKey:@"ProductName"];
-  if (![product length]) product = targetName;
-  [settings setObject:product forKey:@"PRODUCT_NAME"];
-  infoFile = Expanded([settings objectForKey:@"INFOPLIST_FILE"], settings);
-  if ([infoFile length] && path)
-  {
-    info = [NSDictionary dictionaryWithContentsOfFile:
-            [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:infoFile]];
-    if (![info isKindOfClass:[NSDictionary class]]) info = nil;
-  }
-  version = Expanded([info objectForKey:@"CFBundleShortVersionString"], settings);
-  if (![version length]) version = Expanded([settings objectForKey:@"MARKETING_VERSION"], settings);
-  if (![version length]) version = @"1.0";
-  display = Expanded([info objectForKey:@"CFBundleDisplayName"], settings);
-  if (![display length]) display = Expanded([settings objectForKey:@"INFOPLIST_KEY_CFBundleDisplayName"], settings);
-  if (![display length]) display = product;
-  identifier = Expanded([info objectForKey:@"CFBundleIdentifier"], settings);
-  if (![identifier length]) identifier = Expanded([settings objectForKey:@"PRODUCT_BUNDLE_IDENTIFIER"], settings);
-  return [NSDictionary dictionaryWithObjectsAndKeys:targetName, @"Target", product, @"Product",
-          display, @"DisplayName", version, @"Version", identifier ?: @"", @"Identifier", nil];
-}
-
 /* A package name: lowercase letters, digits, "+", "-" and ".". */
 static NSString *PackageName(NSString *name)
 {
@@ -859,62 +154,288 @@ static NSString *PackageName(NSString *name)
   return [package length] > 1 ? package : @"application";
 }
 
-+ (NSString *)defaultValueForKey:(NSString *)key
-                    ofDeployment:(NSDictionary *)deployment
-                         project:(NSDictionary *)projectDict
-{
-  NSString *kind = [deployment objectForKey:@"Kind"];
-  NSString *platform = [[self kindNamed:kind] objectForKey:@"Platform"];
+// --- The product
 
-  if ([key isEqual:@"Name"])
+@implementation PCDeploymentProduct
+
+static NSDate *ModificationDate(NSString *file)
+{
+  return [[[NSFileManager defaultManager] attributesOfItemAtPath:file error:NULL] fileModificationDate];
+}
+
+/* The files as they are now: path -> modification date, NSNull for a
+ * missing one. */
+static NSDictionary *Sources(NSArray *files)
+{
+  NSMutableDictionary *sources = [NSMutableDictionary dictionary];
+
+  for (NSString *file in files)
   {
-    return [[self kindNamed:kind] objectForKey:@"Title"];
+    NSDate *date = ModificationDate(file);
+
+    [sources setObject:(date ? (id)date : (id)[NSNull null]) forKey:file];
   }
-  if ([key isEqual:@"Enabled"] || [key isEqual:@"AutomaticDependencies"] || [key isEqual:@"Launcher"]
-      || [key isEqual:@"IncludeLibraries"] || [key isEqual:@"IncludeGNUstep"])
+  return sources;
+}
+
++ (PCDeploymentProduct *)productOfProject:(NSDictionary *)projectDict
+{
+  static NSMutableDictionary *products = nil;
+  NSString            *path = [projectDict objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString            *name = [projectDict objectForKey:@"XCODE_TARGET"] ?: [projectDict objectForKey:@"PROJECT_NAME"];
+  NSString            *key = [NSString stringWithFormat:@"%@\n%@", path ?: @"", name ?: @""];
+  PCDeploymentProduct *product;
+
+  @synchronized (self)
   {
-    return @"YES";
+    if (products == nil) products = [[NSMutableDictionary alloc] init];
+    product = [[[products objectForKey:key] retain] autorelease];
+    if (product == nil || ![Sources([product->sources allKeys]) isEqual:product->sources])
+    {
+      product = [self _readProductOfProject:projectDict];
+      [products setObject:product forKey:key];
+    }
   }
-  if ([key isEqual:@"Build"])
+  return product;
+}
+
++ (PCDeploymentProduct *)_readProductOfProject:(NSDictionary *)projectDict
+{
+  PCDeploymentProduct *product = [[[self alloc] init] autorelease];
+  NSString            *path = [projectDict objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString            *name = [projectDict objectForKey:@"XCODE_TARGET"] ?: [projectDict objectForKey:@"PROJECT_NAME"];
+  NSDictionary        *overview = path ? [PCXcodeProject overviewOfProjectAtPath:path error:NULL] : nil;
+  NSMutableDictionary *settings = [NSMutableDictionary dictionary];
+  PCXcodeTarget       *target = nil;
+  NSDictionary        *info = nil;
+  NSString            *productName, *version, *display, *identifier, *infoFile;
+  NSMutableArray      *files = [NSMutableArray array];
+
+  for (PCXcodeTarget *candidate in [PCXcodeTarget targetsOfOverview:overview])
+  {
+    if ([[candidate name] isEqual:name]) target = candidate;
+  }
+  /* Release, as Archive builds it; else the last configuration. */
+  for (NSArray *configurations in @[[overview objectForKey:@"Configurations"] ?: @[],
+                                    [target configurations] ?: @[]])
+  {
+    NSDictionary *chosen = [configurations lastObject];
+
+    for (NSDictionary *configuration in configurations)
+    {
+      if ([[configuration objectForKey:@"Name"] isEqual:@"Release"]) chosen = configuration;
+    }
+    [settings addEntriesFromDictionary:[chosen objectForKey:@"Settings"]];
+  }
+  if (name == nil) name = @"Application";
+  [settings setObject:name forKey:@"TARGET_NAME"];
+  productName = Expanded([settings objectForKey:@"PRODUCT_NAME"], settings);
+  if (![productName length]) productName = [target productName];
+  if (![productName length]) productName = name;
+  [settings setObject:productName forKey:@"PRODUCT_NAME"];
+  infoFile = Expanded([settings objectForKey:@"INFOPLIST_FILE"], settings);
+  if (path) [files addObject:[path stringByAppendingPathComponent:@"project.pbxproj"]];
+  if ([infoFile length] && path)
+  {
+    infoFile = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:infoFile];
+    [files addObject:infoFile];
+    info = [NSDictionary dictionaryWithContentsOfFile:infoFile];
+    if (![info isKindOfClass:[NSDictionary class]]) info = nil;
+  }
+  version = Expanded([info objectForKey:@"CFBundleShortVersionString"], settings);
+  if (![version length]) version = Expanded([settings objectForKey:@"MARKETING_VERSION"], settings);
+  if (![version length]) version = @"1.0";
+  display = Expanded([info objectForKey:@"CFBundleDisplayName"], settings);
+  if (![display length]) display = Expanded([settings objectForKey:@"INFOPLIST_KEY_CFBundleDisplayName"], settings);
+  if (![display length]) display = productName;
+  identifier = Expanded([info objectForKey:@"CFBundleIdentifier"], settings);
+  if (![identifier length]) identifier = Expanded([settings objectForKey:@"PRODUCT_BUNDLE_IDENTIFIER"], settings);
+
+  product->targetName = [name copy];
+  product->productName = [productName copy];
+  product->displayName = [display copy];
+  product->version = [version copy];
+  product->identifier = [(identifier ?: @"") copy];
+  product->sources = [Sources(files) retain];
+  return product;
+}
+
+- (void)dealloc
+{
+  [targetName release];
+  [productName release];
+  [displayName release];
+  [version release];
+  [identifier release];
+  [sources release];
+  [super dealloc];
+}
+
+- (NSString *)targetName { return targetName; }
+- (NSString *)productName { return productName; }
+- (NSString *)displayName { return displayName; }
+- (NSString *)version { return version; }
+- (NSString *)identifier { return identifier; }
+
+@end
+
+// --- A deployment
+
+@implementation PCDeployment
+
++ (instancetype)deploymentWithFormat:(PCPackageFormat)format values:(NSDictionary *)someValues
+{
+  PCPackageKind *aKind = [PCPackageKind kindWithFormat:format];
+
+  return aKind ? [[[self alloc] initWithKind:aKind values:someValues] autorelease] : nil;
+}
+
+- (instancetype)initWithKind:(PCPackageKind *)aKind values:(NSDictionary *)someValues
+{
+  if ((self = [super init]))
+  {
+    kind = [aKind retain];
+    enabled = YES;
+    values = [[NSMutableDictionary alloc] init];
+    for (PCDeploymentSetting setting in someValues)
+    {
+      [self setOwnValue:[someValues objectForKey:setting] forSetting:setting];
+    }
+  }
+  return self;
+}
+
+- (void)dealloc
+{
+  [kind release];
+  [targetName release];
+  [name release];
+  [architecture release];
+  [values release];
+  [super dealloc];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+  PCDeployment *copy = [[PCDeployment allocWithZone:zone] initWithKind:kind values:values];
+
+  [copy setTargetName:targetName];
+  [copy setName:name];
+  [copy setArchitecture:architecture];
+  [copy setEnabled:enabled];
+  return copy;
+}
+
+static BOOL Same(id a, id b)
+{
+  return a == b || [a isEqual:b];
+}
+
+- (BOOL)isEqual:(id)other
+{
+  PCDeployment *o = other;
+
+  if (![other isKindOfClass:[PCDeployment class]]) return NO;
+  return Same(kind, o->kind) && Same(targetName, o->targetName) && Same(name, o->name)
+    && Same(architecture, o->architecture) && enabled == o->enabled && [values isEqual:o->values];
+}
+
+- (NSUInteger)hash
+{
+  return [[kind format] hash] ^ [targetName hash] ^ [architecture hash];
+}
+
+- (NSString *)description
+{
+  return [NSString stringWithFormat:@"<%@ %@ of %@ (%@) %@>", [self class], [self name], targetName,
+          architecture ?: @"default", values];
+}
+
+- (PCPackageKind *)kind { return kind; }
+- (PCPackageFormat)format { return [kind format]; }
+- (NSString *)targetName { return targetName; }
+- (void)setTargetName:(NSString *)aName { ASSIGNCOPY(targetName, aName); }
+- (NSString *)name { return [name length] ? name : [kind title]; }
+- (void)setName:(NSString *)aName { ASSIGNCOPY(name, aName); }
+- (BOOL)isEnabled { return enabled; }
+- (void)setEnabled:(BOOL)flag { enabled = flag; }
+
+- (NSString *)architecture
+{
+  return [architecture length] ? architecture : [kind defaultArchitecture];
+}
+
+- (void)setArchitecture:(NSString *)anArchitecture
+{
+  ASSIGNCOPY(architecture, anArchitecture);
+}
+
+- (NSDictionary *)values
+{
+  return [NSDictionary dictionaryWithDictionary:values];
+}
+
+- (NSString *)ownValueForSetting:(PCDeploymentSetting)setting
+{
+  return [values objectForKey:setting];
+}
+
+- (void)setOwnValue:(NSString *)value forSetting:(PCDeploymentSetting)setting
+{
+  value = Trimmed(value);
+  if ([value length]) [values setObject:value forKey:setting];
+  else [values removeObjectForKey:setting];
+}
+
+/* The defaults that don't depend on the project or the computer. */
+static NSDictionary *FixedDefaults(void)
+{
+  return @{PCDeploymentSettingAutomaticDependencies: @"YES",
+           PCDeploymentSettingLauncher: @"YES",
+           PCDeploymentSettingIncludeLibraries: @"YES",
+           PCDeploymentSettingIncludeGNUstep: @"YES",
+           PCDeploymentSettingMacArchiveFormat: @"zip",
+           PCDeploymentSettingSection: @"gnustep",
+           PCDeploymentSettingRelease: @"1",
+           PCDeploymentSettingLicense: @"Proprietary",
+           PCDeploymentSettingInstallFolder: @"/usr/lib/GNUstep/Applications",
+           PCDeploymentSettingCategories: @"Utility;"};
+}
+
+- (NSString *)defaultValueForSetting:(PCDeploymentSetting)setting project:(NSDictionary *)projectDict
+{
+  NSString *fixed = [FixedDefaults() objectForKey:setting];
+
+  if (fixed) return fixed;
+  if ([setting isEqual:PCDeploymentSettingBuild])
   {
     NSString *toolchain;
 
-    if (!IsGNUstepKind(kind)) return @"";
-    if ([[self hostPlatform] isEqual:platform]) return @"Native";
-    if ([kind isEqual:@"Windows"]) return @"Toolchain";
+    if (![kind buildsWithGNUstep]) return @"";
+    if ([[PCPackageKind hostOperatingSystem] isEqual:[kind operatingSystem]]) return PCBuildMethodNative;
+    if ([kind containerImage] == nil) return PCBuildMethodToolchain;
     /* A toolchain made with Make Toolchain... is used once it is there. */
-    toolchain = [self standardToolchainForDeployment:deployment project:projectDict];
+    toolchain = [self standardToolchainForProject:projectDict];
     if (toolchain && [[NSFileManager defaultManager]
                       fileExistsAtPath:[toolchain stringByAppendingPathComponent:@"GNUstep.sh"]])
     {
-      return @"Toolchain";
+      return PCBuildMethodToolchain;
     }
-    return @"Container";
+    return PCBuildMethodContainer;
   }
-  if ([key isEqual:@"Toolchain"])
+  if ([setting isEqual:PCDeploymentSettingToolchain])
   {
-    NSString *toolchain = [self standardToolchainForDeployment:deployment project:projectDict];
-
-    return toolchain ? toolchain : @"";
+    return [self standardToolchainForProject:projectDict] ?: @"";
   }
-  if ([key isEqual:@"Architecture"])
-  {
-    NSString *native;
-
-    if (!IsGNUstepKind(kind)) return @"";
-    native = ArchitectureOfMachine(kind, [self hostMachine]);
-    return [Architectures(kind) containsObject:native] ? native : [Architectures(kind) objectAtIndex:0];
-  }
-  if ([key isEqual:@"Configuration"])
+  if ([setting isEqual:PCDeploymentSettingConfiguration])
   {
     NSString *configuration = nil;
 
-    if ([kind isEqual:@"macOS"] && projectDict)
+    if (![kind buildsWithGNUstep] && projectDict)
     {
-      NSString *scheme = [self valueForKey:@"Scheme" ofDeployment:deployment project:projectDict];
+      NSString *scheme = [self valueForSetting:PCDeploymentSettingScheme project:projectDict];
 
-      for (NSDictionary *entry in [PCXcodeProject schemesOfProjectAtPath:
-                                   [projectDict objectForKey:@"XCODE_PROJECT_PATH"]])
+      for (NSDictionary *entry in [PCXcodeProject schemesOfProjectAtPath:[projectDict objectForKey:@"XCODE_PROJECT_PATH"]])
       {
         if ([[entry objectForKey:@"Name"] isEqual:scheme])
         {
@@ -924,98 +445,614 @@ static NSString *PackageName(NSString *name)
     }
     return [configuration length] ? configuration : @"Release";
   }
-  if ([key isEqual:@"Scheme"])
+  if ([setting isEqual:PCDeploymentSettingScheme])
   {
     NSString *scheme = projectDict ? [[[PCXcodeProject buildSelectionForProject:projectDict]
                                        objectForKey:@"Scheme"] objectForKey:@"Name"] : nil;
 
-    return scheme ? scheme : [[self productOfProject:projectDict] objectForKey:@"Target"];
+    return scheme ? scheme : [[PCDeploymentProduct productOfProject:projectDict] targetName];
   }
-  if ([key isEqual:@"Format"]) return @"zip";
-  if ([key isEqual:@"Image"])
-  {
-    return [kind isEqual:@"RPM"] ? @"projectcenter-gnustep:fedora" : @"projectcenter-gnustep:debian";
-  }
-  if ([key isEqual:@"Setup"])
+  if ([setting isEqual:PCDeploymentSettingImage]) return [kind containerImage] ?: @"";
+  if ([setting isEqual:PCDeploymentSettingSetup])
   {
     /* ProjectCenter's image has everything. */
-    if (IsOwnImage([self valueForKey:@"Image" ofDeployment:deployment project:projectDict])) return @"";
-    if ([kind isEqual:@"RPM"])
-    {
-      return @"dnf install -y -q make gcc-objc gnustep-make gnustep-base-devel gnustep-gui-devel "
-      @"gnustep-back rpm-build";
-    }
-    return @"apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "
-    @"gnustep-devel >/dev/null";
+    if (IsOwnImage([self valueForSetting:PCDeploymentSettingImage project:projectDict])) return @"";
+    return [kind containerSetup] ?: @"";
   }
-  if ([key isEqual:@"Version"]) return [[self productOfProject:projectDict] objectForKey:@"Version"];
-  if ([key isEqual:@"PackageName"])
+  if ([setting isEqual:PCDeploymentSettingVersion]) return [[PCDeploymentProduct productOfProject:projectDict] version];
+  if ([setting isEqual:PCDeploymentSettingPackageName])
   {
-    return PackageName([[self productOfProject:projectDict] objectForKey:@"Product"]);
+    return PackageName([[PCDeploymentProduct productOfProject:projectDict] productName]);
   }
-  if ([key isEqual:@"Summary"]) return [[self productOfProject:projectDict] objectForKey:@"DisplayName"];
-  if ([key isEqual:@"Maintainer"])
+  if ([setting isEqual:PCDeploymentSettingSummary])
   {
-    NSString *name = NSFullUserName();
+    return [[PCDeploymentProduct productOfProject:projectDict] displayName];
+  }
+  if ([setting isEqual:PCDeploymentSettingMaintainer])
+  {
+    NSString *fullName = NSFullUserName();
 
-    return [name length] ? name : NSUserName();
+    return [fullName length] ? fullName : NSUserName();
   }
-  if ([key isEqual:@"Section"]) return @"gnustep";
-  if ([key isEqual:@"Release"]) return @"1";
-  if ([key isEqual:@"License"]) return @"Proprietary";
-  if ([key isEqual:@"InstallFolder"]) return @"/usr/lib/GNUstep/Applications";
-  if ([key isEqual:@"Categories"]) return @"Utility;";
-  if ([key isEqual:@"FileName"]) return [self _defaultFileNameOfDeployment:deployment project:projectDict];
+  if ([setting isEqual:PCDeploymentSettingFileName]) return [self _defaultFileNameForProject:projectDict];
   return @"";
 }
 
-+ (NSString *)valueForKey:(NSString *)key
-             ofDeployment:(NSDictionary *)deployment
-                  project:(NSDictionary *)projectDict
+- (NSString *)valueForSetting:(PCDeploymentSetting)setting project:(NSDictionary *)projectDict
 {
-  NSString *value = Trimmed([deployment objectForKey:key]);
+  NSString *value = [values objectForKey:setting];
 
-  return [value length] ? value : [self defaultValueForKey:key ofDeployment:deployment project:projectDict];
+  return [value length] ? value : [self defaultValueForSetting:setting project:projectDict];
 }
 
-+ (NSString *)_defaultFileNameOfDeployment:(NSDictionary *)deployment
-                                   project:(NSDictionary *)projectDict
+- (BOOL)boolValueForSetting:(PCDeploymentSetting)setting project:(NSDictionary *)projectDict
 {
-  NSString *kind = [deployment objectForKey:@"Kind"];
-  NSString *product = [[[self productOfProject:projectDict] objectForKey:@"Product"]
-                       stringByReplacingOccurrencesOfString:@" " withString:@""];
-  NSString *version = [self valueForKey:@"Version" ofDeployment:deployment project:projectDict];
-  NSString *architecture = [self valueForKey:@"Architecture" ofDeployment:deployment project:projectDict];
-
-  if ([kind isEqual:@"macOS"])
-  {
-    return [NSString stringWithFormat:@"%@-%@.%@", product, version,
-            [self valueForKey:@"Format" ofDeployment:deployment project:projectDict]];
-  }
-  if ([kind isEqual:@"Debian"])
-  {
-    return [NSString stringWithFormat:@"%@_%@_%@.deb",
-            [self valueForKey:@"PackageName" ofDeployment:deployment project:projectDict], version, architecture];
-  }
-  if ([kind isEqual:@"RPM"])
-  {
-    return [NSString stringWithFormat:@"%@-%@-%@.%@.rpm",
-            [self valueForKey:@"PackageName" ofDeployment:deployment project:projectDict],
-            [version stringByReplacingOccurrencesOfString:@"-" withString:@"_"],
-            [self valueForKey:@"Release" ofDeployment:deployment project:projectDict], architecture];
-  }
-  return [NSString stringWithFormat:@"%@-%@-%@-%@.%@", product, version,
-          [kind isEqual:@"Windows"] ? @"windows" : @"linux", architecture,
-          [kind isEqual:@"Windows"] ? @"zip" : @"tar.gz"];
+  return [[self valueForSetting:setting project:projectDict] boolValue];
 }
 
-+ (NSString *)fileNameOfDeployment:(NSDictionary *)deployment
-                           project:(NSDictionary *)projectDict
+- (PCBuildMethod)buildMethodForProject:(NSDictionary *)projectDict
 {
-  return [[self valueForKey:@"FileName" ofDeployment:deployment project:projectDict] lastPathComponent];
+  return [self valueForSetting:PCDeploymentSettingBuild project:projectDict];
 }
 
-// --- Themes
+- (PCDeployment *)deploymentChangedToFormat:(PCPackageFormat)format
+{
+  PCPackageKind *other = [PCPackageKind kindWithFormat:format];
+  PCDeployment  *changed;
+
+  if (other == nil) return nil;
+  if (other == kind) return self;
+  changed = [[[PCDeployment alloc] initWithKind:other values:nil] autorelease];
+  [changed setTargetName:targetName];
+  [changed setEnabled:enabled];
+  /* The settings the new kind has too. */
+  for (PCDeploymentSetting setting in values)
+  {
+    if ([other hasSetting:setting]) [changed setOwnValue:[values objectForKey:setting] forSetting:setting];
+  }
+  return changed;
+}
+
+- (NSSet *)unusedSettings
+{
+  PCBuildMethod build = [self buildMethodForProject:nil];
+  NSMutableSet  *settings = [NSMutableSet set];
+
+  if (![kind buildsWithGNUstep]) return settings;
+  if (![build isEqual:PCBuildMethodToolchain]) [settings addObject:PCDeploymentSettingToolchain];
+  if (![build isEqual:PCBuildMethodContainer])
+  {
+    [settings addObject:PCDeploymentSettingImage];
+    [settings addObject:PCDeploymentSettingSetup];
+  }
+  return settings;
+}
+
+/* The kind's file name template, filled in. */
+- (NSString *)_defaultFileNameForProject:(NSDictionary *)projectDict
+{
+  NSString *version = [self valueForSetting:PCDeploymentSettingVersion project:projectDict];
+
+  return Expanded([kind fileNameTemplate], @{
+    @"Product": [[[PCDeploymentProduct productOfProject:projectDict] productName]
+                 stringByReplacingOccurrencesOfString:@" " withString:@""],
+    @"PackageName": [self valueForSetting:PCDeploymentSettingPackageName project:projectDict],
+    @"Version": version,
+    @"UnderscoredVersion": [version stringByReplacingOccurrencesOfString:@"-" withString:@"_"],
+    @"Release": [self valueForSetting:PCDeploymentSettingRelease project:projectDict],
+    @"Architecture": [self architecture],
+    @"Format": [self valueForSetting:PCDeploymentSettingMacArchiveFormat project:projectDict]});
+}
+
+- (NSString *)fileNameForProject:(NSDictionary *)projectDict
+{
+  return [[self valueForSetting:PCDeploymentSettingFileName project:projectDict] lastPathComponent];
+}
+
+- (NSArray *)themesForProject:(NSDictionary *)projectDict
+{
+  PCBuildMethod build = [self buildMethodForProject:projectDict];
+  NSMutableSet  *names;
+
+  if (![kind buildsWithGNUstep]) return [NSArray array];
+  if ([build isEqual:PCBuildMethodToolchain])
+  {
+    NSString *folder = [[self valueForSetting:PCDeploymentSettingToolchain project:projectDict]
+                        stringByExpandingTildeInPath];
+
+    if (![folder length]) return [NSArray array];
+    return [PCXcodeProject themesInPkgConfigFolders:
+            @[[folder stringByAppendingPathComponent:@"sysroot/opt/gnustep/lib/pkgconfig"],
+              [folder stringByAppendingPathComponent:@"lib/pkgconfig"]]];
+  }
+  if ([build isEqual:PCBuildMethodContainer])
+  {
+    /* ProjectCenter's image is built with these; another image is unknown. */
+    if (!IsOwnImage([self valueForSetting:PCDeploymentSettingImage project:projectDict])) return nil;
+    names = [NSMutableSet setWithObjects:@"Default", @"Classic", @"GTK4Native", nil];
+    for (NSString *source in [PCDeployment themeSources])
+    {
+      [names addObject:[PCDeployment nameOfThemeSource:source]];
+    }
+    return [[names allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+  }
+  return [PCXcodeProject installedThemes];
+}
+
+- (NSString *)standardToolchainForProject:(NSDictionary *)projectDict
+{
+  NSString *arch = [kind toolchainArchitectureFor:[self architecture]];
+
+  if (arch == nil) return nil;
+  return [[PCDeployment toolchainsFolder] stringByAppendingPathComponent:
+          [NSString stringWithFormat:@"%@-%@-%@", [kind toolchainDistribution], [kind toolchainRelease], arch]];
+}
+
+- (NSArray *)makeToolchainArgumentsForProject:(NSDictionary *)projectDict
+{
+  NSString       *arch = [kind toolchainArchitectureFor:[self architecture]];
+  NSString       *script = [PCDeployment pathOfResource:@"make-toolchain.sh"];
+  NSString       *folder = [[self valueForSetting:PCDeploymentSettingToolchain project:projectDict]
+                            stringByExpandingTildeInPath];
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  NSString       *sources = [[defaults stringForKey:@"GNUstepSources"] stringByExpandingTildeInPath];
+  NSString       *swiftCompiler = [[defaults stringForKey:@"GNUstepSwiftCompiler"] stringByExpandingTildeInPath];
+  NSString       *swiftResources = [[defaults stringForKey:@"GNUstepSwiftResources"] stringByExpandingTildeInPath];
+  NSMutableArray *arguments;
+
+  if (arch == nil || script == nil || ![folder length]) return nil;
+  arguments = [NSMutableArray arrayWithObjects:script, @"--distribution", [kind toolchainDistribution],
+               @"--arch", arch, @"--release", [kind toolchainRelease], nil];
+  if ([sources length]) [arguments addObjectsFromArray:@[@"--sources", sources]];
+  if ([swiftCompiler length]) [arguments addObjectsFromArray:@[@"--swift-compiler", swiftCompiler]];
+  if ([swiftResources length]) [arguments addObjectsFromArray:@[@"--swift-resources", swiftResources]];
+  if ([defaults boolForKey:@"GNUstepSwiftObjCInterop"]) [arguments addObject:@"--swift-objc-interop"];
+  for (NSString *theme in [PCDeployment themeSources])
+  {
+    [arguments addObjectsFromArray:@[@"--theme", theme]];
+  }
+  [arguments addObject:folder];
+  return arguments;
+}
+
++ (NSString *)_containerTool
+{
+  NSString *tool = [self pathOfTool:@"docker"];
+
+  return tool ? tool : [self pathOfTool:@"podman"];
+}
+
+- (NSArray *)problemsForProject:(NSDictionary *)projectDict
+{
+  NSMutableArray    *problems = [NSMutableArray array];
+  PCOperatingSystem system = [kind operatingSystem];
+  PCOperatingSystem host = [PCPackageKind hostOperatingSystem];
+  PCBuildMethod     build = [self buildMethodForProject:projectDict];
+  NSString          *arch = [self architecture];
+  NSString          *root = ProjectFolder(projectDict);
+  BOOL              packagesHere = YES;
+  BOOL              brew = [host isEqual:PCOperatingSystemMacOS];
+
+  if (![kind buildsWithGNUstep])
+  {
+    if (!brew || [PCXcodeProject xcodebuildPath] == nil)
+    {
+      [problems addObject:@"macOS applications are archived on a Mac with Xcode."];
+    }
+    return problems;
+  }
+  if (root == nil || (![projectDict objectForKey:@"XCODE_BuildScript"]
+                      && [PCDeployment pathOfResource:@"pc-xcode-build.py"] == nil
+                      && ![[NSFileManager defaultManager] fileExistsAtPath:
+                           [root stringByAppendingPathComponent:@"GNUmakefile"]]))
+  {
+    [problems addObject:@"The project has no GNUmakefile or GNUstep build script."];
+  }
+  if ([build isEqual:PCBuildMethodContainer]
+      && IsOwnImage([self valueForSetting:PCDeploymentSettingImage project:projectDict])
+      && [PCDeployment pathOfResource:@"GNUstep-image.Dockerfile"] == nil)
+  {
+    [problems addObject:@"ProjectCenter's GNUstep-image.Dockerfile is missing."];
+  }
+  if ([build isEqual:PCBuildMethodNative])
+  {
+    NSString *native = [kind architectureForMachine:[PCPackageKind hostMachine]];
+
+    if (![host isEqual:system])
+    {
+      [problems addObject:[NSString stringWithFormat:@"Native builds for %@ need a %@ computer; "
+                           @"choose Container or Cross Toolchain.", system, system]];
+    }
+    else if (![native isEqual:arch])
+    {
+      [problems addObject:[NSString stringWithFormat:@"This computer builds %@ natively, not %@; "
+                           @"choose Container or Cross Toolchain.", native, arch]];
+    }
+    if ([PCXcodeProject chosenGNUstep] && [PCXcodeProject GNUstepMakefiles] == nil)
+    {
+      [problems addObject:[NSString stringWithFormat:@"There is no GNUstep.sh in %@, the GNUstep chosen "
+                           @"in Preferences → Misc.", [PCXcodeProject chosenGNUstep]]];
+    }
+    else if ([PCXcodeProject GNUstepMakefiles] == nil && [PCDeployment pathOfTool:@"gnustep-config"] == nil)
+    {
+      [problems addObject:@"GNUstep is not installed on this computer, or choose it in Preferences → Misc."];
+    }
+  }
+  else if ([build isEqual:PCBuildMethodToolchain])
+  {
+    NSString *toolchain = [[self valueForSetting:PCDeploymentSettingToolchain project:projectDict]
+                           stringByExpandingTildeInPath];
+
+    if (![toolchain length])
+    {
+      [problems addObject:@"Set Toolchain to the folder of GNUstep.sh of a GNUstep made for the target."];
+    }
+    else if (![[NSFileManager defaultManager] fileExistsAtPath:[toolchain stringByAppendingPathComponent:@"GNUstep.sh"]])
+    {
+      BOOL standard = [toolchain isEqual:[self standardToolchainForProject:projectDict]];
+
+      [problems addObject:[NSString stringWithFormat:standard
+                           ? @"There is no toolchain in %@ yet: make it with Make Toolchain... (next to "
+                             @"Toolchain)."
+                           : @"There is no GNUstep.sh in %@.", toolchain]];
+    }
+  }
+  else if ([build isEqual:PCBuildMethodContainer])
+  {
+    packagesHere = NO;
+    if ([kind containerImage] == nil)
+    {
+      [problems addObject:[NSString stringWithFormat:@"%@ is built natively or with a cross toolchain, "
+                           @"not in a container.", [kind title]]];
+    }
+    else if ([PCDeployment _containerTool] == nil)
+    {
+      [problems addObject:@"Container builds need Docker or Podman, which is not installed."];
+    }
+    if (![[self valueForSetting:PCDeploymentSettingImage project:projectDict] length])
+    {
+      [problems addObject:@"Set the Container Image."];
+    }
+    if (ContainerPlatform(arch) == nil)
+    {
+      [problems addObject:[NSString stringWithFormat:@"Containers don't run %@.", arch]];
+    }
+  }
+  else
+  {
+    [problems addObject:[NSString stringWithFormat:@"%@ is not a way to build.", build]];
+  }
+
+  /* The package is made where the build runs. */
+  if (packagesHere)
+  {
+    NSArray *tools = [kind packageTools];
+    BOOL    found = [tools count] == 0;
+
+    for (NSString *tool in tools)
+    {
+      if ([PCDeployment pathOfTool:tool]) found = YES;
+    }
+    if (!found)
+    {
+      [problems addObject:[NSString stringWithFormat:@"%@ is not installed%@.", [tools objectAtIndex:0],
+                           brew && [kind packageToolFormula]
+                           ? [NSString stringWithFormat:@" (brew install %@)", [kind packageToolFormula]] : @""]];
+    }
+  }
+  return problems;
+}
+
+// --- Kept in the targets
+
++ (NSArray *)packageKindsOfTarget:(PCXcodeTarget *)target
+{
+  NSMutableArray *kinds = [NSMutableArray array];
+  NSArray        *known = [PCPackageKind kinds];
+
+  for (NSString *word in [[target buildSetting:@"GNUSTEP_DISTRIBUTIONS"]
+                          componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]])
+  {
+    for (PCPackageKind *aKind in known)
+    {
+      /* Its format or the word of its build settings: Linux or TARBALL. */
+      BOOL named = [word caseInsensitiveCompare:[aKind format]] == NSOrderedSame
+        || [word caseInsensitiveCompare:[aKind settingWord]] == NSOrderedSame;
+
+      if (named && [aKind buildsWithGNUstep] && ![kinds containsObject:aKind]) [kinds addObject:aKind];
+    }
+  }
+  return kinds;
+}
+
+/* A target's ARCHS as the Architectures setting: empty when unset or
+ * Xcode's standard set. */
+static NSString *TargetArchitectures(PCXcodeTarget *target)
+{
+  NSString *archs = Trimmed([target buildSetting:@"ARCHS"]);
+
+  if ([archs isEqual:@"$(ARCHS_STANDARD)"] || [archs isEqual:@"${ARCHS_STANDARD}"]) return @"";
+  return archs;
+}
+
+/* A deployment of a target with the settings it keeps for it. */
+static PCDeployment *DeploymentOfTarget(PCPackageKind *aKind, PCXcodeTarget *target)
+{
+  PCDeployment *deployment = [[[PCDeployment alloc] initWithKind:aKind values:nil] autorelease];
+
+  [deployment setTargetName:[target name]];
+  [deployment setOwnValue:TargetArchitectures(target) forSetting:PCDeploymentSettingArchitectures];
+  for (PCDeploymentSetting setting in [aKind settings])
+  {
+    NSString *buildSetting = [aKind buildSettingForSetting:setting];
+
+    if (buildSetting == nil || [setting isEqual:PCDeploymentSettingArchitectures]) continue;
+    [deployment setOwnValue:[target buildSetting:buildSetting] forSetting:setting];
+  }
+  return deployment;
+}
+
++ (NSArray *)deploymentsOfTarget:(PCXcodeTarget *)target
+{
+  NSMutableArray *deployments = [NSMutableArray array];
+
+  if (target == nil) return deployments;
+  if (![target buildsWithGNUstep])
+  {
+    [deployments addObject:DeploymentOfTarget([PCPackageKind kindWithFormat:PCPackageFormatMacApp], target)];
+    return deployments;
+  }
+  for (PCPackageKind *aKind in [self packageKindsOfTarget:target])
+  {
+    [deployments addObject:DeploymentOfTarget(aKind, target)];
+  }
+  return deployments;
+}
+
+/* The deployments Archive makes from one of a target: a GNUstep one once
+ * for each of its architectures, named "Title (architecture)". */
+static NSArray *ArchiveDeployments(PCDeployment *deployment, NSUInteger macTargets)
+{
+  PCPackageKind  *aKind = [deployment kind];
+  NSString       *title = [aKind title];
+  NSString       *archs = [deployment ownValueForSetting:PCDeploymentSettingArchitectures];
+  NSMutableArray *result = [NSMutableArray array];
+  PCDeployment   *entry;
+
+  if (![aKind buildsWithGNUstep])
+  {
+    entry = [[deployment copy] autorelease];
+    [entry setName:(macTargets > 1 ? [NSString stringWithFormat:@"%@ (%@)", title, [deployment targetName]] : title)];
+    [entry setArchitecture:archs];
+    [result addObject:entry];
+    return result;
+  }
+  for (NSString *arch in [Trimmed(archs) componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]])
+  {
+    if (![arch length]) continue;
+    entry = [[deployment copy] autorelease];
+    [entry setArchitecture:[aKind architectureForMachine:arch]];
+    [entry setName:[NSString stringWithFormat:@"%@ (%@)", title, [entry architecture]]];
+    [result addObject:entry];
+  }
+  if ([result count] == 0)
+  {
+    entry = [[deployment copy] autorelease];
+    [entry setName:[NSString stringWithFormat:@"%@ (%@)", title, [entry architecture]]];
+    [result addObject:entry];
+  }
+  return result;
+}
+
++ (NSArray *)deploymentsOfProjectAtPath:(NSString *)path
+{
+  NSArray        *targets;
+  NSMutableArray *macTargets = [NSMutableArray array];
+  NSMutableArray *deployments = [NSMutableArray array];
+  NSArray        *schemes;
+
+  if (![path length]) return deployments;
+  targets = [PCXcodeTarget targetsOfOverview:[PCXcodeProject overviewOfProjectAtPath:path error:NULL]];
+  schemes = [[PCXcodeProject schemesOfProjectAtPath:path] valueForKey:@"Name"];
+  for (PCXcodeTarget *target in targets)
+  {
+    if (![target buildsWithGNUstep] && [target isApplication]) [macTargets addObject:target];
+  }
+  for (PCXcodeTarget *target in targets)
+  {
+    BOOL mac = ![target buildsWithGNUstep];
+
+    if (mac && ![macTargets containsObject:target]) continue;
+    for (PCDeployment *deployment in [self deploymentsOfTarget:target])
+    {
+      for (PCDeployment *entry in ArchiveDeployments(deployment, [macTargets count]))
+      {
+        /* A Mac target is archived with its own scheme, where it has one. */
+        if (mac && [schemes containsObject:[target name]])
+        {
+          [entry setOwnValue:[target name] forSetting:PCDeploymentSettingScheme];
+        }
+        [deployments addObject:entry];
+      }
+    }
+  }
+  return deployments;
+}
+
++ (NSArray *)deploymentsForProject:(NSDictionary *)projectDict scheme:(NSDictionary *)scheme
+{
+  NSArray        *targets = [scheme objectForKey:@"ArchiveTargets"];
+  NSMutableArray *deployments = [NSMutableArray array];
+  BOOL           addedMacArchive = NO;
+
+  if (targets == nil)
+  {
+    NSString *runTarget = [scheme objectForKey:@"RunTarget"];
+
+    targets = runTarget ? @[runTarget] : [scheme objectForKey:@"Targets"];
+  }
+  for (PCDeployment *deployment in [self deploymentsOfProjectAtPath:[projectDict objectForKey:@"XCODE_PROJECT_PATH"]])
+  {
+    if (![targets containsObject:[deployment targetName]]) continue;
+    if (![[deployment kind] buildsWithGNUstep])
+    {
+      /* One macOS archive, of the selected scheme. */
+      if (addedMacArchive) continue;
+      [deployment setOwnValue:[scheme objectForKey:@"Name"] forSetting:PCDeploymentSettingScheme];
+      addedMacArchive = YES;
+    }
+    [deployments addObject:deployment];
+  }
+  return deployments;
+}
+
++ (PCDeployment *)deploymentOfTarget:(PCXcodeTarget *)target forHostKind:(PCPackageKind *)hostKind
+{
+  NSArray *deployments = [self deploymentsOfTarget:target];
+
+  for (PCDeployment *deployment in deployments)
+  {
+    if ([deployment kind] == hostKind) return deployment;
+  }
+  /* The Linux tarball fits any Linux system. */
+  if ([[hostKind operatingSystem] isEqual:PCOperatingSystemLinux])
+  {
+    for (PCDeployment *deployment in deployments)
+    {
+      if ([[deployment format] isEqual:PCPackageFormatTarball]) return deployment;
+    }
+  }
+  return nil;
+}
+
++ (PCDeployment *)nativeDeploymentOfTarget:(PCXcodeTarget *)target
+{
+  return [self deploymentOfTarget:target forHostKind:[PCPackageKind hostKind]];
+}
+
++ (BOOL)setValue:(NSString *)value
+      forSetting:(PCDeploymentSetting)setting
+    ofDeployment:(PCDeployment *)deployment
+          target:(PCXcodeTarget *)target
+   projectAtPath:(NSString *)path
+           error:(NSString **)error
+{
+  NSString *buildSetting = [[deployment kind] buildSettingForSetting:setting];
+
+  if (buildSetting == nil)
+  {
+    if (error) *error = [NSString stringWithFormat:@"%@ is not kept for %@.", setting, [deployment format]];
+    return NO;
+  }
+  return [target setBuildSetting:buildSetting to:Trimmed(value) ofProjectAtPath:path error:error];
+}
+
++ (BOOL)_setPackageKinds:(NSArray *)kinds
+                ofTarget:(PCXcodeTarget *)target
+           projectAtPath:(NSString *)path
+                   error:(NSString **)error
+{
+  return [target setBuildSetting:@"GNUSTEP_DISTRIBUTIONS" to:[[kinds valueForKey:@"format"] componentsJoinedByString:@" "]
+                 ofProjectAtPath:path error:error];
+}
+
+/* Removes the settings of a package kind from the target. */
+static BOOL RemoveSettings(PCPackageKind *aKind, PCXcodeTarget *target, NSString *path, NSString **error)
+{
+  for (PCDeploymentSetting setting in [aKind settings])
+  {
+    NSString *buildSetting = [aKind buildSettingForSetting:setting];
+
+    if (buildSetting == nil || [setting isEqual:PCDeploymentSettingArchitectures]) continue;
+    if ([target buildSetting:buildSetting] == nil) continue;
+    if (![target setBuildSetting:buildSetting to:nil ofProjectAtPath:path error:error]) return NO;
+  }
+  return YES;
+}
+
+/* A kind a GNUstep target can have, or nil with an error. */
+static PCPackageKind *GNUstepKind(PCPackageFormat format, NSString **error)
+{
+  PCPackageKind *aKind = [PCPackageKind kindWithFormat:format];
+
+  if (aKind == nil || ![aKind buildsWithGNUstep])
+  {
+    if (error) *error = [NSString stringWithFormat:@"%@ is not a package GNUstep makes.", format];
+    return nil;
+  }
+  return aKind;
+}
+
++ (BOOL)addPackageFormat:(PCPackageFormat)format
+                toTarget:(PCXcodeTarget *)target
+           projectAtPath:(NSString *)path
+                   error:(NSString **)error
+{
+  PCPackageKind *aKind = GNUstepKind(format, error);
+  NSArray       *kinds;
+
+  if (aKind == nil) return NO;
+  target = [target reloadedFromProjectAtPath:path];
+  kinds = [self packageKindsOfTarget:target];
+  if ([kinds containsObject:aKind]) return YES;
+  return [self _setPackageKinds:[kinds arrayByAddingObject:aKind] ofTarget:target projectAtPath:path error:error];
+}
+
++ (BOOL)removePackageFormat:(PCPackageFormat)format
+                 fromTarget:(PCXcodeTarget *)target
+              projectAtPath:(NSString *)path
+                      error:(NSString **)error
+{
+  PCPackageKind  *aKind = GNUstepKind(format, error);
+  NSMutableArray *kinds;
+
+  if (aKind == nil) return NO;
+  target = [target reloadedFromProjectAtPath:path];
+  kinds = [NSMutableArray arrayWithArray:[self packageKindsOfTarget:target]];
+  [kinds removeObject:aKind];
+  if (!RemoveSettings(aKind, target, path, error)) return NO;
+  return [self _setPackageKinds:kinds ofTarget:target projectAtPath:path error:error];
+}
+
++ (BOOL)changeDeployment:(PCDeployment *)deployment
+                toFormat:(PCPackageFormat)format
+                ofTarget:(PCXcodeTarget *)target
+           projectAtPath:(NSString *)path
+                   error:(NSString **)error
+{
+  PCPackageKind  *aKind = GNUstepKind(format, error);
+  PCDeployment   *changed = [deployment deploymentChangedToFormat:format];
+  NSMutableArray *kinds;
+  NSUInteger     index;
+
+  if (aKind == nil || changed == nil) return NO;
+  if (changed == deployment) return YES;
+  target = [target reloadedFromProjectAtPath:path];
+  kinds = [NSMutableArray arrayWithArray:[self packageKindsOfTarget:target]];
+  if ([kinds containsObject:aKind])
+  {
+    if (error) *error = [NSString stringWithFormat:@"The target already has %@.", [aKind title]];
+    return NO;
+  }
+  index = [kinds indexOfObject:[deployment kind]];
+  if (index == NSNotFound) return NO;
+  [kinds replaceObjectAtIndex:index withObject:aKind];
+  if (!RemoveSettings([deployment kind], target, path, error)) return NO;
+  for (PCDeploymentSetting setting in [changed values])
+  {
+    NSString *buildSetting = [aKind buildSettingForSetting:setting];
+
+    if (buildSetting == nil || [setting isEqual:PCDeploymentSettingArchitectures]) continue;
+    if (![target setBuildSetting:buildSetting to:[changed ownValueForSetting:setting]
+                 ofProjectAtPath:path error:error])
+    {
+      return NO;
+    }
+  }
+  return [self _setPackageKinds:kinds ofTarget:target projectAtPath:path error:error];
+}
+
+// --- Themes and tools
 
 + (NSArray *)themeSources
 {
@@ -1043,7 +1080,7 @@ static NSString *PackageName(NSString *name)
 {
   NSString *makefile = [NSString stringWithContentsOfFile:[source stringByAppendingPathComponent:@"GNUmakefile"]
                                                  encoding:NSUTF8StringEncoding error:NULL];
-  NSString *name;
+  NSString *themeName;
 
   for (NSString *line in [makefile componentsSeparatedByString:@"\n"])
   {
@@ -1055,134 +1092,12 @@ static NSString *PackageName(NSString *name)
                      stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@":?+"]])
             isEqual:@"GNUSTEP_THEME_NAME"])
     {
-      name = Trimmed([trimmed substringFromIndex:NSMaxRange(equals)]);
-      if ([name length]) return name;
+      themeName = Trimmed([trimmed substringFromIndex:NSMaxRange(equals)]);
+      if ([themeName length]) return themeName;
     }
   }
-  name = [source lastPathComponent];
-  return [[name pathExtension] isEqual:@"git"] ? [name stringByDeletingPathExtension] : name;
-}
-
-+ (NSArray *)themesForDeployment:(NSDictionary *)deployment project:(NSDictionary *)projectDict
-{
-  NSString     *build = [self valueForKey:@"Build" ofDeployment:deployment project:projectDict];
-  NSMutableSet *names;
-
-  if (!IsGNUstepKind([deployment objectForKey:@"Kind"])) return [NSArray array];
-  if ([build isEqual:@"Toolchain"])
-  {
-    NSString *folder = [[self valueForKey:@"Toolchain" ofDeployment:deployment project:projectDict]
-                        stringByExpandingTildeInPath];
-
-    if (![folder length]) return [NSArray array];
-    return [PCXcodeProject themesInPkgConfigFolders:
-            @[[folder stringByAppendingPathComponent:@"sysroot/opt/gnustep/lib/pkgconfig"],
-              [folder stringByAppendingPathComponent:@"lib/pkgconfig"]]];
-  }
-  if ([build isEqual:@"Container"])
-  {
-    /* ProjectCenter's image is built with these; another image is unknown. */
-    if (!IsOwnImage([self valueForKey:@"Image" ofDeployment:deployment project:projectDict])) return nil;
-    names = [NSMutableSet setWithObjects:@"Default", @"Classic", @"GTK4Native", nil];
-    for (NSString *source in [self themeSources])
-    {
-      [names addObject:[self nameOfThemeSource:source]];
-    }
-    return [[names allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
-  }
-  return [PCXcodeProject installedThemes];
-}
-
-// --- This computer
-
-/* The kind of this system: macOS, Windows, or on Linux, Debian for Debian,
- * Ubuntu and their derivatives, RPM for Fedora, openSUSE and Red Hat's, and
- * Linux for the others (from /etc/os-release). */
-+ (NSString *)hostKind
-{
-  NSString *platform = [self hostPlatform];
-  NSString *release;
-  NSMutableSet *words = [NSMutableSet set];
-
-  if (![platform isEqual:@"Linux"]) return platform;
-  release = [NSString stringWithContentsOfFile:@"/etc/os-release" encoding:NSUTF8StringEncoding error:NULL];
-  for (NSString *line in [release componentsSeparatedByString:@"\n"])
-  {
-    if ([line hasPrefix:@"ID="] || [line hasPrefix:@"ID_LIKE="])
-    {
-      NSString *value = [[line substringFromIndex:[line rangeOfString:@"="].location + 1]
-                         stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"\"' "]];
-
-      [words addObjectsFromArray:[[value lowercaseString] componentsSeparatedByString:@" "]];
-    }
-  }
-  if ([words containsObject:@"debian"] || [words containsObject:@"ubuntu"]) return @"Debian";
-  for (NSString *word in words)
-  {
-    if ([word isEqual:@"fedora"] || [word isEqual:@"rhel"] || [word isEqual:@"centos"]
-        || [word hasPrefix:@"suse"] || [word hasPrefix:@"opensuse"])
-    {
-      return @"RPM";
-    }
-  }
-  return @"Linux";
-}
-
-+ (NSDictionary *)deploymentOfTarget:(NSDictionary *)target forKind:(NSString *)hostKind
-{
-  NSArray *deployments = [self deploymentsOfTarget:target];
-
-  for (NSDictionary *deployment in deployments)
-  {
-    if ([[deployment objectForKey:@"Kind"] isEqual:hostKind]) return deployment;
-  }
-  /* The Linux tarball fits any Linux system. */
-  if ([[[self kindNamed:hostKind] objectForKey:@"Platform"] isEqual:@"Linux"])
-  {
-    for (NSDictionary *deployment in deployments)
-    {
-      if ([[deployment objectForKey:@"Kind"] isEqual:@"Linux"]) return deployment;
-    }
-  }
-  return nil;
-}
-
-+ (NSDictionary *)nativeDeploymentOfTarget:(NSDictionary *)target
-{
-  return [self deploymentOfTarget:target forKind:[self hostKind]];
-}
-
-+ (NSString *)hostPlatform
-{
-#if defined(__APPLE__)
-  return @"macOS";
-#elif defined(_WIN32) || defined(__MINGW32__)
-  return @"Windows";
-#else
-  return @"Linux";
-#endif
-}
-
-+ (NSString *)hostMachine
-{
-#ifdef _WIN32
-  /* Windows has no uname: the machine ProjectCenter was built for, named as
-     uname would name it. */
-#if defined(__aarch64__)
-  return @"aarch64";
-#elif defined(__x86_64__)
-  return @"x86_64";
-#elif defined(__i386__)
-  return @"i686";
-#else
-  return @"";
-#endif
-#else
-  struct utsname name;
-
-  if (uname(&name) != 0) return @"";
-  return [NSString stringWithUTF8String:name.machine];
-#endif
+  themeName = [source lastPathComponent];
+  return [[themeName pathExtension] isEqual:@"git"] ? [themeName stringByDeletingPathExtension] : themeName;
 }
 
 + (NSArray *)_toolFolders
@@ -1198,11 +1113,11 @@ static NSString *PackageName(NSString *name)
   return folders;
 }
 
-+ (NSString *)pathOfTool:(NSString *)name
++ (NSString *)pathOfTool:(NSString *)toolName
 {
   for (NSString *folder in [self _toolFolders])
   {
-    NSString *path = [folder stringByAppendingPathComponent:name];
+    NSString *path = [folder stringByAppendingPathComponent:toolName];
 
     if ([folder length] && [[NSFileManager defaultManager] isExecutableFileAtPath:path]) return path;
   }
@@ -1230,203 +1145,17 @@ static NSString *PackageName(NSString *name)
   return [NSHomeDirectory() stringByAppendingPathComponent:@"gnustep-toolchains"];
 }
 
-+ (NSString *)standardToolchainForDeployment:(NSDictionary *)deployment
-                                     project:(NSDictionary *)projectDict
-{
-  NSString *kind = [deployment objectForKey:@"Kind"];
-  NSString *architecture = ToolchainArchitecture(kind, [self valueForKey:@"Architecture"
-                                                             ofDeployment:deployment project:projectDict]);
-  NSString *distribution = ToolchainDistribution(kind);
-
-  if (architecture == nil) return nil;
-  return [[self toolchainsFolder] stringByAppendingPathComponent:
-          [NSString stringWithFormat:@"%@-%@-%@", distribution, ToolchainRelease(distribution), architecture]];
-}
-
-+ (NSArray *)makeToolchainArgumentsForDeployment:(NSDictionary *)deployment
-                                         project:(NSDictionary *)projectDict
-{
-  NSString       *kind = [deployment objectForKey:@"Kind"];
-  NSString       *architecture = ToolchainArchitecture(kind, [self valueForKey:@"Architecture"
-                                                                   ofDeployment:deployment project:projectDict]);
-  NSString       *script = [self pathOfResource:@"make-toolchain.sh"];
-  NSString       *folder = [[self valueForKey:@"Toolchain" ofDeployment:deployment project:projectDict]
-                            stringByExpandingTildeInPath];
-  NSString       *sources = [[[NSUserDefaults standardUserDefaults] stringForKey:@"GNUstepSources"]
-                             stringByExpandingTildeInPath];
-  NSString       *distribution = ToolchainDistribution(kind);
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-  NSString       *swiftCompiler = [[defaults stringForKey:@"GNUstepSwiftCompiler"] stringByExpandingTildeInPath];
-  NSString       *swiftResources = [[defaults stringForKey:@"GNUstepSwiftResources"] stringByExpandingTildeInPath];
-  NSMutableArray *arguments;
-
-  if (architecture == nil || script == nil || ![folder length]) return nil;
-  arguments = [NSMutableArray arrayWithObjects:script, @"--distribution", distribution, @"--arch", architecture,
-               @"--release", ToolchainRelease(distribution), nil];
-  if ([sources length]) [arguments addObjectsFromArray:@[@"--sources", sources]];
-  if ([swiftCompiler length]) [arguments addObjectsFromArray:@[@"--swift-compiler", swiftCompiler]];
-  if ([swiftResources length]) [arguments addObjectsFromArray:@[@"--swift-resources", swiftResources]];
-  if ([defaults boolForKey:@"GNUstepSwiftObjCInterop"]) [arguments addObject:@"--swift-objc-interop"];
-  for (NSString *theme in [self themeSources])
-  {
-    [arguments addObjectsFromArray:@[@"--theme", theme]];
-  }
-  [arguments addObject:folder];
-  return arguments;
-}
-
-+ (NSString *)_containerTool
-{
-  NSString *tool = [self pathOfTool:@"docker"];
-
-  return tool ? tool : [self pathOfTool:@"podman"];
-}
-
-/* The folder of GNUstep.sh for native builds: the GNUstep chosen in the
- * preferences, else the one found (GNUSTEP_MAKEFILES first), or nil. */
-+ (NSString *)_nativeMakefiles
-{
-  return [PCXcodeProject GNUstepMakefiles];
-}
-
-+ (NSArray *)problemsWithDeployment:(NSDictionary *)deployment
-                            project:(NSDictionary *)projectDict
-{
-  NSMutableArray *problems = [NSMutableArray array];
-  NSString       *kind = [deployment objectForKey:@"Kind"];
-  NSString       *platform = [[self kindNamed:kind] objectForKey:@"Platform"];
-  NSString       *build = [self valueForKey:@"Build" ofDeployment:deployment project:projectDict];
-  NSString       *architecture = [self valueForKey:@"Architecture" ofDeployment:deployment project:projectDict];
-  NSString       *root = [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
-  BOOL           packagesHere = YES;
-  NSString       *brew = [[self hostPlatform] isEqual:@"macOS"] ? @"brew install " : nil;
-
-  if (platform == nil)
-  {
-    return [NSArray arrayWithObject:[NSString stringWithFormat:@"%@ is not a known platform.", kind]];
-  }
-  if ([kind isEqual:@"macOS"])
-  {
-    if (![[self hostPlatform] isEqual:@"macOS"] || [PCXcodeProject xcodebuildPath] == nil)
-    {
-      [problems addObject:@"macOS applications are archived on a Mac with Xcode."];
-    }
-    return problems;
-  }
-  if (root == nil || (![projectDict objectForKey:@"XCODE_BuildScript"]
-                      && [self pathOfResource:@"pc-xcode-build.py"] == nil
-                      && ![[NSFileManager defaultManager] fileExistsAtPath:
-                           [root stringByAppendingPathComponent:@"GNUmakefile"]]))
-  {
-    [problems addObject:@"The project has no GNUmakefile or GNUstep build script."];
-  }
-  if ([build isEqual:@"Container"]
-      && IsOwnImage([self valueForKey:@"Image" ofDeployment:deployment project:projectDict])
-      && [self pathOfResource:@"GNUstep-image.Dockerfile"] == nil)
-  {
-    [problems addObject:@"ProjectCenter's GNUstep-image.Dockerfile is missing."];
-  }
-  if ([build isEqual:@"Native"])
-  {
-    NSString *native = ArchitectureOfMachine(kind, [self hostMachine]);
-
-    if (![[self hostPlatform] isEqual:platform])
-    {
-      [problems addObject:[NSString stringWithFormat:@"Native builds for %@ need a %@ computer; "
-                           @"choose Container or Cross Toolchain.", platform, platform]];
-    }
-    else if (![native isEqual:architecture])
-    {
-      [problems addObject:[NSString stringWithFormat:@"This computer builds %@ natively, not %@; "
-                           @"choose Container or Cross Toolchain.", native, architecture]];
-    }
-    if ([PCXcodeProject chosenGNUstep] && [self _nativeMakefiles] == nil)
-    {
-      [problems addObject:[NSString stringWithFormat:@"There is no GNUstep.sh in %@, the GNUstep chosen "
-                           @"in Preferences → Misc.", [PCXcodeProject chosenGNUstep]]];
-    }
-    else if ([self _nativeMakefiles] == nil && [self pathOfTool:@"gnustep-config"] == nil)
-    {
-      [problems addObject:@"GNUstep is not installed on this computer, or choose it in Preferences → Misc."];
-    }
-  }
-  else if ([build isEqual:@"Toolchain"])
-  {
-    NSString *toolchain = [[self valueForKey:@"Toolchain" ofDeployment:deployment project:projectDict]
-                           stringByExpandingTildeInPath];
-
-    if (![toolchain length])
-    {
-      [problems addObject:@"Set Toolchain to the folder of GNUstep.sh of a GNUstep made for the target."];
-    }
-    else if (![[NSFileManager defaultManager] fileExistsAtPath:[toolchain stringByAppendingPathComponent:@"GNUstep.sh"]])
-    {
-      BOOL standard = [toolchain isEqual:[self standardToolchainForDeployment:deployment project:projectDict]];
-
-      [problems addObject:[NSString stringWithFormat:standard
-                           ? @"There is no toolchain in %@ yet: make it with Make Toolchain... (next to "
-                             @"Toolchain)."
-                           : @"There is no GNUstep.sh in %@.", toolchain]];
-    }
-  }
-  else if ([build isEqual:@"Container"])
-  {
-    packagesHere = NO;
-    if ([kind isEqual:@"Windows"])
-    {
-      [problems addObject:@"Windows applications are built natively or with a cross toolchain."];
-    }
-    else if ([self _containerTool] == nil)
-    {
-      [problems addObject:@"Container builds need Docker or Podman, which is not installed."];
-    }
-    if (![[self valueForKey:@"Image" ofDeployment:deployment project:projectDict] length])
-    {
-      [problems addObject:@"Set the Container Image."];
-    }
-    if (ContainerPlatform(architecture) == nil)
-    {
-      [problems addObject:[NSString stringWithFormat:@"Containers don't run %@.", architecture]];
-    }
-  }
-  else
-  {
-    [problems addObject:[NSString stringWithFormat:@"%@ is not a way to build.", build]];
-  }
-
-  /* The package is made where the build runs. */
-  if (packagesHere)
-  {
-    if ([kind isEqual:@"Debian"] && [self pathOfTool:@"dpkg-deb"] == nil)
-    {
-      [problems addObject:[NSString stringWithFormat:@"dpkg-deb is not installed%@.",
-                           brew ? @" (brew install dpkg)" : @""]];
-    }
-    if ([kind isEqual:@"RPM"] && [self pathOfTool:@"rpmbuild"] == nil)
-    {
-      [problems addObject:[NSString stringWithFormat:@"rpmbuild is not installed%@.",
-                           brew ? @" (brew install rpm)" : @""]];
-    }
-    if ([kind isEqual:@"Windows"] && ![self pathOfTool:@"zip"] && ![self pathOfTool:@"ditto"]
-        && ![self pathOfTool:@"bsdtar"])
-    {
-      [problems addObject:@"zip is not installed."];
-    }
-  }
-  return problems;
-}
-
 // --- Scripts
 
 + (NSString *)archiveFolderForProject:(NSDictionary *)projectDict
 {
-  NSString        *root = [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
+  NSString        *root = ProjectFolder(projectDict);
   NSDateFormatter *formatter = [[[NSDateFormatter alloc] init] autorelease];
   NSString        *name;
 
   [formatter setLocale:[[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"] autorelease]];
   [formatter setDateFormat:@"yyyy-MM-dd HH.mm.ss"];
-  name = [NSString stringWithFormat:@"%@ %@", [[self productOfProject:projectDict] objectForKey:@"Product"],
+  name = [NSString stringWithFormat:@"%@ %@", [[PCDeploymentProduct productOfProject:projectDict] productName],
           [formatter stringFromDate:[NSDate date]]];
   return [[root stringByAppendingPathComponent:@"build/Archives"] stringByAppendingPathComponent:name];
 }
@@ -1448,26 +1177,26 @@ static void AppendPrologue(NSMutableString *s, NSString *name, NSString *identif
 
 /* The commands that build a GNUstep application and set APP, APPNAME and
  * EXE to the bundle, its name and its executable's name. */
-static void AppendGNUstepBuild(NSMutableString *s, NSDictionary *deployment, NSDictionary *projectDict,
+static void AppendGNUstepBuild(NSMutableString *s, PCDeployment *deployment, NSDictionary *projectDict,
                                NSString *makeTool, NSString *nativeMakefiles)
 {
-  NSString *root = [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
-  NSString *build = [PCDeployment valueForKey:@"Build" ofDeployment:deployment project:projectDict];
+  NSString *root = ProjectFolder(projectDict);
+  PCBuildMethod build = [deployment buildMethodForProject:projectDict];
   NSString *script = [projectDict objectForKey:@"XCODE_BuildScript"];
   NSString *executable = [projectDict objectForKey:@"XCODE_Executable"];
-  NSString *target = [[PCDeployment productOfProject:projectDict] objectForKey:@"Target"];
-	NSString *archiveTarget = Trimmed([deployment objectForKey:@"Target"]);
-  NSString *configuration = [PCDeployment valueForKey:@"Configuration" ofDeployment:deployment project:projectDict];
-  NSString *arguments = Trimmed([deployment objectForKey:@"MakeArguments"]);
+  NSString *target = [[PCDeploymentProduct productOfProject:projectDict] targetName];
+	NSString *archiveTarget = Trimmed([deployment targetName]);
+  NSString *configuration = [deployment valueForSetting:PCDeploymentSettingConfiguration project:projectDict];
+  NSString *arguments = Trimmed([deployment ownValueForSetting:PCDeploymentSettingMakeArguments]);
   NSString *makefiles = nil;
   NSString *candidates = @"";
 
-  if ([build isEqual:@"Toolchain"])
+  if ([build isEqual:PCBuildMethodToolchain])
   {
-    makefiles = [[PCDeployment valueForKey:@"Toolchain" ofDeployment:deployment project:projectDict]
+    makefiles = [[deployment valueForSetting:PCDeploymentSettingToolchain project:projectDict]
                  stringByExpandingTildeInPath];
   }
-  else if ([build isEqual:@"Native"])
+  else if ([build isEqual:PCBuildMethodNative])
   {
     makefiles = nativeMakefiles;
   }
@@ -1498,7 +1227,7 @@ static void AppendGNUstepBuild(NSMutableString *s, NSDictionary *deployment, NSD
   {
     /* ProjectCenter's compiler, as Build uses it: the target's sources and
      * settings from the Xcode project, no GNUmakefile. */
-    NSString *theme = Trimmed([PCDeployment valueForKey:@"Theme" ofDeployment:deployment project:projectDict]);
+    NSString *theme = Trimmed([deployment valueForSetting:PCDeploymentSettingTheme project:projectDict]);
 
     [s appendFormat:@"python3 \"$ROOT/build/Deployment/pc-xcode-build.py\" --project %@ --configuration %@",
      RootPath([projectDict objectForKey:@"XCODE_PROJECT_PATH"], root), SQ(configuration)];
@@ -1508,7 +1237,7 @@ static void AppendGNUstepBuild(NSMutableString *s, NSDictionary *deployment, NSD
   }
   else
   {
-    NSString *theme = Trimmed([PCDeployment valueForKey:@"Theme" ofDeployment:deployment project:projectDict]);
+    NSString *theme = Trimmed([deployment valueForSetting:PCDeploymentSettingTheme project:projectDict]);
 
     /* The platform's theme, as Build passes it. */
     [s appendString:[theme length] ? [NSString stringWithFormat:@"GNUSTEP_APPLICATION_THEME=%@ ", SQ(theme)]
@@ -1519,7 +1248,7 @@ static void AppendGNUstepBuild(NSMutableString *s, NSDictionary *deployment, NSD
     }
     else
     {
-      [s appendFormat:@"%@", [build isEqual:@"Container"] || ![makeTool length] ? @"make" : SQ(makeTool)];
+      [s appendFormat:@"%@", [build isEqual:PCBuildMethodContainer] || ![makeTool length] ? @"make" : SQ(makeTool)];
     }
     [s appendFormat:@" %@ messages=yes GNUSTEP_BUILD_DIR=\"$BUILD/obj\"%@%@\n",
      [[configuration lowercaseString] hasPrefix:@"debug"] ? @"debug=yes" : @"debug=no",
@@ -1548,11 +1277,6 @@ static void AppendGNUstepBuild(NSMutableString *s, NSDictionary *deployment, NSD
    @"APPNAME=$(basename \"$APP\")\n"
    @"EXE=\"${APPNAME%%.app}\"\n"
    @"echo \"Built $APP\"\n", candidates];
-}
-
-static BOOL IncludesGNUstep(NSDictionary *deployment, NSDictionary *projectDict)
-{
-  return [[PCDeployment valueForKey:@"IncludeGNUstep" ofDeployment:deployment project:projectDict] boolValue];
 }
 
 /* GNUstep inside the bundle $BUNDLE, in $BUNDLE/GNUstep: the shared
@@ -1640,7 +1364,7 @@ static void AppendIncludeGNUstep(NSMutableString *s)
  * the line after <key>KEY</key>, or KEY = value;. */
 static void AppendLinuxIdentifier(NSMutableString *s, NSDictionary *projectDict)
 {
-  NSString *identifier = [[PCDeployment productOfProject:projectDict] objectForKey:@"Identifier"];
+  NSString *identifier = [[PCDeploymentProduct productOfProject:projectDict] identifier];
 
   [s appendString:@"plist_value() {\n"
    @"  sed -n -e \"/<key>$1<\\/key>/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;}\" \\\n"
@@ -1666,7 +1390,7 @@ static void AppendLinuxIcon(NSMutableString *s, NSString *icon, NSDictionary *pr
 {
   if ([icon length])
   {
-    NSString *root = [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
+    NSString *root = ProjectFolder(projectDict);
     NSString *path = [icon isAbsolutePath] ? icon : [root stringByAppendingPathComponent:icon];
 
     [s appendFormat:@"ICON=%@\n", RootPath(path, root)];
@@ -1709,16 +1433,16 @@ static NSString *XMLText(NSString *text)
  * which software centers (GNOME's Software, KDE's Discover) show and
  * install the package: name, summary, license, developer, its desktop
  * entry, command and release. */
-static void AppendLinuxMetainfo(NSMutableString *s, NSDictionary *deployment, NSDictionary *projectDict,
+static void AppendLinuxMetainfo(NSMutableString *s, PCDeployment *deployment, NSDictionary *projectDict,
                                 NSString *display, NSString *categories, BOOL launcher)
 {
-  NSString *(^value)(NSString *) = ^NSString *(NSString *key) {
-    return [PCDeployment valueForKey:key ofDeployment:deployment project:projectDict];
+  NSString *(^value)(PCDeploymentSetting) = ^NSString *(PCDeploymentSetting key) {
+    return [deployment valueForSetting:key project:projectDict];
   };
-  NSString *summary = value(@"Summary");
-  NSString *license = value(@"License");
-  NSString *homepage = value(@"Homepage");
-  NSString *developer = value(@"Maintainer");
+  NSString *summary = value(PCDeploymentSettingSummary);
+  NSString *license = value(PCDeploymentSettingLicense);
+  NSString *homepage = value(PCDeploymentSettingHomepage);
+  NSString *developer = value(PCDeploymentSettingMaintainer);
   NSRange  mail = [developer rangeOfString:@"<"];
   NSArray  *lines;
   NSMutableString *registered = [NSMutableString string];
@@ -1775,14 +1499,14 @@ static void AppendLinuxMetainfo(NSMutableString *s, NSDictionary *deployment, NS
 
 /* The files of a Linux package in $STAGE: the bundle in the install
  * folder, the command and the desktop entry. */
-static void AppendLinuxStage(NSMutableString *s, NSDictionary *deployment, NSDictionary *projectDict)
+static void AppendLinuxStage(NSMutableString *s, PCDeployment *deployment, NSDictionary *projectDict)
 {
-  NSString *install = [PCDeployment valueForKey:@"InstallFolder" ofDeployment:deployment project:projectDict];
-  NSString *categories = [PCDeployment valueForKey:@"Categories" ofDeployment:deployment project:projectDict];
-  NSString *icon = Trimmed([deployment objectForKey:@"Icon"]);
-  NSString *display = [[PCDeployment productOfProject:projectDict] objectForKey:@"DisplayName"];
-  BOOL     launcher = [[PCDeployment valueForKey:@"Launcher" ofDeployment:deployment project:projectDict] boolValue];
-  BOOL     included = IncludesGNUstep(deployment, projectDict);
+  NSString *install = [deployment valueForSetting:PCDeploymentSettingInstallFolder project:projectDict];
+  NSString *categories = [deployment valueForSetting:PCDeploymentSettingCategories project:projectDict];
+  NSString *icon = Trimmed([deployment ownValueForSetting:PCDeploymentSettingIcon]);
+  NSString *display = [[PCDeploymentProduct productOfProject:projectDict] displayName];
+  BOOL     launcher = [[deployment valueForSetting:PCDeploymentSettingLauncher project:projectDict] boolValue];
+  BOOL     included = [deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict];
   NSString *start = included ? @"$DEST/$APPNAME/GNUstep/run" : @"$DEST/$APPNAME/$EXE";
 
   if (![install hasPrefix:@"/"]) install = [@"/" stringByAppendingString:install];
@@ -1836,21 +1560,21 @@ static void AppendRuntimePackage(NSMutableString *s, NSString *extension)
    @"done\n", extension, extension];
 }
 
-static NSString *DebianScript(NSDictionary *deployment, NSDictionary *projectDict)
+static NSString *DebianScript(PCDeployment *deployment, NSDictionary *projectDict)
 {
   NSMutableString *s = [NSMutableString string];
-  NSString        *(^value)(NSString *) = ^NSString *(NSString *key) {
-    return [PCDeployment valueForKey:key ofDeployment:deployment project:projectDict];
+  NSString        *(^value)(PCDeploymentSetting) = ^NSString *(PCDeploymentSetting key) {
+    return [deployment valueForSetting:key project:projectDict];
   };
-  NSString        *homepage = value(@"Homepage");
+  NSString        *homepage = value(PCDeploymentSettingHomepage);
 
-  [s appendFormat:@"PKG=%@\nVERSION=%@\nARCH=%@\n", SQ(value(@"PackageName")), SQ(value(@"Version")),
-   SQ(value(@"Architecture"))];
+  [s appendFormat:@"PKG=%@\nVERSION=%@\nARCH=%@\n", SQ(value(PCDeploymentSettingPackageName)), SQ(value(PCDeploymentSettingVersion)),
+   SQ([deployment architecture])];
   AppendLinuxStage(s, deployment, projectDict);
-  [s appendFormat:@"DEPENDS=%@\n", SQ(value(@"Depends"))];
-  if ([value(@"AutomaticDependencies") boolValue])
+  [s appendFormat:@"DEPENDS=%@\n", SQ(value(PCDeploymentSettingDepends))];
+  if ([value(PCDeploymentSettingAutomaticDependencies) boolValue])
   {
-    BOOL included = IncludesGNUstep(deployment, projectDict);
+    BOOL included = [deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict];
 
     /* The packages of the linked libraries and of GNUstep's back end, other
      * than the libraries in the bundle: a cross toolchain's debian-depends
@@ -1882,43 +1606,43 @@ static NSString *DebianScript(NSDictionary *deployment, NSDictionary *projectDic
    @"  echo \"Package: $PKG\"\n"
    @"  echo \"Version: $VERSION\"\n"
    @"  echo \"Architecture: $ARCH\"\n"];
-  [s appendFormat:@"  echo %@\n", SQ([@"Maintainer: " stringByAppendingString:value(@"Maintainer")])];
-  [s appendFormat:@"  echo %@\n", SQ([@"Section: " stringByAppendingString:value(@"Section")])];
+  [s appendFormat:@"  echo %@\n", SQ([@"Maintainer: " stringByAppendingString:value(PCDeploymentSettingMaintainer)])];
+  [s appendFormat:@"  echo %@\n", SQ([@"Section: " stringByAppendingString:value(PCDeploymentSettingSection)])];
   [s appendString:@"  echo 'Priority: optional'\n"
    @"  echo \"Installed-Size: $SIZE\"\n"
    @"  if [ -n \"$DEPENDS\" ]; then echo \"Depends: $DEPENDS\"; fi\n"];
   if ([homepage length]) [s appendFormat:@"  echo %@\n", SQ([@"Homepage: " stringByAppendingString:homepage])];
-  [s appendFormat:@"  echo %@\n", SQ([@"Description: " stringByAppendingString:value(@"Summary")])];
+  [s appendFormat:@"  echo %@\n", SQ([@"Description: " stringByAppendingString:value(PCDeploymentSettingSummary)])];
   [s appendString:@"} > \"$STAGE/DEBIAN/control\"\n"];
-  [s appendFormat:@"FILE=%@\n", SQ([PCDeployment fileNameOfDeployment:deployment project:projectDict])];
+  [s appendFormat:@"FILE=%@\n", SQ([deployment fileNameForProject:projectDict])];
   [s appendString:@"echo \"Packaging $FILE...\"\n"
    @"if dpkg-deb --help 2>/dev/null | grep -q root-owner-group; then\n"
    @"  dpkg-deb --root-owner-group --build \"$STAGE\" \"$OUT/$FILE\"\n"
    @"else\n"
    @"  dpkg-deb --build \"$STAGE\" \"$OUT/$FILE\"\n"
    @"fi\n"];
-  if (!IncludesGNUstep(deployment, projectDict)) AppendRuntimePackage(s, @"deb");
+  if (![deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict]) AppendRuntimePackage(s, @"deb");
   return s;
 }
 
-static NSString *RPMScript(NSDictionary *deployment, NSDictionary *projectDict)
+static NSString *RPMScript(PCDeployment *deployment, NSDictionary *projectDict)
 {
   NSMutableString *s = [NSMutableString string];
-  NSString        *(^value)(NSString *) = ^NSString *(NSString *key) {
-    return [PCDeployment valueForKey:key ofDeployment:deployment project:projectDict];
+  NSString        *(^value)(PCDeploymentSetting) = ^NSString *(PCDeploymentSetting key) {
+    return [deployment valueForSetting:key project:projectDict];
   };
-  NSString        *homepage = value(@"Homepage");
-  BOOL            launcher = [value(@"Launcher") boolValue];
+  NSString        *homepage = value(PCDeploymentSettingHomepage);
+  BOOL            launcher = [value(PCDeploymentSettingLauncher) boolValue];
 
-  [s appendFormat:@"PKG=%@\nVERSION=%@\nARCH=%@\n", SQ(value(@"PackageName")),
-   SQ([value(@"Version") stringByReplacingOccurrencesOfString:@"-" withString:@"_"]), SQ(value(@"Architecture"))];
+  [s appendFormat:@"PKG=%@\nVERSION=%@\nARCH=%@\n", SQ(value(PCDeploymentSettingPackageName)),
+   SQ([value(PCDeploymentSettingVersion) stringByReplacingOccurrencesOfString:@"-" withString:@"_"]), SQ([deployment architecture])];
   AppendLinuxStage(s, deployment, projectDict);
-  if (IncludesGNUstep(deployment, projectDict))
+  if ([deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict])
   {
     [s appendString:@"OWN=$(ls \"$BUNDLE/GNUstep/lib\" | sed 's/\\.so.*//' | sort -u | paste -sd'|' -)\n"];
   }
-  [s appendFormat:@"REQUIRES=%@\n", SQ(value(@"Depends"))];
-  if ([value(@"AutomaticDependencies") boolValue])
+  [s appendFormat:@"REQUIRES=%@\n", SQ(value(PCDeploymentSettingDepends))];
+  if ([value(PCDeploymentSettingAutomaticDependencies) boolValue])
   {
     /* rpmbuild finds them on Fedora. A cross toolchain's rpmbuild (on a
      * Mac) has no ELF reader: its rpm-requires answers from the sysroot. */
@@ -1936,19 +1660,19 @@ static NSString *RPMScript(NSDictionary *deployment, NSDictionary *projectDict)
    @"{\n"
    @"  echo \"Name: $PKG\"\n"
    @"  echo \"Version: $VERSION\"\n"];
-  if (IncludesGNUstep(deployment, projectDict))
+  if ([deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict])
   {
     /* GNUstep in the bundle: its libraries are the package's own. */
     [s appendString:@"  echo \"%global __provides_exclude_from ^$DEST/$APPNAME/GNUstep/\"\n"
      @"  echo \"%global __requires_exclude ^($OWN)\\\\.so\"\n"];
   }
-  [s appendFormat:@"  echo %@\n", SQ([@"Release: " stringByAppendingString:value(@"Release")])];
-  [s appendFormat:@"  echo %@\n", SQ([@"Summary: " stringByAppendingString:value(@"Summary")])];
-  [s appendFormat:@"  echo %@\n", SQ([@"License: " stringByAppendingString:value(@"License")])];
+  [s appendFormat:@"  echo %@\n", SQ([@"Release: " stringByAppendingString:value(PCDeploymentSettingRelease)])];
+  [s appendFormat:@"  echo %@\n", SQ([@"Summary: " stringByAppendingString:value(PCDeploymentSettingSummary)])];
+  [s appendFormat:@"  echo %@\n", SQ([@"License: " stringByAppendingString:value(PCDeploymentSettingLicense)])];
   if ([homepage length]) [s appendFormat:@"  echo %@\n", SQ([@"URL: " stringByAppendingString:homepage])];
   [s appendString:@"  if [ -n \"$REQUIRES\" ]; then echo \"Requires: $REQUIRES\"; fi\n"];
-  [s appendFormat:@"  echo 'AutoReqProv: %@'\n", [value(@"AutomaticDependencies") boolValue] ? @"yes" : @"no"];
-  [s appendFormat:@"  echo; echo '%%description'; echo %@; echo\n", SQ(value(@"Summary"))];
+  [s appendFormat:@"  echo 'AutoReqProv: %@'\n", [value(PCDeploymentSettingAutomaticDependencies) boolValue] ? @"yes" : @"no"];
+  [s appendFormat:@"  echo; echo '%%description'; echo %@; echo\n", SQ(value(PCDeploymentSettingSummary))];
   [s appendString:@"  echo '%install'\n"
    @"  echo 'mkdir -p %{buildroot}'\n"
    @"  echo \"cp -R '$STAGE'/. %{buildroot}/\"\n"
@@ -1960,7 +1684,7 @@ static NSString *RPMScript(NSDictionary *deployment, NSDictionary *projectDict)
    @"    (cd \"$STAGE\" && find usr/share -type f ! -path \"${DEST#/}/*\") | sed 's|^\\(.*\\)$|\"/\\1\"|'\n"
    @"  fi\n"
    @"} > \"$SPEC\"\n"];
-  [s appendFormat:@"FILE=%@\n", SQ([PCDeployment fileNameOfDeployment:deployment project:projectDict])];
+  [s appendFormat:@"FILE=%@\n", SQ([deployment fileNameForProject:projectDict])];
   /* No post-install processing: a cross build's binaries are not for this
    * computer's strip. The target's system is Linux, also on a Mac, whose
    * rpm has no platform for it. In the C locale, as libmagic's patterns are
@@ -1975,16 +1699,16 @@ static NSString *RPMScript(NSDictionary *deployment, NSDictionary *projectDict)
    @"if [ -z \"$MADE\" ]; then echo \"error: rpmbuild made no package\" >&2; exit 1; fi\n"
    @"cp \"$MADE\" \"$OUT/$FILE\"\n"
    @"rm -rf \"$TOP\" 2>/dev/null || true\n"];
-  if (!IncludesGNUstep(deployment, projectDict)) AppendRuntimePackage(s, @"rpm");
+  if (![deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict]) AppendRuntimePackage(s, @"rpm");
   return s;
 }
 
-static NSString *TarScript(NSDictionary *deployment, NSDictionary *projectDict)
+static NSString *TarScript(PCDeployment *deployment, NSDictionary *projectDict)
 {
   NSMutableString *s = [NSMutableString string];
 
   [s appendString:@"TARDIR=\"$(dirname \"$APP\")\"\n"];
-  if (IncludesGNUstep(deployment, projectDict))
+  if ([deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict])
   {
     [s appendString:@"TARDIR=\"$BUILD/tar\"\n"
      @"rm -rf \"$TARDIR\"\n"
@@ -1996,21 +1720,21 @@ static NSString *TarScript(NSDictionary *deployment, NSDictionary *projectDict)
   [s appendFormat:@"FILE=%@\n"
    @"echo \"Packaging $FILE...\"\n"
    @"tar -czf \"$OUT/$FILE\" -C \"$TARDIR\" \"$APPNAME\"\n",
-   SQ([PCDeployment fileNameOfDeployment:deployment project:projectDict])];
+   SQ([deployment fileNameForProject:projectDict])];
   return s;
 }
 
-static NSString *WindowsScript(NSDictionary *deployment, NSDictionary *projectDict)
+static NSString *WindowsScript(PCDeployment *deployment, NSDictionary *projectDict)
 {
   NSMutableString *s = [NSMutableString string];
-  NSString        *folders = [PCDeployment valueForKey:@"LibraryFolders" ofDeployment:deployment project:projectDict];
-  NSString        *architecture = [PCDeployment valueForKey:@"Architecture" ofDeployment:deployment project:projectDict];
+  NSString        *folders = [deployment valueForSetting:PCDeploymentSettingLibraryFolders project:projectDict];
+  NSString        *architecture = [deployment architecture];
 
   [s appendString:@"PACKAGE=\"$BUILD/package\"\n"
    @"mkdir -p \"$PACKAGE/$EXE\"\n"
    @"cp -R \"$APP\" \"$PACKAGE/$EXE/\"\n"
    @"DLLDIR=\"$PACKAGE/$EXE/$APPNAME\"\n"];
-  if ([[PCDeployment valueForKey:@"IncludeLibraries" ofDeployment:deployment project:projectDict] boolValue])
+  if ([[deployment valueForSetting:PCDeploymentSettingIncludeLibraries project:projectDict] boolValue])
   {
     /* The DLLs the executable needs, and theirs, from GNUstep's folders;
      * Windows' own are not found there and stay out. */
@@ -2043,7 +1767,7 @@ static NSString *WindowsScript(NSDictionary *deployment, NSDictionary *projectDi
      @"  done\n"
      @"fi\n"];
   }
-  [s appendFormat:@"FILE=%@\n", SQ([PCDeployment fileNameOfDeployment:deployment project:projectDict])];
+  [s appendFormat:@"FILE=%@\n", SQ([deployment fileNameForProject:projectDict])];
   [s appendString:@"echo \"Packaging $FILE...\"\n"
    @"cd \"$PACKAGE\"\n"
    @"if command -v zip >/dev/null 2>&1; then\n"
@@ -2057,27 +1781,27 @@ static NSString *WindowsScript(NSDictionary *deployment, NSDictionary *projectDi
   return s;
 }
 
-static NSString *MacScript(NSDictionary *deployment, NSDictionary *projectDict)
+static NSString *MacScript(PCDeployment *deployment, NSDictionary *projectDict)
 {
   NSMutableString *s = [NSMutableString string];
-  NSString        *(^value)(NSString *) = ^NSString *(NSString *key) {
-    return [PCDeployment valueForKey:key ofDeployment:deployment project:projectDict];
+  NSString        *(^value)(PCDeploymentSetting) = ^NSString *(PCDeploymentSetting key) {
+    return [deployment valueForSetting:key project:projectDict];
   };
   NSString        *project = [projectDict objectForKey:@"XCODE_PROJECT_PATH"];
   NSString        *root = [project stringByDeletingLastPathComponent];
-  NSString        *architecture = value(@"Architecture");
-  NSString        *identity = value(@"SigningIdentity");
-  NSString        *notary = value(@"NotaryProfile");
-  NSString        *product = [[PCDeployment productOfProject:projectDict] objectForKey:@"Product"];
-  BOOL            dmg = [value(@"Format") isEqual:@"dmg"];
+  NSString        *architecture = [deployment architecture];
+  NSString        *identity = value(PCDeploymentSettingSigningIdentity);
+  NSString        *notary = value(PCDeploymentSettingNotaryProfile);
+  NSString        *product = [[PCDeploymentProduct productOfProject:projectDict] productName];
+  BOOL            dmg = [value(PCDeploymentSettingMacArchiveFormat) isEqual:@"dmg"];
 
   [s appendString:@"set -e\n"
    @"rm -rf \"$BUILD\"\n"
    @"mkdir -p \"$BUILD\" \"$OUT\"\n"];
   [s appendFormat:@"ARCHIVE=\"$BUILD/\"%@\n", SQ([product stringByAppendingPathExtension:@"xcarchive"])];
-  [s appendFormat:@"echo \"Archiving the scheme %@ (%@)...\"\n", value(@"Scheme"), value(@"Configuration")];
+  [s appendFormat:@"echo \"Archiving the scheme %@ (%@)...\"\n", value(PCDeploymentSettingScheme), value(PCDeploymentSettingConfiguration)];
   [s appendFormat:@"xcodebuild -project %@ -scheme %@ -configuration %@ -destination 'generic/platform=macOS' "
-   @"-archivePath \"$ARCHIVE\"", RootPath(project, root), SQ(value(@"Scheme")), SQ(value(@"Configuration"))];
+   @"-archivePath \"$ARCHIVE\"", RootPath(project, root), SQ(value(PCDeploymentSettingScheme)), SQ(value(PCDeploymentSettingConfiguration))];
   if ([architecture isEqual:@"universal"]) [s appendString:@" ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO"];
   else if ([architecture length]) [s appendFormat:@" ARCHS=%@ ONLY_ACTIVE_ARCH=NO", SQ(architecture)];
   [s appendString:@" archive\n"
@@ -2090,7 +1814,7 @@ static NSString *MacScript(NSDictionary *deployment, NSDictionary *projectDict)
      @"echo \"Signing $APPNAME...\"\n"
      @"codesign --force --deep --options runtime --timestamp --sign \"$IDENTITY\" \"$APP\"\n", SQ(identity)];
   }
-  [s appendFormat:@"FILE=%@\n", SQ([PCDeployment fileNameOfDeployment:deployment project:projectDict])];
+  [s appendFormat:@"FILE=%@\n", SQ([deployment fileNameForProject:projectDict])];
   if ([notary length]) [s appendFormat:@"NOTARY=%@\n", SQ(notary)];
   if (dmg)
   {
@@ -2100,7 +1824,7 @@ static NSString *MacScript(NSDictionary *deployment, NSDictionary *projectDict)
      @"cp -R \"$APP\" \"$STAGE/\"\n"
      @"ln -s /Applications \"$STAGE/Applications\"\n"
      @"hdiutil create -volname %@ -srcfolder \"$STAGE\" -ov -format UDZO \"$OUT/$FILE\"\n",
-     SQ([[PCDeployment productOfProject:projectDict] objectForKey:@"DisplayName"])];
+     SQ([[PCDeploymentProduct productOfProject:projectDict] displayName])];
     if ([identity length]) [s appendString:@"codesign --force --timestamp --sign \"$IDENTITY\" \"$OUT/$FILE\"\n"];
     if ([notary length])
     {
@@ -2127,14 +1851,14 @@ static NSString *MacScript(NSDictionary *deployment, NSDictionary *projectDict)
 }
 
 /* A file name for a deployment's script. */
-static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
+static NSString *Identifier(PCDeployment *deployment, NSUInteger index)
 {
   NSMutableString *name = [NSMutableString stringWithFormat:@"%lu-", (unsigned long)index + 1];
-  NSString        *title = Trimmed([deployment objectForKey:@"Name"]);
+  NSString        *title = Trimmed([deployment name]);
   NSCharacterSet  *allowed = [NSCharacterSet alphanumericCharacterSet];
   NSUInteger      i;
 
-  if (![title length]) title = [deployment objectForKey:@"Kind"];
+  if (![title length]) title = [deployment format];
   for (i = 0; i < [title length] && [name length] < 40; i++)
   {
     unichar c = [title characterAtIndex:i];
@@ -2151,11 +1875,11 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
                                     folder:(NSString *)folder
                                   makeTool:(NSString *)makeTool
 {
-  NSString            *root = [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
+  NSString            *root = ProjectFolder(projectDict);
   NSString            *prefix = [root stringByAppendingString:@"/"];
   BOOL                outInside = [folder hasPrefix:prefix];
   BOOL                containers = NO;
-  NSString            *nativeMakefiles = [self _nativeMakefiles];
+  NSString            *nativeMakefiles = [PCXcodeProject GNUstepMakefiles];
   NSString            *containerTool = [self _containerTool];
   NSMutableDictionary *scripts = [NSMutableDictionary dictionary];
   NSMutableString     *main = [NSMutableString string];
@@ -2169,10 +1893,10 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
   [main appendString:@"mkdir -p \"$OUT\" || exit 1\n"
    @"FAILED=''\n"
    @"DONE=0\n"];
-  for (NSDictionary *deployment in deployments)
+  for (PCDeployment *deployment in deployments)
   {
-    if ([[self valueForKey:@"Build" ofDeployment:deployment project:projectDict] isEqual:@"Container"]
-        && IsGNUstepKind([deployment objectForKey:@"Kind"]))
+    if ([[deployment buildMethodForProject:projectDict] isEqual:PCBuildMethodContainer]
+        && [[deployment kind] buildsWithGNUstep])
     {
       containers = YES;
     }
@@ -2268,39 +1992,37 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
      @"}\n"];
   }
 
-  for (NSDictionary *deployment in deployments)
+  for (PCDeployment *deployment in deployments)
   {
-    NSString        *kind = [deployment objectForKey:@"Kind"];
-    NSString        *name = [self valueForKey:@"Name" ofDeployment:deployment project:projectDict];
+    PCPackageFormat format = [deployment format];
+    NSString        *name = [deployment name];
     NSString        *identifier = Identifier(deployment, index++);
     NSString        *file = [identifier stringByAppendingPathExtension:@"sh"];
-    NSString        *build = [self valueForKey:@"Build" ofDeployment:deployment project:projectDict];
+    PCBuildMethod   build = [deployment buildMethodForProject:projectDict];
     NSMutableString *s = [NSMutableString string];
     NSString        *command;
 
-    if ([self kindNamed:kind] == nil) continue;
     AppendPrologue(s, name, identifier);
-    if ([kind isEqual:@"macOS"])
+    if (![[deployment kind] buildsWithGNUstep])
     {
       [s appendString:MacScript(deployment, projectDict)];
     }
     else
     {
       AppendGNUstepBuild(s, deployment, projectDict, makeTool, nativeMakefiles);
-      if ([kind isEqual:@"Debian"]) [s appendString:DebianScript(deployment, projectDict)];
-      else if ([kind isEqual:@"RPM"]) [s appendString:RPMScript(deployment, projectDict)];
-      else if ([kind isEqual:@"Windows"]) [s appendString:WindowsScript(deployment, projectDict)];
+      if ([format isEqual:PCPackageFormatDebian]) [s appendString:DebianScript(deployment, projectDict)];
+      else if ([format isEqual:PCPackageFormatRPM]) [s appendString:RPMScript(deployment, projectDict)];
+      else if ([format isEqual:PCPackageFormatWindows]) [s appendString:WindowsScript(deployment, projectDict)];
       else [s appendString:TarScript(deployment, projectDict)];
     }
     [s appendString:@"echo \"Made $OUT/$FILE\"\n"];
     [scripts setObject:s forKey:file];
 
-    if ([build isEqual:@"Container"] && IsGNUstepKind(kind))
+    if ([build isEqual:PCBuildMethodContainer] && [[deployment kind] buildsWithGNUstep])
     {
-      NSString *setup = Trimmed([self valueForKey:@"Setup" ofDeployment:deployment project:projectDict]);
-      NSString *platform = ContainerPlatform([self valueForKey:@"Architecture" ofDeployment:deployment
-                                                       project:projectDict]);
-      NSString *image = ContainerImage([self valueForKey:@"Image" ofDeployment:deployment project:projectDict],
+      NSString *setup = Trimmed([deployment valueForSetting:PCDeploymentSettingSetup project:projectDict]);
+      NSString *platform = ContainerPlatform([deployment architecture]);
+      NSString *image = ContainerImage([deployment valueForSetting:PCDeploymentSettingImage project:projectDict],
                                        platform);
       /* The project is mounted where it is on this computer, so the
        * compiler's messages name its files as a native build does. */
@@ -2342,7 +2064,7 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
                                    makeTool:(NSString *)makeTool
                                       error:(NSString **)error
 {
-  NSString      *root = [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
+  NSString      *root = ProjectFolder(projectDict);
   NSString      *directory = [root stringByAppendingPathComponent:@"build/Deployment"];
   NSDictionary  *scripts = [self archiveScriptsForProject:projectDict deployments:deployments
                                                    folder:folder makeTool:makeTool];

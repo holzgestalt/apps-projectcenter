@@ -97,8 +97,8 @@
  * edit: {Kind, Key} with Kind Setting (a build setting of every
  * Configurations identifier), Info (a key of the Info.plist File), Attribute
  * (of the project Object), GNUstep (GNUstep/ProjectCenter.plist) or
- * Destination (the target's platform, +[PCXcodeProject
- * setPlatform:ofTarget:ofProjectAtPath:error:]), and
+ * Destination (the target's SDK, -[PCXcodeTarget
+ * setSDK:ofProjectAtPath:error:]), and
  * Choices [[Title, Value]] when it has a fixed set of values. */
 - (NSArray *)generalRows;
 /* Saves the value of an editable row; nil or empty removes it. The pane is

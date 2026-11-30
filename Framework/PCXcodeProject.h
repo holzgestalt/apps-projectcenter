@@ -31,6 +31,11 @@
        inConfigurations:(NSArray *)identifiers
         ofProjectAtPath:(NSString *)path
                   error:(NSString **)error;
+/* Several build settings at once, as one edit; NSNull removes one. */
++ (BOOL)setBuildSettings:(NSDictionary *)values
+        inConfigurations:(NSArray *)identifiers
+         ofProjectAtPath:(NSString *)path
+                   error:(NSString **)error;
 /* An attribute of an object, such as the project's developmentRegion. */
 + (BOOL)setAttribute:(NSString *)key
                   to:(NSString *)value
@@ -44,33 +49,9 @@
               inFile:(NSString *)file
                error:(NSString **)error;
 
-/* Targets by platform: gnustep for a target whose SDKROOT or
- * SUPPORTED_PLATFORMS is gnustep, which builds with GNUstep; macOS for any
- * other (SDKROOT is only macosx or gnustep: the systems a GNUstep target is
- * packaged for are its Deployment platforms). The target is an entry of +overviewOfProjectAtPath:error:. */
-+ (NSString *)platformOfTarget:(NSDictionary *)target;
-/* The first Linux target of an overview, or nil. */
-+ (NSDictionary *)linuxTargetOfOverview:(NSDictionary *)overview;
-/* A build setting of a target: its Release configuration's, else the first
- * configuration that has it; a list is joined with spaces. nil if none has
- * it. Only the target's own settings, not the project's. */
-+ (NSString *)buildSetting:(NSString *)key ofTarget:(NSDictionary *)target;
-/* Makes a target build for a platform of +platformOfTarget:, in every
- * configuration: gnustep sets SDKROOT and SUPPORTED_PLATFORMS to gnustep;
- * macOS removes both, so the project's SDK applies, or sets
- * SDKROOT to macosx where the project has another. Other platforms are
- * refused. */
-+ (BOOL)setPlatform:(NSString *)platform
-           ofTarget:(NSDictionary *)target
-    ofProjectAtPath:(NSString *)path
-              error:(NSString **)error;
-/* Sets (empty or nil: removes) a build setting in every configuration of
- * a target. */
-+ (BOOL)setBuildSetting:(NSString *)key
-                     to:(NSString *)value
-               ofTarget:(NSDictionary *)target
-        ofProjectAtPath:(NSString *)path
-                  error:(NSString **)error;
+/* Targets: PCXcodeTarget (+targetWithOverviewEntry:) reads a target of
+ * +overviewOfProjectAtPath:error:, its SDK and build settings, and changes
+ * them. */
 
 /* GNUstep settings, keys TargetName, BuildScript and Executable, all
  * strings as written (paths not resolved). BuildScript and Executable are
@@ -107,9 +88,9 @@
 /* Legacy bundle discovery, retained for older project metadata/tools. */
 + (NSArray *)themesInLibraries:(NSArray *)libraries;
 /* The theme a native Build and Run use: the Theme of the run target's
- * Deployment platform for this system (+[PCDeployment
- * nativeDeploymentOfTarget:]), nil for none, the application's default. On
- * the Mac (My Mac (GNUstep)) that is macOS's: none. */
+ * deployment for this system (+[PCDeployment nativeDeploymentOfTarget:]),
+ * nil for none, the application's default. On the Mac (My Mac (GNUstep))
+ * that is macOS's: none. */
 + (NSString *)themeForProject:(NSDictionary *)projectDict;
 /* Arguments for running the application with that theme on GNUstep
  * (-GSTheme Name), or an empty array. */

@@ -55,8 +55,13 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
   the project model, project window, navigator, builder, launcher and Xcode project reader
   (`PCXcodeProject`, `PCXcodeProjectEditor`, `PCNavigators`, `PCInterfaceEditor`).
   `PCDeployment` (Foundation only) holds the Deployment, kept as build settings of the targets
-  (a Mac target's `ARCHS`; a Linux target, `SDKROOT = gnustep`, has `GNUSTEP_DISTRIBUTIONS` and
-  `GNUSTEP_<DISTRIBUTION>_<SETTING>`, see `PCDeployment.h`), and writes the shell scripts that
+  (a Mac target's `ARCHS`; a GNUstep target, `SDKROOT = gnustep`, has `GNUSTEP_DISTRIBUTIONS` and
+  `GNUSTEP_<KIND>_<SETTING>`, see `PCDeployment.h`). A deployment is a `PCDeployment` object: a
+  `PCPackageKind` (the registry of package kinds, their forms and build settings) and its
+  settings. A target is a `PCXcodeTarget`, whose SDK (how it is built) is not where its packages
+  run. Their words are typed constants in `PCDeploymentTypes.h` (`PCTargetSDK`,
+  `PCOperatingSystem`, `PCPackageFormat`, `PCBuildMethod`, `PCDeploymentSetting`): use them, not
+  string literals. `PCDeployment` also writes the shell scripts that
   Archive (`PCProjectBuilder`) runs:
   `build/Deployment/archive.sh`, which builds and packages each platform natively, with a cross
   toolchain's `GNUstep.sh` or in a Docker/Podman container, with ProjectCenter's compiler
@@ -102,7 +107,7 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
     (`-_placeDivider:`): a width constraint on a split view pane pulls the divider back after a drag.
     Its Deployment tab (`PCDeploymentEditor`) shows the selected target's: macOS's
     Architectures, or a Linux target's distributions; the selected one's form is built in code
-    from `+[PCDeployment fieldsForKind:]`.
+    from the sections of its `PCPackageKind`.
   - `Framework/English.lproj/InterfaceEditor.xib`, the XIB editor (`PCInterfaceEditor`): the
     object outline, canvas, inspector panes, Connections controls and object library. The
     inspector's Identity, Attributes and Size forms are built for the selection from the

@@ -456,14 +456,14 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
   return _isMakingToolchain;
 }
 
-- (void)performMakeToolchainForDeployment:(NSDictionary *)deployment
+- (void)performMakeToolchainForDeployment:(PCDeployment *)deployment
 {
   NSDictionary *projectDict = [project projectDict];
   NSArray      *arguments;
   NSString     *folder;
 
   if (_isBuilding || _isCleaning) return;
-  arguments = [PCDeployment makeToolchainArgumentsForDeployment:deployment project:projectDict];
+  arguments = [deployment makeToolchainArgumentsForProject:projectDict];
   if (arguments == nil)
   {
     NSRunAlertPanel(@"Make Toolchain", @"ProjectCenter makes cross toolchains for Debian packages, "
@@ -480,7 +480,7 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
                       @"make, CMake, pkgconf, and dpkg for Debian or rpm for Fedora (brew install llvm "
                       @"lld make cmake pkgconf dpkg rpm). The build log shows its steps.",
                       @"Make Toolchain", @"Cancel", nil,
-                      [PCDeployment valueForKey:@"Name" ofDeployment:deployment project:projectDict], folder)
+                      [deployment name], folder)
       != NSAlertDefaultReturn)
   {
     return;
@@ -710,16 +710,16 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
     return;
   }
 	NSDictionary *scheme = [[PCXcodeProject buildSelectionForProject:projectDict] objectForKey:@"Scheme"];
-	for (NSDictionary *deployment in [PCDeployment deploymentsForProject:projectDict scheme:scheme])
+	for (PCDeployment *deployment in [PCDeployment deploymentsForProject:projectDict scheme:scheme])
   {
     NSArray *found;
 
-    if (![[PCDeployment valueForKey:@"Enabled" ofDeployment:deployment project:projectDict] boolValue])
+    if (![deployment isEnabled])
     {
       continue;
     }
     enabled++;
-    found = [PCDeployment problemsWithDeployment:deployment project:projectDict];
+    found = [deployment problemsForProject:projectDict];
     if ([found count] == 0)
     {
       [ready addObject:deployment];
@@ -727,7 +727,7 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
     else
     {
       [problems addObject:[NSString stringWithFormat:@"%@: %@",
-                           [PCDeployment valueForKey:@"Name" ofDeployment:deployment project:projectDict],
+                           [deployment name],
                            [found componentsJoinedByString:@" "]]];
     }
   }

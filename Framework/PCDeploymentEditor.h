@@ -14,12 +14,15 @@
  */
 
 #import <AppKit/AppKit.h>
+#import "PCDeploymentTypes.h"
 
 @class PCProject;
+@class PCXcodeTarget;
+@class PCDeployment;
 
 /* The views are in the Deployment tab of ProjectEditor.xib. The settings
- * form of the selected distribution is made in code from
- * +[PCDeployment fieldsForKind:], as the fields depend on the kind. Every
+ * form of the selected deployment is made in code from the sections of
+ * its PCPackageKind, as the fields depend on the kind. Every
  * change is saved at once as a build setting of the target (see
  * PCDeployment.h), and the owner (the project editor) is asked to -reload,
  * which gives the target back with -setTarget:. */
@@ -27,10 +30,10 @@
 {
   PCProject           *project;     // not retained
   id                  owner;       // not retained
-  NSDictionary        *target;      // an overview entry, or nil
-  NSMutableArray      *deployments; // NSMutableDictionary each
   NSMutableArray      *formRows;    // label, followed by its rule or controls
-  NSMutableDictionary *controls;    // setting key -> control of the form
+  PCXcodeTarget       *target;      // or nil
+  NSMutableArray      *deployments; // PCDeployment each
+  NSMutableDictionary *controls;    // PCDeploymentSetting -> control of the form
   NSView              *form;        // the form scroll view's document
   NSButton            *makeToolchainButton; // next to Toolchain, in the form
 
@@ -43,21 +46,20 @@
 
 - (void)setProject:(PCProject *)aProject;
 - (void)setOwner:(id)anOwner;
-/* The target whose deployment is shown, an entry of +[PCXcodeProject
- * overviewOfProjectAtPath:error:]; nil for none (the project row). */
-- (void)setTarget:(NSDictionary *)aTarget;
-- (NSDictionary *)target;
+/* The target whose deployment is shown; nil for none (the project row). */
+- (void)setTarget:(PCXcodeTarget *)aTarget;
+- (PCXcodeTarget *)target;
 /* Reads the target's deployment again. */
 - (void)reload;
 - (NSArray *)deployments;
 - (NSInteger)selectedIndex;
 - (void)selectIndex:(NSInteger)index;
-/* The form's controls by setting key, for the selected platform. */
+/* The form's controls by PCDeploymentSetting, for the selected deployment. */
 - (NSDictionary *)controls;
 
 /* Edits, saved at once; nil, empty or the default removes the setting. */
-- (BOOL)setValue:(NSString *)value forSetting:(NSString *)key ofDeploymentAtIndex:(NSUInteger)index;
-- (void)addPlatformOfKind:(NSString *)kind;
+- (BOOL)setValue:(NSString *)value forSetting:(PCDeploymentSetting)setting ofDeploymentAtIndex:(NSUInteger)index;
+- (void)addPlatformOfFormat:(PCPackageFormat)format;
 - (void)removePlatformAtIndex:(NSUInteger)index;
 
 /* Make Toolchain..., next to the Toolchain field: makes the selected
