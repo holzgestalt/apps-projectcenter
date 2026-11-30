@@ -486,6 +486,12 @@ class Build:
         (resources / 'Info-gnustep.plist').write_bytes(plistlib.dumps(info))
         libs = words(output(['pkg-config', '--libs', self.theme_package])) if self.theme_package else []
         libs += words(output(['gnustep-config', '--gui-libs']))
+        # Cocoa code calls GCD (dispatch_once, dispatch_async) without
+        # linking anything, as libSystem holds it. gnustep-config doesn't
+        # list libdispatch, so link it wherever GNUstep's libraries have it.
+        folders = [Path(flag[2:]) for flag in libs if flag.startswith('-L')]
+        if '-ldispatch' not in libs and any((folder / name).exists() for folder in folders for name in ('libdispatch.so', 'libdispatch.a')):
+            libs.append('-ldispatch')
         if self.sdk:
             libs += self.sdk.link_flags()
         # Native SDK frameworks are supplied by GNUstep; local products are
