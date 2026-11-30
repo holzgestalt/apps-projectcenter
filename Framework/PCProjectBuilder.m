@@ -1144,7 +1144,17 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
 	logString = [NSString stringWithFormat:@"=== %@ ===", buildResult];
 	[self logBuildString:logString newLine:YES];
 	if (_isMakingToolchain) {
-		if (!buildSucceeded) [[project projectWindow] showProjectBuild:self];
+		if (!buildSucceeded) {
+			statusString = [NSString stringWithFormat:@"Make Toolchain failed (exit status %d).", status];
+			NSArray *lines = [[logOutput string] componentsSeparatedByString:@"\n"];
+			for (NSString *line in [lines reverseObjectEnumerator]) {
+				if ([line hasPrefix:@"error: "]) {
+					statusString = [line substringFromIndex:[@"error: " length]];
+					break;
+				}
+			}
+			[[project projectWindow] showProjectBuild:self];
+		}
 	}
 	else if (_isArchiving) {
 		if (buildSucceeded) {

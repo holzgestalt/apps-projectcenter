@@ -260,7 +260,8 @@ libs-back $LIBS_BACK_URL
 theme $THEME_URL
 SOURCES
   printf '%s\n' "$THEME_SOURCES" | while read -r source; do
-    [ -n "$source" ] && echo "   theme-$(theme_source_name "$source"): $source"
+    [ -n "$source" ] || continue
+    echo "   theme-$(theme_source_name "$source"): $source"
   done
   return 0
 }
