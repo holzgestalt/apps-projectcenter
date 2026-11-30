@@ -10,6 +10,10 @@ static NSData *RunTool(NSString *tool, NSArray *arguments);
 
 static NSString * const PCXcodeProjectMarker = @"XCODE_PROJECT_PATH";
 
+/* A target builds with GNUstep when its SDKROOT or SUPPORTED_PLATFORMS is
+ * gnustep; any other is a Mac target. SDKROOT names only how a target is
+ * built (macosx or gnustep): the systems it is packaged for are its
+ * Deployment's platforms. */
 static BOOL SupportsGNUstep(NSDictionary *target, NSDictionary *objects)
 {
   NSDictionary *list = [objects objectForKey:[target objectForKey:@"buildConfigurationList"]];
@@ -17,7 +21,7 @@ static BOOL SupportsGNUstep(NSDictionary *target, NSDictionary *objects)
   {
     NSDictionary *settings = [[objects objectForKey:config] objectForKey:@"buildSettings"];
     NSString *sdk = [[settings objectForKey:@"SDKROOT"] lowercaseString];
-    if ([sdk isEqual:@"linux"] || [sdk isEqual:@"gnustep"]) return YES;
+    if ([sdk isEqual:@"gnustep"]) return YES;
     id platforms = [settings objectForKey:@"SUPPORTED_PLATFORMS"];
     if ([platforms isKindOfClass:[NSString class]]) platforms = [platforms componentsSeparatedByString:@" "];
     if ([platforms containsObject:@"gnustep"]) return YES;
@@ -209,25 +213,7 @@ static NSDictionary *Phase(NSDictionary *objects, NSString *identifier, NSDictio
  * +platformOfTarget:). */
 static NSString *PlatformOfRawTarget(NSDictionary *target, NSDictionary *objects)
 {
-  if (SupportsGNUstep(target, objects))
-  {
-    return @"gnustep";
-  }
-  for (NSString *identifier in [[objects objectForKey:[target objectForKey:@"buildConfigurationList"]]
-                                objectForKey:@"buildConfigurations"])
-  {
-    id sdk = [[[objects objectForKey:identifier] objectForKey:@"buildSettings"] objectForKey:@"SDKROOT"];
-
-    if (![sdk isKindOfClass:[NSString class]])
-    {
-      continue;
-    }
-    if ([[sdk lowercaseString] isEqual:@"linux"])
-    {
-      return @"gnustep";
-    }
-  }
-  return @"macOS";
+  return SupportsGNUstep(target, objects) ? @"gnustep" : @"macOS";
 }
 
 static NSDictionary *SavedSelection(NSString *path);
@@ -1209,19 +1195,27 @@ static NSArray *PathList(NSString *list)
   return folders;
 }
 
++ (NSArray *)themesInPkgConfigFolders:(NSArray *)folders
+{
+  NSMutableSet *names = [NSMutableSet set];
+
+  for (NSString *folder in folders)
+    for (NSString *file in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:folder error:NULL])
+      if ([file hasPrefix:@"gnustep-theme-"] && [file hasSuffix:@".pc"])
+      {
+        NSString *name = [[file stringByDeletingPathExtension] substringFromIndex:[@"gnustep-theme-" length]];
+        if ([name length]) [names addObject:name];
+      }
+  return [[names allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+}
+
 + (NSArray *)_findInstalledThemes
 {
   NSMutableSet *names = [NSMutableSet set];
   NSMutableArray *folders = [NSMutableArray array];
   NSDictionary *environment = [[NSProcessInfo processInfo] environment];
   void (^collect)(void) = ^{
-    for (NSString *folder in folders)
-      for (NSString *file in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:folder error:NULL])
-        if ([file hasPrefix:@"gnustep-theme-"] && [file hasSuffix:@".pc"])
-        {
-          NSString *name = [[file stringByDeletingPathExtension] substringFromIndex:[@"gnustep-theme-" length]];
-          if ([name length]) [names addObject:name];
-        }
+    [names addObjectsFromArray:[self themesInPkgConfigFolders:folders]];
   };
 
   /* Installed application providers register the same pkg-config profiles

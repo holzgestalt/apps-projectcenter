@@ -24,6 +24,10 @@
 #                       with local changes, which is built as it is); the
 #                       others are cloned new each time
 #     --no-theme        leave GTK4Native out
+#     --theme SOURCE    another theme to build into the toolchain, besides
+#                       GTK4Native: a folder (built as it is) or a git URL
+#                       (cloned); repeat it for more. ProjectCenter passes
+#                       the GNUstepThemes user default
 #     --from STEP       start at a step: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-gui,
 #                       libs-back, theme,
@@ -71,6 +75,7 @@ ARCH=arm64
 RELEASE=""
 SOURCES="${GNUSTEP_SOURCES:-}"
 THEME=1
+THEME_SOURCES=""
 FETCH=1
 FROM=sysroot
 ONLY=""
@@ -85,6 +90,8 @@ while [ $# -gt 0 ]; do
     --release) RELEASE="$2"; shift 2 ;;
     --sources) SOURCES="$2"; shift 2 ;;
     --no-theme) THEME=0; shift ;;
+    --theme) THEME_SOURCES="$THEME_SOURCES
+$2"; shift 2 ;;
     --no-fetch) FETCH=0; shift ;;
     --from) FROM="$2"; shift 2 ;;
     --only) FROM="$2"; ONLY="$2"; shift 2 ;;
@@ -252,6 +259,10 @@ libs-gui $LIBS_GUI_URL
 libs-back $LIBS_BACK_URL
 theme $THEME_URL
 SOURCES
+  printf '%s\n' "$THEME_SOURCES" | while read -r source; do
+    [ -n "$source" ] && echo "   theme-$(theme_source_name "$source"): $source"
+  done
+  return 0
 }
 
 # A source folder in $WORK: a copy of the one in --sources, else a clone.
@@ -492,24 +503,63 @@ step_libs_back() {
   gnustep_library libs-back "$LIBS_BACK_URL"
 }
 
-step_theme() {
-  if [ "$THEME" = 0 ]; then echo "left out (--no-theme)"; return 0; fi
-  theme="$(theme_folder)"
-  if [ -n "$theme" ]; then
-    source_folder "$(basename "$theme")" -
-    name="$(basename "$theme")"
-  else
-    source_folder GTK4Native "$THEME_URL"
-    name=GTK4Native
-  fi
-  cd "$WORK/$name"
+# The name of a theme source: a folder's name, or a git URL's last part
+# without .git.
+theme_source_name() {
+  name="$(basename "$1")"
+  echo "${name%.git}"
+}
+
+# Builds a theme provider in $WORK/$name into the sysroot.
+build_theme() {
+  cd "$WORK/$1"
   set +u
   . "$DEST/GNUstep.sh"
   set -u
   make -j "$JOBS" messages=yes
   install_into_sysroot
-  find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' | grep -q . || {
-    echo "error: the theme installed no gnustep-theme-*.pc" >&2; exit 1; }
+}
+
+step_theme() {
+  if [ "$THEME" = 0 ]; then
+    echo "GTK4Native left out (--no-theme)"
+  else
+    theme="$(theme_folder)"
+    if [ -n "$theme" ]; then
+      source_folder "$(basename "$theme")" -
+      name="$(basename "$theme")"
+    else
+      source_folder GTK4Native "$THEME_URL"
+      name=GTK4Native
+    fi
+    build_theme "$name"
+    find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' | grep -q . || {
+      echo "error: the theme installed no gnustep-theme-*.pc" >&2; exit 1; }
+  fi
+  # The other themes (--theme): a folder as it is, a URL cloned.
+  printf '%s\n' "$THEME_SOURCES" | while read -r source; do
+    [ -n "$source" ] || continue
+    name="theme-$(theme_source_name "$source")"
+    rm -rf "${WORK:?}/${name:?}"
+    if [ -d "$source" ]; then
+      mkdir -p "$WORK/$name"
+      (cd "$source" && tar -cf - --exclude .git --exclude ./obj --exclude ./build \
+        --exclude .DS_Store .) | (cd "$WORK/$name" && tar -xf -)
+      echo "$name: from $source"
+    else
+      git clone --quiet --depth 1 "$source" "$WORK/$name"
+      echo "$name: cloned from $source at $(git -C "$WORK/$name" log -1 --format='%h %s')"
+    fi
+    before="$(find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' | wc -l)"
+    build_theme "$name"
+    [ "$(find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' | wc -l)" -gt "$before" ] \
+      || echo "warning: $source installed no new gnustep-theme-*.pc" >&2
+  done
+  # pc-xcode-build.py finds the themes in lib/pkgconfig.
+  mkdir -p "$SYSROOT$PREFIX/lib/pkgconfig"
+  find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' ! -path "$SYSROOT$PREFIX/lib/pkgconfig/*" | while read -r pc; do
+    [ -e "$SYSROOT$PREFIX/lib/pkgconfig/$(basename "$pc")" ] || cp "$pc" "$SYSROOT$PREFIX/lib/pkgconfig/"
+  done
 }
 
 # projectcenter-gnustep: $PREFIX as a package of the distribution, as

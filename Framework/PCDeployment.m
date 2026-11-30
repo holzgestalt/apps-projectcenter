@@ -152,7 +152,7 @@ static NSString *const OwnImagePrefix = @"projectcenter-gnustep:";
 /* The org.gnustep.projectcenter.image label of GNUstep-image.Dockerfile:
  * archive.sh builds the image again when it has another one. Raise both
  * together when what the image holds changes. */
-static NSString *const ImageVersion = @"4";
+static NSString *const ImageVersion = @"5";
 
 static BOOL IsOwnImage(NSString *image)
 {
@@ -1015,6 +1015,84 @@ static NSString *PackageName(NSString *name)
   return [[self valueForKey:@"FileName" ofDeployment:deployment project:projectDict] lastPathComponent];
 }
 
+// --- Themes
+
++ (NSArray *)themeSources
+{
+  id             value = [[NSUserDefaults standardUserDefaults] objectForKey:@"GNUstepThemes"];
+  NSArray        *list = [value isKindOfClass:[NSArray class]] ? value
+    : [value isKindOfClass:[NSString class]] ? [NSArray arrayWithObject:value] : [NSArray array];
+  NSMutableArray *sources = [NSMutableArray array];
+
+  for (id entry in list)
+  {
+    NSString *source = Trimmed(entry);
+
+    if (![source length]) continue;
+    /* A folder, unless it is a URL (https://..., git@host:...). */
+    if ([source rangeOfString:@"://"].location == NSNotFound && ![source hasPrefix:@"git@"])
+    {
+      source = [source stringByExpandingTildeInPath];
+    }
+    if (![sources containsObject:source]) [sources addObject:source];
+  }
+  return sources;
+}
+
++ (NSString *)nameOfThemeSource:(NSString *)source
+{
+  NSString *makefile = [NSString stringWithContentsOfFile:[source stringByAppendingPathComponent:@"GNUmakefile"]
+                                                 encoding:NSUTF8StringEncoding error:NULL];
+  NSString *name;
+
+  for (NSString *line in [makefile componentsSeparatedByString:@"\n"])
+  {
+    NSString *trimmed = Trimmed(line);
+    NSRange  equals = [trimmed rangeOfString:@"="];
+
+    if ([trimmed hasPrefix:@"GNUSTEP_THEME_NAME"] && equals.location != NSNotFound
+        && [Trimmed([[trimmed substringToIndex:equals.location]
+                     stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@":?+"]])
+            isEqual:@"GNUSTEP_THEME_NAME"])
+    {
+      name = Trimmed([trimmed substringFromIndex:NSMaxRange(equals)]);
+      if ([name length]) return name;
+    }
+  }
+  name = [source lastPathComponent];
+  return [[name pathExtension] isEqual:@"git"] ? [name stringByDeletingPathExtension] : name;
+}
+
++ (NSArray *)themesForDeployment:(NSDictionary *)deployment project:(NSDictionary *)projectDict
+{
+  NSString     *build = [self valueForKey:@"Build" ofDeployment:deployment project:projectDict];
+  NSMutableSet *names;
+
+  if (!IsGNUstepKind([deployment objectForKey:@"Kind"])) return [NSArray array];
+  if ([build isEqual:@"Toolchain"])
+  {
+    NSString *folder = [[self valueForKey:@"Toolchain" ofDeployment:deployment project:projectDict]
+                        stringByExpandingTildeInPath];
+
+    if (![folder length]) return [NSArray array];
+    return [PCXcodeProject themesInPkgConfigFolders:
+            @[[folder stringByAppendingPathComponent:@"sysroot/opt/gnustep/lib/pkgconfig"],
+              [folder stringByAppendingPathComponent:@"lib/pkgconfig"]]];
+  }
+  if ([build isEqual:@"Container"])
+  {
+    /* ProjectCenter's image is built with these; another image is unknown. */
+    if (!IsOwnImage([self valueForKey:@"Image" ofDeployment:deployment project:projectDict])) return nil;
+    names = [NSMutableSet setWithObjects:@"Default", @"Classic", @"GTK4Native", nil];
+    for (NSString *source in [self themeSources])
+    {
+      [names addObject:[self nameOfThemeSource:source]];
+    }
+    return [[names allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+  }
+  return [PCXcodeProject installedThemes];
+}
+
 // --- This computer
 
 /* The kind of this system: macOS, Windows, or on Linux, Debian for Debian,
@@ -1183,6 +1261,10 @@ static NSString *PackageName(NSString *name)
   arguments = [NSMutableArray arrayWithObjects:script, @"--distribution", distribution, @"--arch", architecture,
                @"--release", ToolchainRelease(distribution), nil];
   if ([sources length]) [arguments addObjectsFromArray:@[@"--sources", sources]];
+  for (NSString *theme in [self themeSources])
+  {
+    [arguments addObjectsFromArray:@[@"--theme", theme]];
+  }
   [arguments addObject:folder];
   return arguments;
 }
@@ -2098,7 +2180,21 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
      * once for each platform when it is missing (others are pulled). */
     [main appendFormat:@"CONTAINER=${CONTAINER:-%@}\n", SQ(containerTool ? [containerTool lastPathComponent] : @"docker")];
     [main appendFormat:@"GNUSTEP_SOURCES=${GNUSTEP_SOURCES:-%@}\n", SQ(sources)];
+    NSMutableArray *themeFolders = [NSMutableArray array];
+    NSMutableArray *themeURLs = [NSMutableArray array];
+    BOOL           folder;
+
+    for (NSString *theme in [self themeSources])
+    {
+      [([[NSFileManager defaultManager] fileExistsAtPath:theme isDirectory:&folder] && folder
+        ? themeFolders : themeURLs) addObject:theme];
+    }
     [main appendFormat:@"IMAGE_VERSION=%@\n", SQ(ImageVersion)];
+    /* The other themes (GNUstepThemes): folders copied into the image's
+     * context, git URLs cloned in it; THEMES is the image's themes label. */
+    [main appendFormat:@"THEME_FOLDERS=%@\n", SQ([themeFolders componentsJoinedByString:@"\n"])];
+    [main appendFormat:@"THEME_URLS=%@\n", SQ([themeURLs componentsJoinedByString:@" "])];
+    [main appendFormat:@"THEMES=%@\n", SQ([[self themeSources] componentsJoinedByString:@" "])];
     [main appendString:@"container_ready() {\n"
      @"  if ! command -v \"$CONTAINER\" >/dev/null 2>&1; then\n"
      @"    echo \"error: $CONTAINER is not installed (on a Mac: brew install colima docker)\" >&2\n"
@@ -2123,8 +2219,11 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
      @"    *) return 0 ;;\n"
      @"  esac\n"
      @"  version=\"$(\"$CONTAINER\" image inspect --format '{{ index .Config.Labels \"org.gnustep.projectcenter.image\" }}' \"$image\" 2>/dev/null)\"\n"
+     @"  themes=\"$(\"$CONTAINER\" image inspect --format '{{ index .Config.Labels \"org.gnustep.projectcenter.themes\" }}' \"$image\" 2>/dev/null)\"\n"
      @"  case \"$version\" in\n"
-     @"    \"$IMAGE_VERSION\") return 0 ;;\n"
+     @"    \"$IMAGE_VERSION\")\n"
+     @"      [ \"$themes\" = \"$THEMES\" ] && return 0\n"
+     @"      echo \"The image $image has the themes '$themes', not '$THEMES': building it again\" ;;\n"
      @"    '') ;;\n"
      @"    *) echo \"The image $image is of version $version, not $IMAGE_VERSION: building it again\" ;;\n"
      @"  esac\n"
@@ -2132,6 +2231,14 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
      @"  rm -rf \"$context\"\n"
      @"  mkdir -p \"$context/sources\" || return 1\n"
      @"  : > \"$context/sources/.keep\"\n"
+     @"  mkdir -p \"$context/themes\" || return 1\n"
+     @"  : > \"$context/themes/.keep\"\n"
+     @"  printf '%s\\n' \"$THEME_FOLDERS\" | while IFS= read -r folder; do\n"
+     @"    [ -n \"$folder\" ] && [ -d \"$folder\" ] || continue\n"
+     @"    mkdir -p \"$context/themes/$(basename \"$folder\")\"\n"
+     @"    (cd \"$folder\" && tar -cf - --exclude .git --exclude ./obj --exclude ./build --exclude .DS_Store .) \\\n"
+     @"      | (cd \"$context/themes/$(basename \"$folder\")\" && tar -xf -) || exit 1\n"
+     @"  done || return 1\n"
      @"  cp \"$ROOT/build/Deployment/GNUstep-image.Dockerfile\" \"$context/Dockerfile\" || return 1\n"
      @"  cp \"$ROOT/build/Deployment/gnustep-image.sh\" \"$context/\" || return 1\n"
      @"  from='clones of the GNUstep repositories'\n"
@@ -2146,7 +2253,8 @@ static NSString *Identifier(NSDictionary *deployment, NSUInteger index)
      @"    from=\"$GNUSTEP_SOURCES (clones for what it lacks)\"\n"
      @"  fi\n"
      @"  echo \"Building the image $image for $platform from $from; this is done once and takes a while...\"\n"
-     @"  \"$CONTAINER\" build --platform \"$platform\" --build-arg \"BASE=$base\" -t \"$image\" \"$context\"\n"
+     @"  \"$CONTAINER\" build --platform \"$platform\" --build-arg \"BASE=$base\" --build-arg \"THEME_URLS=$THEME_URLS\" \\\n"
+     @"    --build-arg \"THEMES=$THEMES\" -t \"$image\" \"$context\"\n"
      @"  status=$?\n"
      @"  rm -rf \"$context\"\n"
      @"  if [ \"$status\" != 0 ]; then echo \"error: the image $image could not be built\" >&2; fi\n"

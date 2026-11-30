@@ -16,11 +16,15 @@
 # libs-base, libs-gui, libs-back and a gtk4native* theme); the missing ones
 # are cloned: from the holzgestalt forks where there is one (libs-base,
 # libs-gui, GTK4Native), libdispatch from swiftlang (Debian doesn't package
-# it), the rest from gnustep. THEME_URL= leaves the theme out.
+# it), the rest from gnustep. THEME_URL= leaves the theme out. themes/
+# holds the folders of other themes (the GNUstepThemes user default), and
+# THEME_URLS their git URLs; THEMES lists them all for the
+# org.gnustep.projectcenter.themes label.
 #
 # The image is made once and reused by every project: archive.sh rebuilds it
-# only when it is missing or its org.gnustep.projectcenter.image label is not
-# the version below (ImageVersion in PCDeployment.m), so raise both together
+# only when it is missing, its org.gnustep.projectcenter.image label is not
+# the version below (ImageVersion in PCDeployment.m), or its themes label is
+# not the GNUstepThemes it is asked for. Raise both versions together
 # whenever what the image holds changes.
 #
 # This file is part of GNUstep ProjectCenter.
@@ -47,6 +51,10 @@ ARG BACK_URL=https://github.com/gnustep/libs-back.git
 ARG BACK_REF=
 ARG THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 ARG THEME_REF=
+# Other themes: git URLs, and THEMES, the list archive.sh compares with the
+# label below to build the image again when it changes.
+ARG THEME_URLS=
+ARG THEMES=
 
 ENV PREFIX=/opt/gnustep
 
@@ -54,6 +62,7 @@ COPY gnustep-image.sh /usr/local/share/projectcenter/gnustep-image.sh
 RUN sh /usr/local/share/projectcenter/gnustep-image.sh packages
 
 COPY sources/ /sources/
+COPY themes/ /themes/
 RUN sh /usr/local/share/projectcenter/gnustep-image.sh gnustep
 RUN sh /usr/local/share/projectcenter/gnustep-image.sh runtime
 
@@ -61,4 +70,5 @@ ENV GNUSTEP_MAKEFILES=/opt/gnustep/share/GNUstep/Makefiles \
     PKG_CONFIG_PATH=/opt/gnustep/lib/pkgconfig \
     PATH=/usr/local/bin:/opt/gnustep/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
     CC=clang CXX=clang++ OBJC=clang
-LABEL org.gnustep.projectcenter.image="4"
+LABEL org.gnustep.projectcenter.image="5"
+LABEL org.gnustep.projectcenter.themes="${THEMES}"

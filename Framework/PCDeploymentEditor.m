@@ -376,7 +376,7 @@ static const CGFloat Margin = 20;
   {
     NSString    *text = (target == nil
                          ? @"Select a target to see its deployment. A Mac target has the architectures "
-                           @"it is built for; a Linux target (SDKROOT = linux) the distributions it is "
+                           @"it is built for; a GNUstep target (SDKROOT = gnustep) the distributions it is "
                            @"packaged for."
                          : [self _isLinuxTarget]
                          ? ([deployments count] ? @"Select a distribution to see its settings."
@@ -483,11 +483,14 @@ static const CGFloat Margin = 20;
   [self _updateForm];
 }
 
-/* Application Default (empty: the application's own default), then the
- * installed themes, and the selected one if it is not installed. */
-- (void)_fillThemePopUp:(NSPopUpButton *)popUp selected:(NSString *)theme
+/* Application Default (empty: no theme), then the themes the platform's
+ * GNUstep has (+[PCDeployment themesForDeployment:project:]), and the
+ * selected one if it isn't there. */
+- (void)_fillThemePopUp:(NSPopUpButton *)popUp
+               selected:(NSString *)theme
+             deployment:(NSDictionary *)deployment
 {
-  NSArray   *installed = [PCXcodeProject installedThemes];
+  NSArray   *installed = [PCDeployment themesForDeployment:deployment project:[project projectDict]];
   NSInteger item;
 
   [popUp removeAllItems];
@@ -501,7 +504,8 @@ static const CGFloat Margin = 20;
   }
   if ([theme length] && ![installed containsObject:theme])
   {
-    [popUp addItemWithTitle:[NSString stringWithFormat:@"%@ (not installed)", theme]];
+    /* nil: an image whose themes ProjectCenter doesn't know. */
+    [popUp addItemWithTitle:(installed ? [NSString stringWithFormat:@"%@ (not installed)", theme] : theme)];
     [[popUp lastItem] setRepresentedObject:theme];
   }
   item = [popUp indexOfItemWithRepresentedObject:[theme length] ? theme : @""];
@@ -526,7 +530,7 @@ static const CGFloat Margin = 20;
 
     if ([key isEqual:@"Theme"] && [control isKindOfClass:[NSPopUpButton class]])
     {
-      [self _fillThemePopUp:control selected:value];
+      [self _fillThemePopUp:control selected:value deployment:deployment];
     }
     else if ([control isKindOfClass:[NSPopUpButton class]])
     {

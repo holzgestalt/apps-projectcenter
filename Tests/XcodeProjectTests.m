@@ -585,8 +585,8 @@ static void TestDeployment(void)
         "LNX={isa=PBXNativeTarget;name=\"Sample Linux\";productName=Sample;buildConfigurationList=LL;"
         "productType=\"com.apple.product-type.application\";};"
         "LL={isa=XCConfigurationList;buildConfigurations=(LD, LR);};"
-        "LD={isa=XCBuildConfiguration;name=Debug;buildSettings={\n\t\t\t\tPRODUCT_NAME = Sample;\n\t\t\t\tSDKROOT = linux;\n\t\t\t};};"
-        "LR={isa=XCBuildConfiguration;name=Release;buildSettings={\n\t\t\t\tPRODUCT_NAME = Sample;\n\t\t\t\tSDKROOT = linux;\n\t\t\t};};"
+        "LD={isa=XCBuildConfiguration;name=Debug;buildSettings={\n\t\t\t\tPRODUCT_NAME = Sample;\n\t\t\t\tSDKROOT = gnustep;\n\t\t\t};};"
+        "LR={isa=XCBuildConfiguration;name=Release;buildSettings={\n\t\t\t\tPRODUCT_NAME = Sample;\n\t\t\t\tSDKROOT = gnustep;\n\t\t\t};};"
         "ROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}");
   /* A build script that makes the bundle where GNUSTEP_BUILD_DIR says. */
   Write(root, @"build.sh", @"for argument; do case \"$argument\" in GNUSTEP_BUILD_DIR=*) dir=${argument#*=};; esac; done\n"
@@ -611,7 +611,7 @@ static void TestDeployment(void)
   projectDict = [PCXcodeProject projectAtPath:bundle error:&error];
   Check(projectDict != nil, error);
 
-  /* Targets: SDKROOT = linux makes the Linux target. */
+  /* Targets: SDKROOT = gnustep makes the GNUstep (Linux) target. */
   overview = [PCXcodeProject overviewOfProjectAtPath:bundle error:&error];
   macTarget = [[overview objectForKey:@"Targets"] objectAtIndex:0];
   linuxTarget = [PCXcodeProject linuxTargetOfOverview:overview];
@@ -950,13 +950,17 @@ static void TestDeployment(void)
         "  info) exit 0 ;;\n"
         "  image)\n"
         "    for argument; do image=\"$argument\"; done\n"
-        "    [ -f \"$log.images\" ] && grep -qx \"$image\" \"$log.images\" && cat \"$log.version\" ;;\n"
+        "    label=version\n"
+        "    case \"$*\" in *projectcenter.themes*) label=themes ;; esac\n"
+        "    [ -f \"$log.images\" ] && grep -qx \"$image\" \"$log.images\" && cat \"$log.$label\" ;;\n"
         "  build)\n"
         "    for argument; do context=\"$argument\"; done\n"
         "    echo \"$*\" >> \"$log\"\n"
         "    [ -f \"$context/Dockerfile\" ] && [ -f \"$context/gnustep-image.sh\" ] && [ -f \"$context/sources/.keep\" ] || exit 1\n"
         "    [ -f \"$context/sources/libobjc2/README\" ] && [ ! -e \"$context/sources/libobjc2/.git\" ] || exit 1\n"
-        "    [ -f \"$context/sources/libdispatch/README\" ] || exit 1\n"
+        "    [ -f \"$context/sources/libdispatch/README\" ] && [ -f \"$context/themes/.keep\" ] || exit 1\n"
+        "    [ -z \"$EXPECT_THEME\" ] || [ -f \"$context/themes/$EXPECT_THEME/GNUmakefile\" ] || exit 1\n"
+        "    printf '%s\\n' \"$@\" | sed -n 's/^THEMES=//p' > \"$log.themes\"\n"
         "    sed -n 's/^LABEL org\\.gnustep\\.projectcenter\\.image=\"\\([0-9]*\\)\"$/\\1/p' \"$context/Dockerfile\" > \"$log.version\"\n"
         "    while [ $# -gt 0 ]; do [ \"$1\" = -t ] && echo \"$2\" >> \"$log.images\"; shift; done ;;\n"
         "  run)\n"
@@ -988,6 +992,7 @@ static void TestDeployment(void)
                [PCDeployment fileNameOfDeployment:boxed project:projectDict]]) == 0,
         @"the container made the tar.gz");
   Check(Shell([NSString stringWithFormat:@"grep -q \"^build --platform linux/arm64 --build-arg BASE=debian:trixie "
+               @"--build-arg THEME_URLS= --build-arg THEMES= "
                @"-t projectcenter-gnustep:debian-arm64 \" '%@/docker.log' && grep -q \"^run --rm --platform linux/arm64 \" "
                @"'%@/docker.log'", root, root]) == 0,
         [NSString stringWithFormat:@"the image is built once for its platform, then run: %@",
@@ -996,6 +1001,28 @@ static void TestDeployment(void)
   Check(Shell(text) == 0
         && Shell([NSString stringWithFormat:@"[ $(grep -c '^build ' '%@/docker.log') = 1 ]", root]) == 0,
         @"an image that is there is not built again");
+  {
+    /* Another theme (GNUstepThemes): its folder goes into the image's
+     * context, and the image with other themes is built again. */
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString       *themeFolder = [root stringByAppendingPathComponent:@"Themes/Neos"];
+    NSString       *themed;
+
+    Write(root, @"Themes/Neos/GNUmakefile", @"GNUSTEP_THEME_NAME = Neos\n");
+    [defaults setObject:@[themeFolder, @"https://example.com/themes/Aqua.git"] forKey:@"GNUstepThemes"];
+    themed = [PCDeployment writeArchiveScriptsForProject:projectDict deployments:@[boxed]
+                                                  folder:folder makeTool:@"/usr/bin/make" error:&error];
+    Check(Shell([NSString stringWithFormat:@"EXPECT_THEME=Neos PATH='%@':\"$PATH\" STANDIN_LOG='%@/docker.log' "
+                 @"GNUSTEP_SOURCES='%@/Sources' GNUSTEP_MAKEFILES='%@/Toolchain' /bin/sh '%@'",
+                 standIn, root, root, root, themed]) == 0
+          && Shell([NSString stringWithFormat:@"[ $(grep -c '^build ' '%@/docker.log') = 2 ] "
+                    @"&& grep -q -- '--build-arg THEME_URLS=https://example.com/themes/Aqua.git' '%@/docker.log'",
+                    root, root]) == 0,
+          [NSString stringWithFormat:@"other themes build the image again, with their folders and URLs: %@",
+           [NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:@"docker.log"]
+                                     encoding:NSUTF8StringEncoding error:NULL]]);
+    [defaults removeObjectForKey:@"GNUstepThemes"];
+  }
   Check(Shell([NSString stringWithFormat:@"PATH='%@':\"$PATH\" STANDIN_LOG='%@/docker.log' "
                @"GNUSTEP_MAKEFILES='%@/Missing' /bin/sh '%@' 2>&1 | grep -q 'error: GNUstep.sh not found'",
                standIn, root, root, script]) == 0,
@@ -1061,6 +1088,41 @@ static void TestCrossToolchain(void)
                                            project:nil] componentsJoinedByString:@" "]
            rangeOfString:@"Make Toolchain"].location != NSNotFound,
           @"a missing standard toolchain points to Make Toolchain...");
+  }
+  {
+    /* The themes of each platform's GNUstep, and the other themes that
+     * toolchains and ProjectCenter's image are built with. */
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString       *themeFolder = [toolchains stringByAppendingPathComponent:@"Sources/neos-theme"];
+    NSDictionary   *built = @{@"Kind": @"Debian", @"Architecture": @"arm64", @"Build": @"Toolchain",
+                              @"Toolchain": arm64};
+
+    Write(toolchains, @"Sources/neos-theme/GNUmakefile", @"include x\nGNUSTEP_THEME_NAME := Neos\n");
+    Write(arm64, @"sysroot/opt/gnustep/lib/pkgconfig/gnustep-theme-GTK4Native.pc", @"");
+    Write(arm64, @"sysroot/opt/gnustep/lib/pkgconfig/gnustep-theme-Classic.pc", @"");
+    Write(arm64, @"sysroot/opt/gnustep/lib/pkgconfig/gnustep-base.pc", @"");
+    [defaults setObject:@[@"  ", themeFolder, @"https://example.com/themes/Aqua.git", themeFolder]
+                 forKey:@"GNUstepThemes"];
+    Check([[PCDeployment themeSources] isEqual:(@[themeFolder, @"https://example.com/themes/Aqua.git"])],
+          @"GNUstepThemes: each source once");
+    Check([[PCDeployment nameOfThemeSource:themeFolder] isEqual:@"Neos"]
+          && [[PCDeployment nameOfThemeSource:@"https://example.com/themes/Aqua.git"] isEqual:@"Aqua"],
+          @"a theme's name, from its GNUmakefile or its URL");
+    Check([[PCDeployment themesForDeployment:built project:nil] isEqual:(@[@"Classic", @"GTK4Native"])],
+          [NSString stringWithFormat:@"a cross toolchain's themes, from its sysroot: %@",
+           [PCDeployment themesForDeployment:built project:nil]]);
+    Check([[PCDeployment themesForDeployment:@{@"Kind": @"Debian", @"Architecture": @"arm64", @"Build": @"Container"}
+                                     project:nil] isEqual:(@[@"Aqua", @"Classic", @"Default", @"GTK4Native", @"Neos"])]
+          && [PCDeployment themesForDeployment:@{@"Kind": @"Debian", @"Build": @"Container", @"Image": @"debian:trixie"}
+                                       project:nil] == nil
+          && [[PCDeployment themesForDeployment:@{@"Kind": @"macOS"} project:nil] count] == 0,
+          @"ProjectCenter's image has its themes and the other themes; another image's are unknown; macOS has none");
+    arguments = [PCDeployment makeToolchainArgumentsForDeployment:debian project:nil];
+    Check([[arguments componentsJoinedByString:@" "] rangeOfString:
+           [NSString stringWithFormat:@"--theme %@ --theme https://example.com/themes/Aqua.git %@", themeFolder, arm64]]
+          .location != NSNotFound,
+          [NSString stringWithFormat:@"make-toolchain.sh builds the other themes: %@", arguments]);
+    [defaults removeObjectForKey:@"GNUstepThemes"];
   }
   Write(arm64, @"GNUstep.sh", @"GNUSTEP_TOOLCHAIN=yes\n");
   if (!linuxHost)
@@ -1439,9 +1501,14 @@ static void TestTargetPlatform(void)
   Write(root, @"Sample.xcodeproj/project.pbxproj", project(@"\t\t\t\tSDKROOT = macosx;\n"));
   target = copyTarget();
   Check([[PCXcodeProject platformOfTarget:target] isEqual:@"macOS"], @"a duplicated target starts as a Mac target");
-  Check([PCXcodeProject setPlatform:@"Linux" ofTarget:target ofProjectAtPath:bundle error:&error], error);
+  Check([[PCXcodeProject platformOfTarget:@{@"Configurations": @[@{@"Settings": @{@"SDKROOT": @"linux"}}]}]
+         isEqual:@"macOS"]
+        && [[PCXcodeProject platformOfTarget:@{@"Configurations": @[@{@"Settings": @{@"SDKROOT": @"GNUstep"}}]}]
+            isEqual:@"gnustep"],
+        @"SDKROOT is macosx or gnustep: linux is not a platform");
+  Check([PCXcodeProject setPlatform:@"gnustep" ofTarget:target ofProjectAtPath:bundle error:&error], error);
   target = copyTarget();
-  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"Linux"]
+  Check([[PCXcodeProject platformOfTarget:target] isEqual:@"gnustep"]
         && [[PCXcodeProject buildSetting:@"SDKROOT" ofTarget:target] isEqual:@"gnustep"]
         && [[PCXcodeProject buildSetting:@"SUPPORTED_PLATFORMS" ofTarget:target] isEqual:@"gnustep"],
         @"GNUstep: SDKROOT and SUPPORTED_PLATFORMS are gnustep");
@@ -1454,13 +1521,14 @@ static void TestTargetPlatform(void)
         && [PCXcodeProject buildSetting:@"SDKROOT" ofTarget:target] == nil
         && [PCXcodeProject buildSetting:@"SUPPORTED_PLATFORMS" ofTarget:target] == nil,
         @"Mac: the target's SDKROOT and SUPPORTED_PLATFORMS are removed, the project's SDK applies");
-  Check(![PCXcodeProject setPlatform:@"Windows" ofTarget:target ofProjectAtPath:bundle error:&error] && [error length],
-        @"Windows can't be chosen yet");
+  Check(![PCXcodeProject setPlatform:@"Windows" ofTarget:target ofProjectAtPath:bundle error:&error] && [error length]
+        && ![PCXcodeProject setPlatform:@"Linux" ofTarget:target ofProjectAtPath:bundle error:&error],
+        @"Windows can't be chosen yet, and the GNUstep platform is named gnustep");
 
   /* Without macOS as the project's SDK, the Mac target names it. */
   Write(root, @"Sample.xcodeproj/project.pbxproj", project(@""));
   target = copyTarget();
-  Check([PCXcodeProject setPlatform:@"Linux" ofTarget:target ofProjectAtPath:bundle error:&error]
+  Check([PCXcodeProject setPlatform:@"gnustep" ofTarget:target ofProjectAtPath:bundle error:&error]
         && [PCXcodeProject setPlatform:@"macOS" ofTarget:copyTarget() ofProjectAtPath:bundle error:&error], error);
   Check([[PCXcodeProject buildSetting:@"SDKROOT" ofTarget:copyTarget()] isEqual:@"macosx"],
         @"Mac without a project SDK: SDKROOT = macosx");

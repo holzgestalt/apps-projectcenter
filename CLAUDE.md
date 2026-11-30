@@ -55,7 +55,7 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
   the project model, project window, navigator, builder, launcher and Xcode project reader
   (`PCXcodeProject`, `PCXcodeProjectEditor`, `PCNavigators`, `PCInterfaceEditor`).
   `PCDeployment` (Foundation only) holds the Deployment, kept as build settings of the targets
-  (a Mac target's `ARCHS`; a Linux target, `SDKROOT = linux`, has `GNUSTEP_DISTRIBUTIONS` and
+  (a Mac target's `ARCHS`; a Linux target, `SDKROOT = gnustep`, has `GNUSTEP_DISTRIBUTIONS` and
   `GNUSTEP_<DISTRIBUTION>_<SETTING>`, see `PCDeployment.h`), and writes the shell scripts that
   Archive (`PCProjectBuilder`) runs:
   `build/Deployment/archive.sh`, which builds and packages each platform natively, with a cross

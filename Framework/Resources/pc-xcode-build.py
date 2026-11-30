@@ -163,19 +163,21 @@ class Project:
 class Build:
     def __init__(self, args):
         self.args = args
-        self.theme = args.theme or os.environ.get('GNUSTEP_APPLICATION_THEME', 'GTK4Native')
+        # The theme the platform chose (ProjectCenter's Deployment); none
+        # links no theme, so the application's own default applies.
+        self.theme = args.theme or os.environ.get('GNUSTEP_APPLICATION_THEME') or None
         self.sdk = None
         # A theme that is not installed (as in a plain GNUstep, or Archive's
         # container) leaves the application with GNUstep's own look.
-        self.theme_package = 'gnustep-theme-' + self.theme
-        try:
-            installed = subprocess.run(['pkg-config', '--exists', self.theme_package]).returncode == 0
-        except FileNotFoundError:
-            installed = False
-        if not installed:
-            if args.theme or os.environ.get('GNUSTEP_APPLICATION_THEME'):
+        self.theme_package = 'gnustep-theme-' + self.theme if self.theme else None
+        if self.theme_package:
+            try:
+                installed = subprocess.run(['pkg-config', '--exists', self.theme_package]).returncode == 0
+            except FileNotFoundError:
+                installed = False
+            if not installed:
                 print(f'warning: the theme {self.theme} is not installed; building without it', file=sys.stderr)
-            self.theme_package = None
+                self.theme_package = None
         module = output(['pkg-config', '--variable=xcode_sdk', self.theme_package]) if self.theme_package else ''
         if module:
             spec = importlib.util.spec_from_file_location('theme_sdk', module)

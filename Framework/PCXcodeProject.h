@@ -44,9 +44,10 @@
               inFile:(NSString *)file
                error:(NSString **)error;
 
-/* Targets by platform: a target whose SDKROOT is linux (or windows) builds
- * for that system with GNUstep; any other target is a Mac target. The
- * target is an entry of +overviewOfProjectAtPath:error:. */
+/* Targets by platform: gnustep for a target whose SDKROOT or
+ * SUPPORTED_PLATFORMS is gnustep, which builds with GNUstep; macOS for any
+ * other (SDKROOT is only macosx or gnustep: the systems a GNUstep target is
+ * packaged for are its Deployment platforms). The target is an entry of +overviewOfProjectAtPath:error:. */
 + (NSString *)platformOfTarget:(NSDictionary *)target;
 /* The first Linux target of an overview, or nil. */
 + (NSDictionary *)linuxTargetOfOverview:(NSDictionary *)overview;
@@ -55,8 +56,8 @@
  * it. Only the target's own settings, not the project's. */
 + (NSString *)buildSetting:(NSString *)key ofTarget:(NSDictionary *)target;
 /* Makes a target build for a platform of +platformOfTarget:, in every
- * configuration: Linux (GNUstep) sets SDKROOT and SUPPORTED_PLATFORMS to
- * gnustep; macOS removes both, so the project's SDK applies, or sets
+ * configuration: gnustep sets SDKROOT and SUPPORTED_PLATFORMS to gnustep;
+ * macOS removes both, so the project's SDK applies, or sets
  * SDKROOT to macosx where the project has another. Other platforms are
  * refused. */
 + (BOOL)setPlatform:(NSString *)platform
@@ -101,6 +102,8 @@
 /* -installedThemes is looked up once and then remembered until this is
  * called, so a theme installed meanwhile is listed. */
 + (void)forgetInstalledThemes;
+/* The themes whose gnustep-theme-<Name>.pc is in the folders, sorted. */
++ (NSArray *)themesInPkgConfigFolders:(NSArray *)folders;
 /* Legacy bundle discovery, retained for older project metadata/tools. */
 + (NSArray *)themesInLibraries:(NSArray *)libraries;
 /* The theme a native Build and Run use: the Theme of the run target's

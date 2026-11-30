@@ -145,8 +145,8 @@ Settings and Build Phases on the right. Build Settings lists each setting per
 configuration, target values over project values. Settings that come only
 from `.xcconfig` files are not shown.
 
-For a target that builds with GNUstep (a Linux or Windows target, see
-Deployment below), Build Settings starts with a **GNUstep** section: options
+For a target that builds with GNUstep (`SDKROOT = gnustep`; the systems it
+is packaged for are its Deployment platforms, see below), Build Settings starts with a **GNUstep** section: options
 of ProjectCenter's compiler, always listed, with a checkbox for each
 configuration. The project row and Mac targets don't have it. A checked box
 sets the option's build setting to `YES` in that configuration of the
@@ -174,7 +174,11 @@ General is laid out in sections, as in Xcode. For a target:
   its SDK; choosing Mac removes them again, so the project's SDK applies (or
   sets `SDKROOT = macosx` where the project has another). To build an
   application for both, duplicate its target in Xcode and make the copy the
-  GNUstep target. Only applications and tools can be changed.
+  GNUstep target. Only applications and tools can be changed. `SDKROOT`
+  says only how a target is built, `macosx` or `gnustep`; any other value
+  (such as an old `linux`) makes a Mac target. The systems a GNUstep target
+  is made for (Debian, Fedora, a Linux tarball, later Windows) are its
+  Deployment platforms.
 - **Target**: its type and product name.
 - **Identity**: display name, bundle identifier, version and build, from the
   target's Info.plist or the build settings Xcode generates it from.
@@ -183,7 +187,7 @@ General is laid out in sections, as in Xcode. For a target:
 - **App Icon**, and **Frameworks and Libraries** (the libraries it links).
 - **Build**: configurations (with their base `.xcconfig` files),
   dependencies and an external target's build tool.
-- **GNUstep**, for the Linux target (one whose `SDKROOT` is `linux`), or
+- **GNUstep**, for the Linux target (one whose `SDKROOT` is `gnustep`), or
   without one for the target ProjectCenter builds: the build script and the
   executable. They can be edited here: a path is saved when you press Return
   or leave the field. With a Linux target they are its build settings
@@ -327,9 +331,11 @@ Where GNUstep is installed on the Mac, the Destination menu also has **My Mac
 
 The **Deployment** tab of the project editor (select the project row in the
 navigator, then a target) shows what **Archive** makes of the selected target.
-An application has a Mac target, which Xcode builds, and for GNUstep a Linux
-target: a target whose `SDKROOT` build setting is `linux`. Xcode shows that
-target as broken (it has no such SDK); the Mac targets are not affected.
+An application has a Mac target, which Xcode builds, and for GNUstep a
+GNUstep target (called the Linux target below): a target whose `SDKROOT`
+build setting is `gnustep`. Xcode shows that target as broken (it has no such
+SDK); the Mac targets are not affected. The systems it is packaged for are
+its platforms here, not its `SDKROOT`.
 
 - A **Mac target** has one entry, macOS, and one setting: **Architectures**,
   the target's `ARCHS` (Universal leaves it unset, so Xcode's standard
@@ -343,11 +349,34 @@ target as broken (it has no such SDK); the Mac targets are not affected.
   (`x86_64`, `aarch64` or both; This Computer leaves it unset). Archive
   packages each distribution once for every architecture.
 - **Theme**, in each GNUstep platform's Build section, is the GNUstep theme
-  the application is built with for that platform. The menu lists the
-  installed application providers (for example Default, Classic and
-  GTK4Native); **Application Default** links none, so the application's own
-  default applies. There is no Native: a Mac target, which Xcode builds, has
-  the native UI and no theme. Archive builds each platform with its theme
+  the application is built with for that platform. A theme is an appearance
+  provider, a static library that is linked into the application; it
+  installs `gnustep-theme-<Name>.pc`, which is how it is found. The menu
+  lists the themes of the GNUstep the platform builds with: for **Native**,
+  this computer's; for **Cross Toolchain**, the toolchain's (in its
+  `sysroot/opt/gnustep/lib/pkgconfig`); for **Container**, those that
+  ProjectCenter's image is built with (Default, Classic, GTK4Native and the
+  other themes below), and none for another image, whose themes ProjectCenter
+  doesn't know. A chosen theme that isn't there is shown as "not installed";
+  the build then warns and links none. **Application Default** links none,
+  so the application's own default applies (ProjectCenter's compiler no
+  longer falls back to GTK4Native). There is no Native: a Mac target, which
+  Xcode builds, has the native UI and no theme.
+- **Other themes**: toolchains and ProjectCenter's image have GTK4Native and
+  libs-gui's Default and Classic. Others are built into them from the
+  `GNUstepThemes` user default, a list of theme sources, each a folder or a
+  git URL:
+  `defaults write org.gnustep.ProjectCenter GNUstepThemes -array ~/Code/MyTheme https://example.com/OtherTheme.git`
+  (domain `ProjectCenter` for the GNUstep build). A theme is named by
+  `GNUSTEP_THEME_NAME` in its GNUmakefile (else its folder's name) and built
+  with libs-gui's `ThemeSupport/provider.make`; the libraries it needs must
+  be in the toolchain's sysroot or the image. **Make Toolchain…** passes
+  them to `make-toolchain.sh` (`--theme`); to add one to a toolchain that is
+  there, run its theme step again (`make-toolchain.sh --only theme --theme
+  SOURCE ...`). Archive builds ProjectCenter's image again when its themes
+  (its `org.gnustep.projectcenter.themes` label) are not the ones listed. For
+  Native, install the theme into this computer's GNUstep (`make install` in
+  its folder). Archive builds each platform with its theme
   (`--theme` for ProjectCenter's compiler, `GNUSTEP_APPLICATION_THEME` for a
   build script or make). A native Build and Run on this computer take the
   theme of the run target's platform for this system: Debian / Ubuntu on
@@ -367,8 +396,8 @@ was changed, such as `GNUSTEP_DEBIAN_MAINTAINER` (`DEBIAN`, `RPM`, or
 grey, mostly from the project (product name, version), and is not written.
 
 Archive makes the macOS archive for a Mac application in the selected scheme
-and packages the configured distributions of its Linux targets. A Windows
-target (`SDKROOT = windows`) is not supported yet.
+and packages the configured distributions of its Linux targets. The Windows
+platform can't be added to a target yet.
 
 | Platform | Makes | Built with |
 | --- | --- | --- |

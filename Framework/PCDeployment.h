@@ -19,7 +19,7 @@
  * platformOfTarget:]):
  * - A Mac target has one platform, macOS, whose only setting is the
  *   target's ARCHS (Architectures); the rest comes from the Xcode project.
- * - A Linux target (SDKROOT = linux) lists its distributions in
+ * - A Linux target (SDKROOT = gnustep) lists its distributions in
  *   GNUSTEP_DISTRIBUTIONS (Debian, RPM, Linux: words of Kind) and keeps each
  *   one's settings as GNUSTEP_<KIND>_<SETTING> (KIND being DEBIAN, RPM or
  *   TARBALL, SETTING the key in capitals: GNUSTEP_DEBIAN_PACKAGE_NAME).
@@ -82,6 +82,21 @@
 + (NSArray *)deploymentsOfProjectAtPath:(NSString *)path;
 /* The deployments for the targets that the toolbar scheme archives. */
 + (NSArray *)deploymentsForProject:(NSDictionary *)project scheme:(NSDictionary *)scheme;
+
+/* The themes a platform can be built with: those installed in the GNUstep
+ * its Build uses. Native: this computer's (+[PCXcodeProject
+ * installedThemes]); Cross Toolchain: the toolchain's, in
+ * sysroot/opt/gnustep/lib/pkgconfig; Container: what ProjectCenter's image
+ * is built with (Default, Classic, GTK4Native and +themeSources), nil for
+ * another image, whose themes are unknown. Sorted names. */
++ (NSArray *)themesForDeployment:(NSDictionary *)deployment project:(NSDictionary *)projectDict;
+/* The themes, besides GTK4Native, that make-toolchain.sh (--theme) and
+ * ProjectCenter's image build into the GNUstep they make: the
+ * GNUstepThemes user default, a list of source folders and git URLs. */
++ (NSArray *)themeSources;
+/* A theme source's name: GNUSTEP_THEME_NAME in its GNUmakefile, else its
+ * folder's name (a git URL's, without .git). */
++ (NSString *)nameOfThemeSource:(NSString *)source;
 
 /* The platform of the target that describes this computer's system, which a
  * native Build and Run take their settings (Theme) from: the kind of

@@ -15,6 +15,8 @@
 # The sources are those in /sources (copied into the image's build context
 # by archive.sh, from GNUSTEP_SOURCES); missing ones are cloned from the
 # *_URL variables (the theme from THEME_URL; THEME_URL= leaves it out).
+# Other themes (ProjectCenter's GNUstepThemes) are the folders in /themes,
+# and the git URLs in THEME_URLS, cloned there.
 # The library combo is ng-gnu-gnu, as build-gnustep.sh
 # builds it, so applications can use blocks, literals and ARC. libdispatch
 # (Grand Central Dispatch, which GTK4Native's Xcode SDK and libs-base use)
@@ -112,6 +114,23 @@ theme_source() {
   source_of GTK4Native "$THEME_URL" "${THEME_REF:-}"
 }
 
+# Builds and installs a theme provider's folder.
+build_theme() {
+  echo "== Building the theme in $1"
+  cd "$1"
+  if [ -f GNUmakefile ]; then
+    make -j "$JOBS"
+    make install
+  elif [ -x configure ]; then
+    ./configure
+    make -j "$JOBS"
+    make install
+  else
+    echo "error: $1 has neither a GNUmakefile nor a configure script" >&2
+    exit 1
+  fi
+}
+
 step_gnustep() {
   mkdir -p "$SOURCES"
   source_of libdispatch "$DISPATCH_URL" "${DISPATCH_REF:-}"
@@ -174,31 +193,30 @@ step_gnustep() {
 
   # The theme, built as build-gnustep.sh builds it.
   if [ -n "$theme" ]; then
-    echo "== Building the theme in $theme"
-    cd "$theme"
-    if [ -f GNUmakefile ]; then
-      make -j "$JOBS"
-      make install
-    elif [ -x configure ]; then
-      ./configure
-      make -j "$JOBS"
-      make install
-    else
-      echo "error: $theme has neither a GNUmakefile nor a configure script" >&2
-      exit 1
-    fi
-    # A theme provider installs gnustep-theme-<Name>.pc, which
-    # pc-xcode-build.py finds on PKG_CONFIG_PATH ($PREFIX/lib/pkgconfig).
-    pcs="$(find "$PREFIX" -name 'gnustep-theme-*.pc' ! -name 'gnustep-theme-Classic.pc' ! -name 'gnustep-theme-Default.pc')"
-    if [ -z "$pcs" ]; then
+    build_theme "$theme"
+    if [ -z "$(find "$PREFIX" -name 'gnustep-theme-*.pc' ! -name 'gnustep-theme-Classic.pc' ! -name 'gnustep-theme-Default.pc')" ]; then
       echo "error: building $theme installed no gnustep-theme-*.pc into $PREFIX" >&2
       exit 1
     fi
-    mkdir -p "$PREFIX/lib/pkgconfig"
-    for pc in $pcs; do
-      [ -e "$PREFIX/lib/pkgconfig/$(basename "$pc")" ] || ln -s "$pc" "$PREFIX/lib/pkgconfig/"
-    done
   fi
+  # The other themes.
+  mkdir -p /themes
+  for url in ${THEME_URLS:-}; do
+    name="$(basename "$url")"
+    name="${name%.git}"
+    [ -d "/themes/$name" ] || git clone --quiet --depth 1 "$url" "/themes/$name"
+  done
+  for extra in /themes/*; do
+    [ -d "$extra" ] || continue
+    build_theme "$extra"
+  done
+  rm -rf /themes
+  # A theme provider installs gnustep-theme-<Name>.pc, which
+  # pc-xcode-build.py finds on PKG_CONFIG_PATH ($PREFIX/lib/pkgconfig).
+  mkdir -p "$PREFIX/lib/pkgconfig"
+  for pc in $(find "$PREFIX" -name 'gnustep-theme-*.pc' ! -path "$PREFIX/lib/pkgconfig/*"); do
+    [ -e "$PREFIX/lib/pkgconfig/$(basename "$pc")" ] || ln -s "$pc" "$PREFIX/lib/pkgconfig/"
+  done
   cd /
   rm -rf "$SOURCES"
 }

@@ -722,7 +722,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
       NSString     *pathTip = (linuxTarget ? @"A path, relative to the folder of the .xcodeproj or absolute. "
                                @"Saved as a build setting of this target (GNUSTEP_BUILD_SCRIPT, GNUSTEP_EXECUTABLE)."
                                : @"A path, relative to the folder of the .xcodeproj or absolute. "
-                                 @"Saved in GNUstep/ProjectCenter.plist; a target with SDKROOT = linux "
+                                 @"Saved in GNUstep/ProjectCenter.plist; a target with SDKROOT = gnustep "
                                  @"keeps it as a build setting instead.");
 
       section(@"GNUstep");
