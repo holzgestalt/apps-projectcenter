@@ -176,6 +176,9 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
   return kind ? kind : @"";
 }
 
+@interface PCXcodeProjectEditor () <NSSplitViewDelegate>
+@end
+
 @implementation PCXcodeProjectEditor
 
 - (id)initWithProject:(PCProject *)aProject
@@ -242,27 +245,19 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
                                              selector:@selector(_sizeGeneralForm)
                                                  name:NSViewFrameDidChangeNotification
                                                object:[generalScroll contentView]];
-    /* The split view resizes its panes in proportion until it is in a
-     * window; then the target list gets its width once. */
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(_placeDivider:)
-                                                 name:NSViewFrameDidChangeNotification
-                                               object:splitView];
+    [splitView setDelegate:self];
   }
   return self;
 }
 
-- (void)_placeDivider:(NSNotification *)notification
+- (BOOL)splitView:(NSSplitView *)split shouldAdjustSizeOfSubview:(NSView *)subview
 {
-  if ([splitView window] == nil || NSWidth([splitView frame]) < 400) return;
-  [splitView setPosition:200 ofDividerAtIndex:0];
-  [[NSNotificationCenter defaultCenter] removeObserver:self
-                                                  name:NSViewFrameDidChangeNotification
-                                                object:splitView];
+  return subview != targetListArea;
 }
 
 - (void)dealloc
 {
+  [splitView setDelegate:nil];
   [settingsTable setDataSource:nil]; [settingsTable setDelegate:nil];
   [phasesTable setDataSource:nil]; [phasesTable setDelegate:nil];
   [frameworksTable setDataSource:nil]; [frameworksTable setDelegate:nil];

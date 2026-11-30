@@ -62,8 +62,9 @@
             <rect key="frame" x="0.0" y="0.0" width="800" height="500"/>
             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
             <subviews>
-                <splitView dividerStyle="thin" vertical="YES" translatesAutoresizingMaskIntoConstraints="NO" id="split1">
+                <splitView dividerStyle="thin" vertical="YES" id="split1">
                     <rect key="frame" x="0.0" y="0.0" width="800" height="500"/>
+                    <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                     <subviews>
                         <customView id="v1" userLabel="Targets">
                             <rect key="frame" x="0.0" y="0.0" width="200" height="500"/>
@@ -91,8 +92,9 @@
                                         <action selector="sectionChanged:" target="-2" id="c4"/>
                                     </connections>
                                 </segmentedControl>
-                                <tabView type="noTabsNoBorder" translatesAutoresizingMaskIntoConstraints="NO" id="tabs31">
+                                <tabView type="noTabsNoBorder" id="tabs31">
                                     <rect key="frame" x="0.0" y="0.0" width="599" height="460"/>
+                                    <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <font key="font" metaFont="system"/>
                                     <tabViewItems>
                                         <tabViewItem label="General" identifier="General" id="e37">
@@ -100,8 +102,9 @@
                                                 <rect key="frame" x="0.0" y="0.0" width="599" height="460"/>
                                                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                 <subviews>
-                                                    <scrollView borderType="none" autohidesScrollers="YES" horizontalLineScroll="10" horizontalPageScroll="10" verticalLineScroll="10" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" translatesAutoresizingMaskIntoConstraints="NO" id="e5">
+                                                    <scrollView borderType="none" autohidesScrollers="YES" horizontalLineScroll="10" horizontalPageScroll="10" verticalLineScroll="10" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" id="e5">
                                                         <rect key="frame" x="0.0" y="0.0" width="599" height="460"/>
+                                                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                         <clipView key="contentView" drawsBackground="NO" id="e6">
                                                             <rect key="frame" x="0.0" y="0.0" width="599" height="460"/>
                                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
@@ -116,12 +119,6 @@
                                                         </scroller>
                                                     </scrollView>
                                                 </subviews>
-                                                <constraints>
-                                                    <constraint firstItem="e5" firstAttribute="leading" secondItem="v36" secondAttribute="leading" id="k32"/>
-                                                    <constraint firstAttribute="trailing" secondItem="e5" secondAttribute="trailing" id="k33"/>
-                                                    <constraint firstItem="e5" firstAttribute="top" secondItem="v36" secondAttribute="top" id="k34"/>
-                                                    <constraint firstAttribute="bottom" secondItem="e5" secondAttribute="bottom" id="k35"/>
-                                                </constraints>
                                             </view>
                                         </tabViewItem>
                                         <tabViewItem label="Build Settings" identifier="Build Settings" id="e43">
@@ -262,19 +259,19 @@
                                                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                 <subviews>
                                                     <scrollView autohidesScrollers="YES" horizontalLineScroll="19" horizontalPageScroll="10" verticalLineScroll="19" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" translatesAutoresizingMaskIntoConstraints="NO" id="dp10">
-                                                        <rect key="frame" x="20" y="44" width="210" height="404"/>
+                                                        <rect key="frame" x="20" y="44" width="164" height="404"/>
                                                         <clipView key="contentView" id="dp12">
-                                                            <rect key="frame" x="1" y="1" width="208" height="402"/>
+                                                            <rect key="frame" x="1" y="1" width="162" height="402"/>
                                                             <autoresizingMask key="autoresizingMask"/>
                                                             <subviews>
                                                                 <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" columnAutoresizingStyle="lastColumnOnly" multipleSelection="NO" autosaveColumns="NO" headerView="dp13" id="dp11">
-                                                                    <rect key="frame" x="0.0" y="0.0" width="208" height="374"/>
+                                                                    <rect key="frame" x="0.0" y="0.0" width="162" height="374"/>
                                                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                                     <size key="intercellSpacing" width="3" height="2"/>
                                                                     <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                     <color key="gridColor" name="gridColor" catalog="System" colorSpace="catalog"/>
                                                                     <tableColumns>
-                                                                        <tableColumn identifier="Name" editable="NO" width="199" minWidth="40" maxWidth="1000" id="dp16">
+                                                                        <tableColumn identifier="Name" editable="NO" width="153" minWidth="40" maxWidth="1000" id="dp16">
                                                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" title="Deployment">
                                                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
                                                                                 <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
@@ -295,15 +292,15 @@
                                                             </subviews>
                                                         </clipView>
                                                         <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" horizontal="YES" id="dp08">
-                                                            <rect key="frame" x="1" y="387" width="208" height="16"/>
+                                                            <rect key="frame" x="1" y="387" width="162" height="16"/>
                                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMaxY="YES"/>
                                                         </scroller>
                                                         <scroller key="verticalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" horizontal="NO" id="dp09">
-                                                            <rect key="frame" x="193" y="29" width="16" height="374"/>
+                                                            <rect key="frame" x="147" y="29" width="16" height="374"/>
                                                             <autoresizingMask key="autoresizingMask" flexibleMinX="YES" heightSizable="YES"/>
                                                         </scroller>
                                                         <tableHeaderView key="headerView" wantsLayer="YES" id="dp13">
-                                                            <rect key="frame" x="0.0" y="0.0" width="208" height="28"/>
+                                                            <rect key="frame" x="0.0" y="0.0" width="162" height="28"/>
                                                             <autoresizingMask key="autoresizingMask"/>
                                                         </tableHeaderView>
                                                     </scrollView>
@@ -339,23 +336,23 @@
                                                         </connections>
                                                     </button>
                                                     <scrollView borderType="none" autohidesScrollers="YES" horizontalLineScroll="10" horizontalPageScroll="10" verticalLineScroll="10" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" translatesAutoresizingMaskIntoConstraints="NO" id="dp60">
-                                                        <rect key="frame" x="238" y="44" width="361" height="404"/>
+                                                        <rect key="frame" x="192" y="44" width="407" height="404"/>
                                                         <clipView key="contentView" drawsBackground="NO" id="dp61">
-                                                            <rect key="frame" x="0.0" y="0.0" width="361" height="404"/>
+                                                            <rect key="frame" x="0.0" y="0.0" width="407" height="404"/>
                                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                         </clipView>
                                                         <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" horizontal="YES" id="dp62">
-                                                            <rect key="frame" x="0.0" y="388" width="361" height="16"/>
+                                                            <rect key="frame" x="0.0" y="388" width="407" height="16"/>
                                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMaxY="YES"/>
                                                         </scroller>
                                                         <scroller key="verticalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" horizontal="NO" id="dp63">
-                                                            <rect key="frame" x="345" y="0.0" width="16" height="404"/>
+                                                            <rect key="frame" x="391" y="0.0" width="16" height="404"/>
                                                             <autoresizingMask key="autoresizingMask" flexibleMinX="YES" heightSizable="YES"/>
                                                         </scroller>
                                                     </scrollView>
                                                     <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="dp40">
                                                         <rect key="frame" x="112" y="14" width="474" height="16"/>
-                                                        <textFieldCell key="cell" selectable="YES" title="Status" id="dp41">
+                                                        <textFieldCell key="cell" selectable="YES" lineBreakMode="truncatingTail" title="Status" id="dp41">
                                                             <font key="font" metaFont="smallSystem"/>
                                                             <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
                                                             <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -365,7 +362,7 @@
                                                 <constraints>
                                                     <constraint firstItem="dp10" firstAttribute="leading" secondItem="dp81" secondAttribute="leading" constant="20" id="dpk1"/>
                                                     <constraint firstItem="dp10" firstAttribute="top" secondItem="dp81" secondAttribute="top" constant="12" id="dpk2"/>
-                                                    <constraint firstItem="dp10" firstAttribute="width" constant="210" id="dpk3"/>
+                                                    <constraint firstItem="dp10" firstAttribute="width" constant="164" id="dpk3"/>
                                                     <constraint firstItem="dp20" firstAttribute="top" secondItem="dp10" secondAttribute="bottom" constant="12" id="dpk4"/>
                                                     <constraint firstItem="dp20" firstAttribute="leading" secondItem="dp10" secondAttribute="leading" id="dpk5"/>
                                                     <constraint firstAttribute="bottom" secondItem="dp20" secondAttribute="bottom" constant="12" id="dpk6"/>
@@ -387,11 +384,7 @@
                             <constraints>
                                 <constraint firstItem="e2" firstAttribute="top" secondItem="pane1" secondAttribute="top" constant="8" id="kp1"/>
                                 <constraint firstItem="e2" firstAttribute="height" constant="24" id="kp7"/>
-                                <constraint firstItem="e2" firstAttribute="centerX" secondItem="tabs31" secondAttribute="centerX" id="kp2"/>
-                                <constraint firstItem="tabs31" firstAttribute="leading" secondItem="pane1" secondAttribute="leading" id="kp3"/>
-                                <constraint firstAttribute="trailing" secondItem="tabs31" secondAttribute="trailing" id="kp4"/>
-                                <constraint firstItem="tabs31" firstAttribute="top" secondItem="e2" secondAttribute="bottom" constant="8" id="kp5"/>
-                                <constraint firstAttribute="bottom" secondItem="tabs31" secondAttribute="bottom" id="kp6"/>
+                                <constraint firstItem="e2" firstAttribute="centerX" secondItem="pane1" secondAttribute="centerX" id="kp2"/>
                             </constraints>
                         </customView>
                     </subviews>
@@ -401,12 +394,6 @@
                     </holdingPriorities>
                 </splitView>
             </subviews>
-            <constraints>
-                <constraint firstItem="split1" firstAttribute="leading" secondItem="v60" secondAttribute="leading" id="ks1"/>
-                <constraint firstAttribute="trailing" secondItem="split1" secondAttribute="trailing" id="ks2"/>
-                <constraint firstItem="split1" firstAttribute="top" secondItem="v60" secondAttribute="top" id="ks3"/>
-                <constraint firstAttribute="bottom" secondItem="split1" secondAttribute="bottom" id="ks4"/>
-            </constraints>
             <point key="canvasLocation" x="139" y="154"/>
         </customView>
         <customView id="v160" userLabel="Project Form">

@@ -32,15 +32,14 @@
 }
 @end
 
-static const CGFloat LabelWidth = 150;
-static const CGFloat Margin = 20;
+static const CGFloat FormMargin = 12;
+static const CGFloat FieldSpacing = 8;
 
 @implementation PCDeploymentEditor
 
 - (void)awakeFromNib
 {
-  form = [[PCDeploymentForm alloc] initWithFrame:NSMakeRect(0, 0, [formScroll contentSize].width, 100)];
-  [form setAutoresizingMask:NSViewWidthSizable];
+  form = [[PCDeploymentForm alloc] initWithFrame:NSZeroRect];
   [formScroll setDocumentView:form];
   [[formScroll contentView] setPostsFrameChangedNotifications:YES];
   [[NSNotificationCenter defaultCenter] addObserver:self
@@ -48,6 +47,7 @@ static const CGFloat Margin = 20;
                                                name:NSViewFrameDidChangeNotification
                                              object:[formScroll contentView]];
   controls = [[NSMutableDictionary alloc] init];
+  formRows = [[NSMutableArray alloc] init];
   deployments = [[NSMutableArray alloc] init];
   [platformsTable setTarget:self];
   /* Make Toolchain... is enabled while the builder is free. */
@@ -72,7 +72,7 @@ static const CGFloat Margin = 20;
   }
   [controls release];
   [deployments release];
-  [fields release];
+  [formRows release];
   [form release];
   [target release];
   [super dealloc];
@@ -337,9 +337,9 @@ static const CGFloat Margin = 20;
 
 // --- The form
 
-- (NSTextField *)_labelWithTitle:(NSString *)title frame:(NSRect)frame
+- (NSTextField *)_labelWithTitle:(NSString *)title
 {
-  NSTextField *label = [[[NSTextField alloc] initWithFrame:frame] autorelease];
+  NSTextField *label = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
 
   [label setStringValue:title];
   [label setEditable:NO];
@@ -355,21 +355,19 @@ static const CGFloat Margin = 20;
   NSInteger    index = [self selectedIndex];
   NSDictionary *deployment = index >= 0 && index < (NSInteger)[deployments count]
   ? [deployments objectAtIndex:index] : nil;
-  CGFloat      width = [formScroll contentSize].width;
-  CGFloat      y = 12;
-  BOOL         first = YES;
+  NSArray      *fields = deployment ? [PCDeployment fieldsForKind:[deployment objectForKey:@"Kind"]] : nil;
 
   for (id control in [controls allValues])
   {
     if ([control isKindOfClass:[NSTextField class]]) [control setDelegate:nil];
   }
   [controls removeAllObjects];
+  [formRows removeAllObjects];
   makeToolchainButton = nil;
   while ([[form subviews] count])
   {
     [[[form subviews] lastObject] removeFromSuperview];
   }
-  ASSIGN(fields, deployment ? [PCDeployment fieldsForKind:[deployment objectForKey:@"Kind"]] : nil);
   [removeButton setEnabled:(deployment != nil)];
 
   if (deployment == nil)
@@ -382,19 +380,16 @@ static const CGFloat Margin = 20;
                          ? ([deployments count] ? @"Select a distribution to see its settings."
                             : @"Add a distribution with + for each system Archive packages the application for.")
                          : @"This target is not built for macOS or Linux.");
-    NSTextField *note = [self _labelWithTitle:text
-                                        frame:NSMakeRect(Margin, y, width - 2 * Margin, 51)];
-
-    [note setAutoresizingMask:NSViewWidthSizable];
+    NSTextField *note = [self _labelWithTitle:text];
+    [[note cell] setWraps:YES];
     [form addSubview:note];
-    y += 57;
+    [formRows addObject:@[note]];
   }
   for (NSDictionary *field in fields)
   {
     NSString *section = [field objectForKey:@"Section"];
     NSString *type = [field objectForKey:@"Type"];
     NSString *key = [field objectForKey:@"Key"];
-    NSRect   controlFrame = NSMakeRect(Margin + LabelWidth + 8, y, width - LabelWidth - 2 * Margin - 8, 22);
     id       control;
 
     if (section)
@@ -402,28 +397,19 @@ static const CGFloat Margin = 20;
       NSTextField *title;
       NSBox       *separator;
 
-      y += first ? 0 : 10;
-      first = NO;
-      title = [self _labelWithTitle:section frame:NSMakeRect(Margin, y, width - 2 * Margin, 17)];
+      title = [self _labelWithTitle:section];
       [title setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
-      [title setAutoresizingMask:NSViewWidthSizable];
       [form addSubview:title];
-      separator = [[[NSBox alloc] initWithFrame:NSMakeRect(Margin, y + 20, width - 2 * Margin, 1)] autorelease];
+      separator = [[[NSBox alloc] initWithFrame:NSZeroRect] autorelease];
       [separator setBoxType:NSBoxSeparator];
-      [separator setAutoresizingMask:NSViewWidthSizable];
       [form addSubview:separator];
-      y += 30;
+      [formRows addObject:@[title, separator]];
       continue;
     }
-    if ([type isEqual:@"Theme"])
+    if ([type isEqual:@"Choice"] || [type isEqual:@"Theme"])
     {
-      /* Filled with the installed themes by -_updateForm. */
-      control = [[[NSPopUpButton alloc] initWithFrame:NSInsetRect(controlFrame, -2, -2) pullsDown:NO] autorelease];
-      [control setAction:@selector(_choiceChanged:)];
-    }
-    else if ([type isEqual:@"Choice"])
-    {
-      control = [[[NSPopUpButton alloc] initWithFrame:NSInsetRect(controlFrame, -2, -2) pullsDown:NO] autorelease];
+      control = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
+      /* The Theme menu is filled with the installed themes by -_updateForm. */
       for (NSArray *choice in [field objectForKey:@"Choices"])
       {
         [control addItemWithTitle:[choice objectAtIndex:0]];
@@ -433,54 +419,48 @@ static const CGFloat Margin = 20;
     }
     else if ([type isEqual:@"Check"])
     {
-      control = [[[NSButton alloc] initWithFrame:controlFrame] autorelease];
+      control = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
       [control setButtonType:NSSwitchButton];
       [control setTitle:@""];
       [control setAction:@selector(_checkChanged:)];
     }
     else
     {
-      if ([key isEqual:@"Toolchain"])
-      {
-        /* Make Toolchain... right of the field. */
-        NSRect buttonFrame = controlFrame;
-
-        buttonFrame.size.width = 140;
-        controlFrame.size.width -= NSWidth(buttonFrame) + 8;
-        buttonFrame.origin.x = NSMaxX(controlFrame) + 8;
-        makeToolchainButton = [[[NSButton alloc] initWithFrame:NSInsetRect(buttonFrame, 0, -3)] autorelease];
-        [makeToolchainButton setButtonType:NSMomentaryPushInButton];
-        [makeToolchainButton setBezelStyle:NSRoundedBezelStyle];
-        [makeToolchainButton setTitle:@"Make Toolchain…"];
-        [makeToolchainButton setTarget:self];
-        [makeToolchainButton setAction:@selector(makeToolchain:)];
-        [makeToolchainButton setAutoresizingMask:NSViewMinXMargin];
-        [makeToolchainButton setToolTip:@"Makes a GNUstep cross toolchain for this platform in "
-                             @"~/gnustep-toolchains (make-toolchain.sh): Debian's or Fedora's packages and "
-                             @"GNUstep built for them, without Docker."];
-        [form addSubview:makeToolchainButton];
-      }
-      control = [[[NSTextField alloc] initWithFrame:controlFrame] autorelease];
+      control = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
       [(NSTextField *)control setDelegate:(id)self];
       [control setAction:@selector(_textChanged:)];
     }
     [control setTarget:self];
-    [control setAutoresizingMask:NSViewWidthSizable];
     [control setToolTip:[field objectForKey:@"Help"]];
     [form addSubview:control];
     [controls setObject:control forKey:key];
 
-    control = [self _labelWithTitle:[field objectForKey:@"Title"]
-                              frame:NSMakeRect(Margin, y + 3, LabelWidth, 17)];
-    [control setAlignment:NSRightTextAlignment];
-    [control setToolTip:[field objectForKey:@"Help"]];
-    [form addSubview:control];
-    y += 30;
+    NSTextField *label = [self _labelWithTitle:[field objectForKey:@"Title"]];
+    [label setToolTip:[field objectForKey:@"Help"]];
+    [form addSubview:label];
+    if ([key isEqual:@"Toolchain"])
+    {
+      makeToolchainButton = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
+      [makeToolchainButton setButtonType:NSMomentaryPushInButton];
+      [makeToolchainButton setBezelStyle:NSRoundedBezelStyle];
+      [makeToolchainButton setTitle:@"Make Toolchain…"];
+      [makeToolchainButton setTarget:self];
+      [makeToolchainButton setAction:@selector(makeToolchain:)];
+      [makeToolchainButton setToolTip:@"Makes a GNUstep cross toolchain for this platform in "
+                           @"~/gnustep-toolchains (make-toolchain.sh): Debian's or Fedora's packages and "
+                           @"GNUstep built for them, without Docker."];
+      [form addSubview:makeToolchainButton];
+      [formRows addObject:@[label, control, makeToolchainButton]];
+    }
+    else
+    {
+      [formRows addObject:@[label, control]];
+    }
   }
-  [form setFrameSize:NSMakeSize(width, MAX(y + 12, [formScroll contentSize].height))];
+  [self _updateForm];
+  [self _sizeForm];
   [[formScroll contentView] scrollToPoint:NSZeroPoint];
   [formScroll reflectScrolledClipView:[formScroll contentView]];
-  [self _updateForm];
 }
 
 /* Application Default (empty: no theme), then the themes the platform's
@@ -565,18 +545,19 @@ static const CGFloat Margin = 20;
      && ![builder isBuilding] && ![builder isCleaning]];
   }
 
-	if (deployment == nil) {
-		[statusField setStringValue:@""];
-		[statusField setToolTip:nil];
-		return;
-	}
+  if (deployment == nil)
+  {
+    [statusField setStringValue:@""];
+    [statusField setToolTip:nil];
+    return;
+  }
   problems = [PCDeployment problemsWithDeployment:deployment project:projectDict];
   if ([problems count] == 0)
   {
     [statusField setStringValue:[NSString stringWithFormat:@"Ready: Archive makes %@.",
                                  [PCDeployment fileNameOfDeployment:deployment project:projectDict]]];
     [statusField setTextColor:[NSColor disabledControlTextColor]];
-    [statusField setToolTip:nil];
+    [statusField setToolTip:[statusField stringValue]];
   }
   else
   {
@@ -588,9 +569,77 @@ static const CGFloat Margin = 20;
 
 - (void)_sizeForm
 {
-  CGFloat width = [formScroll contentSize].width;
+  NSSize  viewport = [formScroll contentSize];
+  CGFloat width = MAX(0, viewport.width - 2 * FormMargin);
+  CGFloat labelWidth = 0;
+  CGFloat preferredFieldWidth = 155;
+  CGFloat y = FormMargin;
 
-  [form setFrameSize:NSMakeSize(width, MAX(NSHeight([form frame]), [formScroll contentSize].height))];
+  for (NSArray *row in formRows)
+  {
+    if ([row count] < 2) continue;
+    NSTextField *label = [row objectAtIndex:0];
+    NSView *part = [row objectAtIndex:1];
+
+    if ([part isKindOfClass:[NSControl class]])
+      labelWidth = MAX(labelWidth, ceil([[label cell] cellSize].width));
+    if ([part isKindOfClass:[NSPopUpButton class]])
+      preferredFieldWidth = MAX(preferredFieldWidth, MIN(250, ceil([[(NSPopUpButton *)part cell] cellSize].width)));
+  }
+  BOOL stacked = width - labelWidth - FieldSpacing < preferredFieldWidth;
+  for (NSArray *row in formRows)
+  {
+    NSTextField *label = [row objectAtIndex:0];
+    CGFloat labelHeight = MAX(17, ceil([[label cell] cellSize].height));
+
+    if ([row count] == 1)
+    {
+      NSRect text = [[label attributedStringValue] boundingRectWithSize:NSMakeSize(MAX(1, width - 4), CGFLOAT_MAX)
+                                                               options:NSStringDrawingUsesLineFragmentOrigin];
+      labelHeight = MAX(labelHeight, ceil(NSHeight(text)) + 4);
+      [label setFrame:NSMakeRect(FormMargin, y, width, labelHeight)];
+      y += labelHeight;
+      continue;
+    }
+
+    NSView *part = [row objectAtIndex:1];
+    if ([part isKindOfClass:[NSBox class]])
+    {
+      if (y > FormMargin) y += FieldSpacing;
+      [label setFrame:NSMakeRect(FormMargin, y, width, labelHeight)];
+      [part setFrame:NSMakeRect(FormMargin, y + labelHeight + 3, width, 1)];
+      y += labelHeight + 12;
+      continue;
+    }
+
+    NSControl *control = (NSControl *)part;
+    CGFloat fieldX = stacked ? FormMargin : FormMargin + labelWidth + FieldSpacing;
+    CGFloat fieldWidth = stacked ? width : width - labelWidth - FieldSpacing;
+    CGFloat fieldHeight = MAX(22, ceil([[control cell] cellSize].height));
+    NSButton *button = [row count] == 3 ? [row objectAtIndex:2] : nil;
+    NSSize buttonSize = button ? [[button cell] cellSize] : NSZeroSize;
+    CGFloat buttonWidth = MIN(fieldWidth, MAX(140, ceil(buttonSize.width)));
+    BOOL inlineButton = button && fieldWidth >= buttonWidth + FieldSpacing + 128;
+    CGFloat buttonHeight = MAX(28, ceil(buttonSize.height));
+    CGFloat rowHeight = inlineButton ? MAX(fieldHeight, buttonHeight) : fieldHeight;
+
+    if (!stacked) rowHeight = MAX(rowHeight, labelHeight);
+    [label setAlignment:stacked ? NSLeftTextAlignment : NSRightTextAlignment];
+    [label setFrame:NSMakeRect(FormMargin, stacked ? y : y + floor((rowHeight - labelHeight) / 2),
+                               stacked ? width : labelWidth, labelHeight)];
+    if (stacked) y += labelHeight + 2;
+    [control setFrame:NSMakeRect(fieldX, y + floor((rowHeight - fieldHeight) / 2),
+                                 inlineButton ? fieldWidth - buttonWidth - FieldSpacing : fieldWidth, fieldHeight)];
+    if (button)
+    {
+      [button setFrame:NSMakeRect(inlineButton ? fieldX + fieldWidth - buttonWidth : fieldX,
+                                  inlineButton ? y + floor((rowHeight - buttonHeight) / 2) : y + rowHeight + FieldSpacing,
+                                  buttonWidth, buttonHeight)];
+      if (!inlineButton) rowHeight += FieldSpacing + buttonHeight;
+    }
+    y += rowHeight + FieldSpacing;
+  }
+  [form setFrameSize:NSMakeSize(viewport.width, MAX(y + FormMargin, viewport.height))];
 }
 
 - (NSString *)_keyOfControl:(id)control

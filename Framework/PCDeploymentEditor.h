@@ -29,7 +29,7 @@
   id                  owner;       // not retained
   NSDictionary        *target;      // an overview entry, or nil
   NSMutableArray      *deployments; // NSMutableDictionary each
-  NSArray             *fields;      // of the selected platform
+  NSMutableArray      *formRows;    // label, followed by its rule or controls
   NSMutableDictionary *controls;    // setting key -> control of the form
   NSView              *form;        // the form scroll view's document
   NSButton            *makeToolchainButton; // next to Toolchain, in the form
