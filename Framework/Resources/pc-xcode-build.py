@@ -35,6 +35,107 @@ GNUSTEP_OPTIONS = {
 }
 
 
+# Apple's TargetConditionals.h, which Xcode projects import (often in their
+# prefix header) and GNUstep doesn't have: a GNUstep build is no Apple
+# platform. It comes after every other include folder (-idirafter), so a
+# theme's or the system's own header is used where there is one.
+TARGET_CONDITIONALS = """\
+/* TargetConditionals.h for GNUstep: written by ProjectCenter's compiler. */
+#ifndef PC_TARGET_CONDITIONALS_H
+#define PC_TARGET_CONDITIONALS_H
+#ifndef TARGET_OS_MAC
+#define TARGET_OS_MAC 0
+#endif
+#ifndef TARGET_OS_OSX
+#define TARGET_OS_OSX 0
+#endif
+#ifndef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 0
+#endif
+#ifndef TARGET_OS_IOS
+#define TARGET_OS_IOS 0
+#endif
+#ifndef TARGET_OS_MACCATALYST
+#define TARGET_OS_MACCATALYST 0
+#endif
+#ifndef TARGET_OS_TV
+#define TARGET_OS_TV 0
+#endif
+#ifndef TARGET_OS_WATCH
+#define TARGET_OS_WATCH 0
+#endif
+#ifndef TARGET_OS_VISION
+#define TARGET_OS_VISION 0
+#endif
+#ifndef TARGET_OS_EMBEDDED
+#define TARGET_OS_EMBEDDED 0
+#endif
+#ifndef TARGET_OS_SIMULATOR
+#define TARGET_OS_SIMULATOR 0
+#endif
+#ifndef TARGET_IPHONE_SIMULATOR
+#define TARGET_IPHONE_SIMULATOR 0
+#endif
+#ifndef TARGET_OS_LINUX
+#if defined(__linux__)
+#define TARGET_OS_LINUX 1
+#else
+#define TARGET_OS_LINUX 0
+#endif
+#endif
+#ifndef TARGET_OS_WIN32
+#if defined(_WIN32)
+#define TARGET_OS_WIN32 1
+#else
+#define TARGET_OS_WIN32 0
+#endif
+#endif
+#ifndef TARGET_OS_WINDOWS
+#define TARGET_OS_WINDOWS TARGET_OS_WIN32
+#endif
+#ifndef TARGET_OS_UNIX
+#define TARGET_OS_UNIX (!TARGET_OS_WIN32)
+#endif
+#ifndef TARGET_CPU_ARM64
+#if defined(__aarch64__)
+#define TARGET_CPU_ARM64 1
+#else
+#define TARGET_CPU_ARM64 0
+#endif
+#endif
+#ifndef TARGET_CPU_X86_64
+#if defined(__x86_64__)
+#define TARGET_CPU_X86_64 1
+#else
+#define TARGET_CPU_X86_64 0
+#endif
+#endif
+#ifndef TARGET_RT_64_BIT
+#if defined(__LP64__) || defined(_WIN64)
+#define TARGET_RT_64_BIT 1
+#else
+#define TARGET_RT_64_BIT 0
+#endif
+#endif
+#ifndef TARGET_RT_LITTLE_ENDIAN
+#define TARGET_RT_LITTLE_ENDIAN (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#endif
+#ifndef TARGET_RT_BIG_ENDIAN
+#define TARGET_RT_BIG_ENDIAN (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#endif
+#endif
+"""
+
+
+def compatibility_headers(folder):
+    """The folder of TargetConditionals.h, written there when it changed."""
+    folder.mkdir(parents=True, exist_ok=True)
+    header = folder / 'TargetConditionals.h'
+    if not header.is_file() or header.read_text() != TARGET_CONDITIONALS:
+        header.write_text(TARGET_CONDITIONALS)
+    return folder
+
+
 def posix_path(path):
     if path is None or not WINDOWS:
         return path
@@ -322,6 +423,7 @@ class Build:
             common += ['-DNS_BLOCK_ASSERTIONS']
         sdk_flags = self.sdk.compiler_flags() if self.sdk else []
         common += sdk_flags
+        common += ['-idirafter', str(compatibility_headers(self.build_dir / 'Compatibility'))]
         common += self.option_flags
         common += ['-O' + str(settings.get('GCC_OPTIMIZATION_LEVEL', '0'))]
         entries = [(project.paths[fileid], flags) for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
