@@ -775,8 +775,12 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
   lastEL = ELNone;
   nextEL = ELNone;
   lastIndentString = @"";
-	NSArray *targets = [[NSOrderedSet orderedSetWithArray:[ready valueForKey:@"Target"]] array];
-	[self _setTargetDescription:[targets componentsJoinedByString:@", "]];
+  NSMutableOrderedSet *targets = [NSMutableOrderedSet orderedSet];
+  for (PCDeployment *deployment in ready)
+  {
+    if ([[deployment targetName] length]) [targets addObject:[deployment targetName]];
+  }
+  [self _setTargetDescription:[[targets array] componentsJoinedByString:@", "]];
   buildStatus = @"Archiving…";
   [buildStatusTarget setString:@"Archive"];
   [buildButton setState:NSOnState];
