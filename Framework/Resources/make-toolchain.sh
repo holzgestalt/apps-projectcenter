@@ -17,7 +17,8 @@
 #                       tools-make, libs-base, libs-gui, libs-back and a
 #                       gtk4native* theme), default $GNUSTEP_SOURCES; the
 #                       missing ones (all, without a folder) are cloned,
-#                       from holzgestalt where it has a fork
+#                       from holzgestalt where it has a fork; with Swift,
+#                       libs-swift is cloned into DIR, to be kept
 #     --no-fetch        build the sources in --sources as they are: without
 #                       it, each one that is a git checkout first fetches
 #                       its remotes and fast-forwards its branch (not one
@@ -28,8 +29,14 @@
 #                       GTK4Native: a folder (built as it is) or a git URL
 #                       (cloned); repeat it for more. ProjectCenter passes
 #                       the GNUstepThemes user default
+#     --swift           install Swift: this computer's swiftc (Xcode's on a
+#                       Mac) with swift.org's Linux runtime of its version,
+#                       downloaded once (about 1.1 GB) into the toolchains'
+#                       folder, swift/<version>-<platform>, and checked with
+#                       swift.org's PGP key (needs gpg: brew install gnupg)
 #     --swift-compiler PATH  install Swift using this host swiftc
 #     --swift-resources DIR  matching target Linux usr/lib/swift directory
+#                       (instead of the download)
 #     --swift-objc-interop  use a compiler and runtime with native GNUstep interop
 #     --from STEP       start at a step: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-gui,
@@ -79,6 +86,7 @@ RELEASE=""
 SOURCES="${GNUSTEP_SOURCES:-}"
 THEME=1
 THEME_SOURCES=""
+SWIFT=${GNUSTEP_SWIFT:-no}
 SWIFT_COMPILER="${GNUSTEP_SWIFTC:-}"
 SWIFT_RESOURCES="${GNUSTEP_SWIFT_RESOURCES:-}"
 SWIFT_OBJC_INTEROP=${GNUSTEP_SWIFT_OBJC_INTEROP:-no}
@@ -98,6 +106,7 @@ while [ $# -gt 0 ]; do
     --no-theme) THEME=0; shift ;;
     --theme) THEME_SOURCES="$THEME_SOURCES
 $2"; shift 2 ;;
+    --swift) SWIFT=yes; shift ;;
     --swift-compiler) SWIFT_COMPILER="$2"; shift 2 ;;
     --swift-resources) SWIFT_RESOURCES="$2"; shift 2 ;;
     --swift-objc-interop) SWIFT_OBJC_INTEROP=yes; shift ;;
@@ -140,6 +149,8 @@ mkdir -p "$DEST"
 DEST="$(cd "$DEST" && pwd)"
 SYSROOT="$DEST/sysroot"
 WORK="$DEST/build"
+# Swift's Linux runtimes, shared by the toolchains in the same folder.
+SWIFT_CACHE="${GNUSTEP_SWIFT_CACHE:-$(dirname "$DEST")/swift}"
 LOGS="$DEST/logs"
 mkdir -p "$WORK" "$LOGS" "$DEST/bin"
 
@@ -228,16 +239,144 @@ LIBS_BACK_URL=https://github.com/gnustep/libs-back.git
 LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 
+# Whether the Swift step installs Swift: with --swift, a host compiler or
+# resources given, or --from swift; else only on Linux for its own
+# processor.
+swift_configured() {
+  [ "$SWIFT" = yes ] || [ -n "$SWIFT_COMPILER$SWIFT_RESOURCES" ] || [ "$SWIFT_OBJC_INTEROP" = yes ] \
+    || [ "$FROM" = swift ] || [ "$(uname -s):$(uname -m)" = "Linux:$PROCESSOR" ]
+}
+
+# The host's Swift compiler: --swift-compiler, else Xcode's on a Mac, else
+# the one on the PATH.
+swift_host_compiler() {
+  if [ -n "$SWIFT_COMPILER" ]; then tool "$SWIFT_COMPILER"; return; fi
+  if [ "$(uname -s)" = Darwin ] && xcrun --find swiftc 2>/dev/null; then return 0; fi
+  tool swiftc
+}
+
+# A compiler's Swift version, 6.4.2 of "Apple Swift version 6.4.2 (...)";
+# nothing for a development snapshot, which has no release.
+swift_version() {
+  "$1" --version 2>/dev/null | sed -nE 's/.*Swift version ([0-9]+(\.[0-9]+)+)( .*)?$/\1/p' | head -n 1
+}
+
+# The Linux runtime of swift.org's release of a Swift version for the
+# target processor, downloaded once into the toolchains' folder and checked
+# with swift.org's PGP key: sets SWIFT_RESOURCES to its usr/lib/swift. Only
+# the runtime is kept (usr/lib/swift, usr/lib/clang, usr/share/swift), not
+# the release's compiler. Debian 12's release, whose glibc is older than
+# Debian trixie's and Fedora's, serves both distributions.
+# What a runtime keeps of the release: not Embedded Swift, the Linux
+# compiler's own plugins, SwiftPM's and the migrator's files, nor clang's
+# sanitizer libraries; Swift's and clang's headers and the Linux libraries
+# and modules stay (about 250 MB of 1.2 GB).
+trim_swift_runtime() {
+  for unused in embedded host pm migrator FrameworkABIBaseline _InternalSwiftScan; do
+    rm -rf "$1/usr/lib/swift/$unused"
+  done
+  for clang in "$1"/usr/lib/clang/*; do
+    rm -rf "$clang/lib" "$clang/bin"
+  done
+}
+
+swift_runtime() {
+  version="$1"
+  case "$PROCESSOR" in aarch64) platform=debian12-aarch64 ;; *) platform=debian12 ;; esac
+  name="swift-$version-RELEASE-$platform"
+  folder="$SWIFT_CACHE/$version-$platform"
+  SWIFT_RESOURCES="$folder/usr/lib/swift"
+  if [ -f "$SWIFT_RESOURCES/linux/libswiftCore.so" ]; then
+    trim_swift_runtime "$folder"
+    echo "Swift $version runtime: $folder"
+    return 0
+  fi
+  command -v gpg >/dev/null 2>&1 || {
+    echo "error: gpg is needed to check swift.org's Swift release (brew install gnupg)" >&2
+    return 1
+  }
+  url="https://download.swift.org/swift-$version-release/$platform/swift-$version-RELEASE/$name.tar.gz"
+  archive="$SWIFT_CACHE/$name.tar.gz"
+  part="$folder.part"
+  mkdir -p "$SWIFT_CACHE"
+  rm -rf "$part"
+  mkdir -p "$part/gnupg"
+  chmod 700 "$part/gnupg"
+  # Continued where an earlier run stopped; removed once unpacked.
+  echo "Downloading $url (about 1.1 GB, once)..."
+  curl -fL --retry 3 -C - --progress-bar -o "$archive" "$url" || [ -s "$archive" ] || return 1
+  curl -fsSL --retry 3 -o "$part/$name.tar.gz.sig" "$url.sig"
+  # swift.org sends it gzipped, also when not asked to.
+  curl -fsSL --retry 3 --compressed -o "$part/all-keys.asc" https://swift.org/keys/all-keys.asc
+  GNUPGHOME="$part/gnupg" gpg --batch --quiet --import "$part/all-keys.asc"
+  GNUPGHOME="$part/gnupg" gpg --batch --verify "$part/$name.tar.gz.sig" "$archive" || {
+    echo "error: $archive doesn't match its signature from swift.org; removed" >&2
+    rm -f "$archive"
+    return 1
+  }
+  echo "Unpacking its runtime..."
+  tar -xzf "$archive" -C "$part" "$name/usr/lib/swift" "$name/usr/lib/clang" "$name/usr/share/swift"
+  mkdir -p "$part/runtime"
+  mv "$part/$name/usr" "$part/runtime/usr"
+  trim_swift_runtime "$part/runtime"
+  rm -rf "$folder"
+  mv "$part/runtime" "$folder"
+  rm -rf "$part" "$archive"
+  echo "Swift $version runtime: $folder"
+}
+
+# Whether it builds the GNUstepSwift bridge from libs-swift: stock Swift
+# only; a compiler with GNUstep interop doesn't need it.
+swift_bridge_wanted() {
+  swift_configured && [ "$SWIFT_OBJC_INTEROP" != yes ]
+}
+
+# Clones libs-swift into --sources when the folder is there and has no
+# checkout yet, so later runs update it as the other sources.
+clone_swift_source() {
+  [ -n "$SOURCES" ] && [ -d "$SOURCES" ] || return 0
+  [ ! -d "$SOURCES/$(swift_source_name)" ] || return 0
+  if git clone --quiet "$LIBS_SWIFT_URL" "$SOURCES/libs-swift"; then
+    echo "   libs-swift: cloned into $SOURCES/libs-swift"
+  else
+    echo "warning: libs-swift: couldn't clone into $SOURCES; cloned for this build only" >&2
+  fi
+}
+
+# The libs-swift checkout's name in --sources: libs-swift, as the
+# repository is named, else Swift, as it was named before.
+swift_source_name() {
+  if [ -n "$SOURCES" ] && [ ! -d "$SOURCES/libs-swift" ] && [ -d "$SOURCES/Swift" ]; then
+    echo Swift
+  else
+    echo libs-swift
+  fi
+}
+
 # Brings the sources up to date and lists them, with the commit each is
 # built from. A git checkout in --sources fetches all its remotes and
 # fast-forwards its branch to the branch it tracks, as build-gnustep.sh
 # does; one with local changes, without a tracked branch, or that has
 # commits of its own is built as it is, with a warning. The others are
-# cloned new by their step, from the default branch.
+# cloned new by their step, from the default branch. With "swift", only
+# libs-swift, for a run that builds nothing else (--from swift).
 update_sources() {
+  only="${1:-}"
   command -v git >/dev/null 2>&1 || { echo "warning: no git; the sources in --sources are built as they are" >&2; return 0; }
   theme="$(theme_folder)"
   while read -r name url; do
+    if [ -n "$only" ] && [ "$name" != "$only" ]; then continue; fi
+    if [ "$name" = swift ]; then
+      if ! swift_configured; then
+        echo "   libs-swift: not used, Swift isn't set up (--swift, or GNUstepSwift in ProjectCenter; see CrossToolchain.md)"
+        continue
+      elif [ "$SWIFT_OBJC_INTEROP" = yes ]; then
+        echo "   libs-swift: not used with a GNUstep interop compiler"
+        continue
+      fi
+      clone_swift_source
+      name="$(swift_source_name)"
+    fi
     if [ "$name" = theme ]; then
       [ "$THEME" = 1 ] || continue
       if [ -n "$theme" ]; then name="$(basename "$theme")"; else name=GTK4Native; fi
@@ -273,7 +412,9 @@ libs-base $LIBS_BASE_URL
 libs-gui $LIBS_GUI_URL
 libs-back $LIBS_BACK_URL
 theme $THEME_URL
+swift $LIBS_SWIFT_URL
 SOURCES
+  [ -z "$only" ] || return 0
   printf '%s\n' "$THEME_SOURCES" | while read -r source; do
     [ -n "$source" ] || continue
     echo "   theme-$(theme_source_name "$source"): $source"
@@ -582,18 +723,17 @@ step_theme() {
 # compiler can provide its own Linux resources or use those of a matching
 # toolchain for the target architecture.
 step_swift() {
-  if [ -z "$SWIFT_COMPILER$SWIFT_RESOURCES" ] && [ "$SWIFT_OBJC_INTEROP" != yes ] && [ "$FROM" != swift ]; then
-    case "$(uname -s):$(uname -m)" in
-      "Linux:$PROCESSOR") ;;
-      *) echo "Swift skipped: configure a host compiler and target Linux resources to cross-compile Swift."; return 0 ;;
-    esac
+  if ! swift_configured; then
+    echo "Swift skipped: turn it on with --swift (GNUstepSwift in ProjectCenter)."
+    return 0
   fi
-  compiler="$(tool "${SWIFT_COMPILER:-swiftc}")" || {
-    if [ -n "$SWIFT_COMPILER$SWIFT_RESOURCES" ] || [ "$SWIFT_OBJC_INTEROP" = yes ] || [ "$FROM" = swift ]; then
-      echo "error: Swift compiler not found; set --swift-compiler to a host swiftc" >&2
+  compiler="$(swift_host_compiler)" || {
+    if [ "$SWIFT" = yes ] || [ -n "$SWIFT_COMPILER$SWIFT_RESOURCES" ] || [ "$SWIFT_OBJC_INTEROP" = yes ] \
+        || [ "$FROM" = swift ]; then
+      echo "error: Swift compiler not found; install Xcode or set --swift-compiler to a host swiftc" >&2
       return 1
     fi
-    echo "Swift skipped: no swiftc found; configure GNUstepSwiftCompiler to enable it."
+    echo "Swift skipped: no swiftc found."
     return 0
   }
   compiler="$(cd "$(dirname "$compiler")" && pwd)/$(basename "$compiler")"
@@ -602,6 +742,15 @@ step_swift() {
     return 1
   }
   target="$PROCESSOR-unknown-linux-gnu"
+  if [ -z "$SWIFT_RESOURCES" ] && [ "$(uname -s):$(uname -m)" != "Linux:$PROCESSOR" ]; then
+    # Another system's compiler: swift.org's Linux runtime of its version.
+    version="$(swift_version "$compiler")"
+    [ -n "$version" ] || {
+      echo "error: $compiler is no Swift release; set --swift-resources to its Linux runtime" >&2
+      return 1
+    }
+    swift_runtime "$version"
+  fi
   if [ -z "$SWIFT_RESOURCES" ]; then
     SWIFT_RESOURCES="$("$compiler" -print-target-info -target "$target" | python3 -I -c \
       'import json, sys; print(json.load(sys.stdin)["paths"]["runtimeResourcePath"])')"
@@ -630,6 +779,16 @@ try:
 except (OSError, ValueError, struct.error):
     sys.exit(f"error: {sys.argv[1]} must be a Linux {sys.argv[2]} runtime; use --swift-resources")
 PYTHON
+  # With -sdk, the driver takes the runtime (swiftrt.o, the libraries) from
+  # the sysroot's usr/lib/swift: the runtime's, unless the sysroot has one.
+  if [ -L "$SYSROOT/usr/lib/swift" ] || [ ! -e "$SYSROOT/usr/lib/swift" ]; then
+    ln -sfn "$SWIFT_RESOURCES" "$SYSROOT/usr/lib/swift"
+  fi
+  # For Linux objects the driver runs swift-autolink-extract, which Xcode
+  # doesn't ship: it is swift-frontend under that name.
+  if [ ! -x "$(dirname "$compiler")/swift-autolink-extract" ] && [ -x "$(dirname "$compiler")/swift-frontend" ]; then
+    ln -sf "$(dirname "$compiler")/swift-frontend" "$DEST/bin/swift-autolink-extract"
+  fi
   stage="$(mktemp -d "$WORK/swift.XXXXXX")"
   trap 'rm -rf "$stage"' EXIT
   mkdir -p "$stage/lib" "$stage/include"
@@ -639,13 +798,17 @@ from shlex import quote
 import sys
 
 output, compiler, target, sysroot, prefix, tools, resources, interop, install_prefix = sys.argv[1:]
-flags = [compiler, '-target', target, '-resource-dir', resources,
+# -sdk: where the Swift modules of the C libraries (Glibc) find their
+# headers, as -Xcc --sysroot is for clang.
+flags = [compiler, '-target', target, '-resource-dir', resources, '-sdk', sysroot,
          '-tools-directory', tools, '-Xcc', '--sysroot=' + sysroot, '-Xcc', '-I' + prefix + '/include']
 if interop == 'yes':
     flags += ['-gnustep-objc-interop', '-Xfrontend', '-disable-objc-attr-requires-foundation-module',
               '-Xcc', '-fmodule-map-file=' + prefix + '/include/AppKit/module.modulemap']
-link_flags = ['-L', prefix + '/lib', '-no-toolchain-stdlib-rpath', '-Xlinker', '-rpath',
-              '-Xlinker', install_prefix + '/lib']
+# The run path in one argument: the clang wrapper moves a lone /opt/gnustep
+# argument into the sysroot.
+link_flags = ['-L', prefix + '/lib', '-no-toolchain-stdlib-rpath',
+              '-Xlinker', '-rpath=' + install_prefix + '/lib']
 script = '''#!/bin/sh
 # Written by ProjectCenter's make-toolchain.sh.
 bridge_headers=${GNUSTEP_SWIFT_BRIDGE_HEADERS:-DEFAULT_BRIDGE_HEADERS}
@@ -672,12 +835,10 @@ Path(output).write_text(script.replace('DEFAULT_BRIDGE_HEADERS', quote(prefix + 
 PYTHON
   chmod 755 "$stage/swiftc"
   if [ "$SWIFT_OBJC_INTEROP" != yes ]; then
-    if [ -n "$SOURCES" ] && [ -d "$SOURCES/Swift" ]; then
-      swift_source="$SOURCES/Swift/Sources"
-    else
-      source_folder Swift "$LIBS_SWIFT_URL"
-      swift_source="$WORK/Swift/Sources"
-    fi
+    command -v git >/dev/null 2>&1 && clone_swift_source
+    name="$(swift_source_name)"
+    source_folder "$name" "$LIBS_SWIFT_URL"
+    swift_source="$WORK/$name/Sources"
     cp -R "$swift_source/CGNUstepObjC" "$stage/include/"
     GNUSTEP_SWIFT_BRIDGE_HEADERS="$stage/include" "$stage/swiftc" \
       -swift-version 6 -parse-as-library -module-cache-path "$stage/cache" -module-name GNUstepSwift \
@@ -872,7 +1033,8 @@ EOF
 
 # The sources, unless no step builds them.
 case "$FROM:$ONLY" in
-  swift:*|package:*|*:sysroot|*:wrappers) ;;
+  package:*|*:sysroot|*:wrappers) ;;
+  swift:*) if swift_bridge_wanted; then echo "== sources"; update_sources swift; fi ;;
   *) echo "== sources"; update_sources ;;
 esac
 step sysroot step_sysroot

@@ -98,6 +98,17 @@ static NSString *ProjectFolder(NSDictionary *projectDict)
   return [[projectDict objectForKey:@"XCODE_PROJECT_PATH"] stringByDeletingLastPathComponent];
 }
 
+/* Whether the project has .swift files, which pc-xcode-build.py compiles
+ * with SWIFTC: a cross toolchain sets it when it has Swift. */
+static BOOL HasSwiftSources(NSDictionary *projectDict)
+{
+  for (NSString *file in [projectDict objectForKey:@"OTHER_SOURCES"])
+  {
+    if ([[[file pathExtension] lowercaseString] isEqual:@"swift"]) return YES;
+  }
+  return NO;
+}
+
 /* $(NAME), ${NAME} and $(NAME:modifier) from build settings. */
 static NSString *Expanded(NSString *value, NSDictionary *settings)
 {
@@ -604,6 +615,7 @@ static NSDictionary *FixedDefaults(void)
   arguments = [NSMutableArray arrayWithObjects:script, @"--distribution", [kind toolchainDistribution],
                @"--arch", arch, @"--release", [kind toolchainRelease], nil];
   if ([sources length]) [arguments addObjectsFromArray:@[@"--sources", sources]];
+  if ([defaults boolForKey:@"GNUstepSwift"]) [arguments addObject:@"--swift"];
   if ([swiftCompiler length]) [arguments addObjectsFromArray:@[@"--swift-compiler", swiftCompiler]];
   if ([swiftResources length]) [arguments addObjectsFromArray:@[@"--swift-resources", swiftResources]];
   if ([defaults boolForKey:@"GNUstepSwiftObjCInterop"]) [arguments addObject:@"--swift-objc-interop"];
@@ -695,6 +707,14 @@ static NSDictionary *FixedDefaults(void)
                            ? @"There is no toolchain in %@ yet: make it with Make Toolchain... (next to "
                              @"Toolchain)."
                            : @"There is no GNUstep.sh in %@.", toolchain]];
+    }
+    else if (HasSwiftSources(projectDict)
+             && ![[NSFileManager defaultManager] isExecutableFileAtPath:
+                  [toolchain stringByAppendingPathComponent:@"bin/swiftc"]])
+    {
+      [problems addObject:[NSString stringWithFormat:@"The project has Swift sources, and the toolchain in %@ has no Swift: "
+                           @"set the user default GNUstepSwift to YES and make the toolchain again with "
+                           @"Make Toolchain... (next to Toolchain).", toolchain]];
     }
   }
   else if ([build isEqual:PCBuildMethodContainer])

@@ -48,23 +48,43 @@ architecture in the distribution's words, and `--sources` defaults to `$GNUSTEP_
 
 ## Swift
 
-**Make Toolchain…** runs a Swift step before packaging the runtime. For a Linux
-host building for its own architecture, it uses `swiftc` on the host's PATH
-when available. To select a compiler explicitly, set the `GNUstepSwiftCompiler`
-ProjectCenter default to its absolute path. For another architecture or a Mac
-host, set `GNUstepSwiftResources` to the matching Linux toolchain's
-`usr/lib/swift` directory. The compiler must run on the host, and the resources
-must match that compiler version and the target architecture and distribution.
-The defaults live in the same domain as `GNUstepSources`.
+Swift is optional: **Make Toolchain…** installs it when the `GNUstepSwift` default is
+on (`make-toolchain.sh --swift`). The default lives in the same domain as
+`GNUstepSources`: `org.gnustep.ProjectCenter` for ProjectCenter built with Xcode,
+`ProjectCenter` for the GNUstep build.
 
 ```bash
-defaults write ProjectCenter GNUstepSwiftCompiler /path/to/host/usr/bin/swiftc
+defaults write org.gnustep.ProjectCenter GNUstepSwift -bool YES
 ```
+
+The compiler is this computer's `swiftc`: Xcode's on a Mac (`xcrun --find swiftc`),
+else the one on the PATH, or `GNUstepSwiftCompiler`. The programs it compiles need
+Swift's Linux runtime of the same Swift version, which the step takes from swift.org's
+Debian 12 release of that version for the target's architecture (also for Fedora,
+whose glibc is newer). It downloads the release once (about 1.1 GB, continued if
+interrupted), checks it with swift.org's PGP keys (`gpg`: `brew install gnupg`), keeps
+only what building for Linux needs (Swift's Linux libraries and modules and the headers,
+about 250 MB) in
+`~/gnustep-toolchains/swift/<version>-<platform>` for all toolchains, and removes the
+download. `GNUstepSwiftResources` (`--swift-resources`) names another runtime's
+`usr/lib/swift` instead. On Linux building for its own architecture, the compiler's
+own runtime is used, and Swift is installed when a `swiftc` is found.
+
+Xcode's compiler isn't the one swift.org's Linux release was built with, so it uses
+only the modules that come with interface files: the standard library, concurrency,
+`Glibc`, `Synchronization`, `Observation` and regular expressions. swift.org's own
+`Foundation` and `Dispatch` for Linux can't be imported with it; a GNUstep application
+uses GNUstep's Foundation, which Swift reaches through libs-swift's bridge. For
+swift.org's Foundation, set `GNUstepSwiftCompiler` to the `swiftc` of swift.org's macOS
+toolchain of the same release as the runtime.
 
 The step installs `bin/swiftc` in the deployment toolchain and the target Swift
 runtime in its sysroot. For stock Swift it also installs the `GNUstepSwift`
-subclass bridge. It uses the `Swift` checkout in `GNUstepSources` when present
-and otherwise clones [holzgestalt/libs-swift](https://github.com/holzgestalt/libs-swift).
+subclass bridge from [holzgestalt/libs-swift](https://github.com/holzgestalt/libs-swift):
+the `libs-swift` checkout in `GNUstepSources` (or one named `Swift`, as before), which
+is updated and listed with the other sources. Without one, the step clones libs-swift
+into `GNUstepSources`, so it stays there for later runs; without a `GNUstepSources`
+folder, it clones it for that build only.
 Archive uses the installed compiler for Swift files in Xcode source phases.
 An existing GNUmakefile can use `$SWIFTC` from the toolchain's `GNUstep.sh`.
 
@@ -77,11 +97,11 @@ compile and link an AppKit subclass against the target sysroot.
 To add Swift to an existing toolchain and regenerate its runtime package:
 
 ```bash
-Framework/Resources/make-toolchain.sh --from swift --sources ~/Code/gnuStep \
-  --swift-compiler /path/to/host/usr/bin/swiftc
+Framework/Resources/make-toolchain.sh --from swift --swift --sources ~/Code/gnuStep
 ```
 
-The command also accepts `--swift-resources` and `--swift-objc-interop`. Use
+The command also accepts `--swift-compiler`, `--swift-resources` and
+`--swift-objc-interop`. Use
 `--only swift` to install Swift without regenerating the runtime package.
 
 ## Source updates

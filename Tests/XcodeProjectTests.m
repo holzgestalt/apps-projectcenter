@@ -1136,6 +1136,12 @@ static void TestCrossToolchain(void)
           .location != NSNotFound,
           [NSString stringWithFormat:@"make-toolchain.sh builds the other themes: %@", arguments]);
     [defaults removeObjectForKey:@"GNUstepThemes"];
+    Check(![[debian makeToolchainArgumentsForProject:nil] containsObject:@"--swift"],
+          @"Swift is only installed when it is turned on");
+    [defaults setBool:YES forKey:@"GNUstepSwift"];
+    Check([[debian makeToolchainArgumentsForProject:nil] containsObject:@"--swift"],
+          @"GNUstepSwift makes the toolchain with Swift");
+    [defaults removeObjectForKey:@"GNUstepSwift"];
   }
   Write(arm64, @"GNUstep.sh", @"GNUSTEP_TOOLCHAIN=yes\n");
   if (!linuxHost)
@@ -1151,6 +1157,24 @@ static void TestCrossToolchain(void)
   Check([[[Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64", PCDeploymentSettingBuild: PCBuildMethodToolchain}) problemsForProject:nil] componentsJoinedByString:@" "]
          rangeOfString:@"toolchain"].location == NSNotFound,
         @"a toolchain that is there is no problem");
+  {
+    /* Swift sources need a toolchain with Swift (bin/swiftc). */
+    NSDictionary *swiftProject = @{@"OTHER_SOURCES": @[@"Sources/View.swift"]};
+    PCDeployment *deployment = Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64",
+                                                               PCDeploymentSettingBuild: PCBuildMethodToolchain});
+    NSString     *swiftc = [arm64 stringByAppendingPathComponent:@"bin/swiftc"];
+
+    Check([[[deployment problemsForProject:swiftProject] componentsJoinedByString:@" "]
+           rangeOfString:@"has no Swift"].location != NSNotFound,
+          @"Swift sources with a toolchain without Swift are a problem");
+    [[NSFileManager defaultManager] createDirectoryAtPath:[swiftc stringByDeletingLastPathComponent]
+                              withIntermediateDirectories:YES attributes:nil error:NULL];
+    [@"#!/bin/sh\n" writeToFile:swiftc atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0755} ofItemAtPath:swiftc error:NULL];
+    Check([[[deployment problemsForProject:swiftProject] componentsJoinedByString:@" "]
+           rangeOfString:@"Swift"].location == NSNotFound,
+          @"a toolchain with Swift builds Swift sources");
+  }
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
 

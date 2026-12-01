@@ -478,9 +478,13 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
                       @"the GNUstep sources are fetched and fast-forwarded first, except those with "
                       @"local changes. It needs LLVM, lld, GNU "
                       @"make, CMake, pkgconf, and dpkg for Debian or rpm for Fedora (brew install llvm "
-                      @"lld make cmake pkgconf dpkg rpm). The build log shows its steps.",
+                      @"lld make cmake pkgconf dpkg rpm). The build log shows its steps.%@",
                       @"Make Toolchain", @"Cancel", nil,
-                      [deployment name], folder)
+                      [deployment name], folder,
+                      [arguments containsObject:@"--swift"]
+                      ? @"\n\nWith Swift (GNUstepSwift): Xcode's Swift compiler, with swift.org's Linux "
+                        @"runtime of its version, downloaded once (about 1.1 GB, checked with gpg: brew "
+                        @"install gnupg)." : @"")
       != NSAlertDefaultReturn)
   {
     return;

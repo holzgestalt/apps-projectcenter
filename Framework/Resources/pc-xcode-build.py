@@ -365,8 +365,12 @@ class Build:
             swiftc = os.environ.get('SWIFTC')
             if not swiftc and not os.environ.get('GNUSTEP_TOOLCHAIN'):
                 swiftc = shutil.which('swiftc')
+            if not swiftc and os.environ.get('GNUSTEP_TOOLCHAIN'):
+                raise ValueError(f"Swift sources require swiftc, and the toolchain in {os.environ['GNUSTEP_TOOLCHAIN']} "
+                                 'has none: set the user default GNUstepSwift to YES and make the toolchain again '
+                                 'with Make Toolchain.')
             if not swiftc:
-                raise ValueError('Swift sources require swiftc. For a cross build, install Swift through Make Toolchain.')
+                raise ValueError('Swift sources require swiftc.')
             compiler_path = shutil.which(swiftc)
             if compiler_path is None:
                 raise FileNotFoundError(swiftc)
