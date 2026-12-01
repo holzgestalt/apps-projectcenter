@@ -70,6 +70,18 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
 	[button setToolTip:label];
 }
 
+/* The file a compiler message names: relative to the folder the build runs
+ * in, absolute as it is. Symbolic links are resolved, so a header that
+ * ProjectCenter's compiler links into build/.../Headers opens as its source. */
+static NSString *IssueFile(NSString *path, NSString *folder)
+{
+  if (![path isAbsolutePath])
+  {
+    path = [folder stringByAppendingPathComponent:path];
+  }
+  return [[path stringByStandardizingPath] stringByResolvingSymlinksInPath];
+}
+
 @implementation PCProjectBuilder
 
 - (id)initWithProject:(PCProject *)aProject
@@ -1608,15 +1620,11 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
     {
       /* The compiler names the file at the start of the message; use it
        * when it exists, as with builds that don't print "Compiling file". */
-      NSString *reported = [components objectAtIndex:0];
+      NSString *reported = IssueFile([components objectAtIndex:0], currentBuildPath);
 
-      if (![reported isAbsolutePath])
-      {
-        reported = [currentBuildPath stringByAppendingPathComponent:reported];
-      }
       if ([[NSFileManager defaultManager] fileExistsAtPath:reported])
       {
-        file = [reported stringByStandardizingPath];
+        file = reported;
       }
     }
     if (lastEL == ELIncluded
@@ -1624,8 +1632,7 @@ static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallba
     {// first message after "In file included from"
      //	  NSLog(@"Inlcuded File: %@", file);
       includedFile = [components objectAtIndex:0];
-      file =
-      [currentBuildPath stringByAppendingPathComponent:includedFile];
+      file = IssueFile(includedFile, currentBuildPath);
       currentEL = ELIncludedError;
     }
     else
