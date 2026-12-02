@@ -386,16 +386,73 @@ static NSDictionary *Definition(NSString *name, NSString *kind, NSRange range,
           nil];
 }
 
+/* The text with comments and the contents of string and character literals
+ * replaced by spaces (newlines kept), so that scanning sees only code at
+ * the same offsets. */
+static NSString *CodeOnly(NSString *text)
+{
+  NSUInteger length = [text length];
+  unichar    *chars = malloc(sizeof(unichar) * (length ? length : 1));
+  NSUInteger i = 0;
+  NSString   *code;
+
+  [text getCharacters:chars range:NSMakeRange(0, length)];
+  while (i < length)
+  {
+    unichar c = chars[i];
+
+    if (c == '/' && i + 1 < length && chars[i + 1] == '/')
+    {
+      while (i < length && chars[i] != '\n')
+      {
+        chars[i++] = ' ';
+      }
+    }
+    else if (c == '/' && i + 1 < length && chars[i + 1] == '*')
+    {
+      chars[i++] = ' ';
+      chars[i++] = ' ';
+      while (i < length && !(chars[i] == '*' && i + 1 < length && chars[i + 1] == '/'))
+      {
+        if (chars[i] != '\n') chars[i] = ' ';
+        i++;
+      }
+      if (i < length) chars[i++] = ' ';
+      if (i < length) chars[i++] = ' ';
+    }
+    else if (c == '"' || c == '\'')
+    {
+      for (i++; i < length && chars[i] != c && chars[i] != '\n'; i++)
+      {
+        if (chars[i] == '\\' && i + 1 < length && chars[i + 1] != '\n')
+        {
+          chars[i++] = ' ';
+        }
+        chars[i] = ' ';
+      }
+      i++;
+    }
+    else
+    {
+      i++;
+    }
+  }
+  code = [NSString stringWithCharacters:chars length:length];
+  free(chars);
+  return code;
+}
+
 /* The @protocol definitions (not @protocol Foo; or @protocol(Foo)). The
  * parser doesn't report them. */
 static NSArray *Protocols(NSString *text)
 {
   NSMutableArray *protocols = [NSMutableArray array];
+  NSString       *code = CodeOnly(text);
   NSUInteger     length = [text length];
   NSRange        search = NSMakeRange(0, length);
   NSRange        found;
 
-  while ((found = [text rangeOfString:@"@protocol" options:0 range:search]).location != NSNotFound)
+  while ((found = [code rangeOfString:@"@protocol" options:0 range:search]).location != NSNotFound)
   {
     NSUInteger start = SkipSpaces(text, NSMaxRange(found), length);
     NSUInteger end = SkipIdentifier(text, start, length);
@@ -415,6 +472,239 @@ static NSArray *Protocols(NSString *text)
     }
   }
   return protocols;
+}
+
+/* "Name", or "Name(Category)" for a category; a class extension's members
+ * belong to the class. */
+static NSString *OwnerName(NSDictionary *class)
+{
+  NSString *category = [class objectForKey:@"Category"];
+
+  return [category length] ? [NSString stringWithFormat:@"%@(%@)", [class objectForKey:@"Name"], category]
+  : [class objectForKey:@"Name"];
+}
+
+/* NS_AVAILABLE, __attribute__ and the like: not a variable's name. */
+static BOOL IsMacroName(NSString *name)
+{
+  NSCharacterSet *lower = [NSCharacterSet lowercaseLetterCharacterSet];
+
+  return [name hasPrefix:@"__"]
+  || ([name rangeOfString:@"_"].location != NSNotFound
+      && [name rangeOfCharacterFromSet:lower].location == NSNotFound);
+}
+
+/* The names declared by one declaration in code (a property without its
+ * attributes, or an instance variable): "NSArray<NSString *> *a, *b",
+ * "void (^handler)(int)", "unsigned int flag:1". */
+static NSArray *DeclaredNames(NSString *code, NSRange declaration)
+{
+  NSMutableArray *names = [NSMutableArray array];
+  NSRange        last = NSMakeRange(NSNotFound, 0);
+  NSInteger      depth = 0;
+  NSUInteger     end = NSMaxRange(declaration);
+  NSUInteger     i = declaration.location;
+  BOOL           bitField = NO;
+
+  while (i <= end)
+  {
+    unichar c = i < end ? [code characterAtIndex:i] : ',';
+
+    if (depth == 0 && c == ',')
+    {
+      if (last.location != NSNotFound)
+      {
+        [names addObject:NSStringFromRange(last)];
+      }
+      last = NSMakeRange(NSNotFound, 0);
+      bitField = NO;
+      i++;
+    }
+    else if (c == '(' && i + 1 < end)
+    {
+      NSUInteger inner = SkipSpaces(code, i + 1, end);
+
+      if (inner < end && ([code characterAtIndex:inner] == '^' || [code characterAtIndex:inner] == '*'))
+      {
+        /* A block or function pointer: the name is inside. */
+        NSUInteger start = SkipSpaces(code, inner + 1, end);
+        NSUInteger stop = SkipIdentifier(code, start, end);
+
+        if (stop > start)
+        {
+          last = NSMakeRange(start, stop - start);
+        }
+        i = SkipParentheses(code, i, end);
+        while (i < end && [code characterAtIndex:i] != ',')
+        {
+          i++;  // its parameters
+        }
+        continue;
+      }
+      depth++;
+      i++;
+    }
+    else if (c == '(' || c == '[' || c == '<')
+    {
+      depth++;
+      i++;
+    }
+    else if (c == ')' || c == ']' || c == '>')
+    {
+      depth--;
+      i++;
+    }
+    else if (depth == 0 && c == ':')
+    {
+      bitField = YES;
+      i++;
+    }
+    else if (depth == 0 && !bitField && IsIdentifier(c) && !(c >= '0' && c <= '9'))
+    {
+      NSUInteger stop = SkipIdentifier(code, i, end);
+      NSUInteger next = SkipSpaces(code, stop, end);
+      NSString   *word = [code substringWithRange:NSMakeRange(i, stop - i)];
+
+      if ((i == 0 || [code characterAtIndex:i - 1] != '@')
+          && !(next < end && [code characterAtIndex:next] == '(')
+          && !IsMacroName(word))
+      {
+        last = NSMakeRange(i, stop - i);
+      }
+      i = stop;
+    }
+    else if (IsIdentifier(c))
+    {
+      i = SkipIdentifier(code, i, end);
+    }
+    else
+    {
+      i++;
+    }
+  }
+  return names;
+}
+
+static NSDictionary *Variable(NSString *text, NSString *rangeString, NSString *kind, NSString *owner)
+{
+  NSRange             range = NSRangeFromString(rangeString);
+  NSMutableDictionary *variable = [NSMutableDictionary dictionaryWithDictionary:
+                                   Definition([text substringWithRange:range], kind, range,
+                                              NSMakeRange(range.location, 0), text)];
+
+  if (owner)
+  {
+    [variable setObject:owner forKey:@"Owner"];
+  }
+  return variable;
+}
+
+/* The class (or protocol) whose body holds location, as "Name" or
+ * "Name(Category)". */
+static NSString *OwnerAt(NSArray *classes, NSUInteger location)
+{
+  NSString *owner = nil;
+
+  for (NSDictionary *class in classes)
+  {
+    if (NSLocationInRange(location, NSRangeFromString([class objectForKey:@"Body"])))
+    {
+      owner = OwnerName(class);
+    }
+  }
+  return owner;
+}
+
+/* Instance variables (the braces after @interface or @implementation and
+ * its superclass, category and protocols) and properties. */
+static NSArray *Variables(NSString *text, NSArray *classes)
+{
+  NSString       *code = CodeOnly(text);
+  NSUInteger     length = [code length];
+  NSMutableArray *variables = [NSMutableArray array];
+  NSRange        search = NSMakeRange(0, length);
+  NSRange        found;
+
+  for (NSDictionary *class in classes)
+  {
+    NSString   *kind = [class objectForKey:@"Kind"];
+    NSUInteger i = NSRangeFromString([class objectForKey:PCDefinitionRange]).location;
+    NSString   *owner;
+
+    if (![kind isEqual:@"interface"] && ![kind isEqual:@"implementation"])
+    {
+      continue;
+    }
+    owner = OwnerName(class);
+    while (i < length)
+    {
+      unichar c = [code characterAtIndex:i];
+
+      if (IsSpace(c) || IsIdentifier(c) || c == ':')
+      {
+        i++;
+      }
+      else if (c == '(')
+      {
+        i = SkipParentheses(code, i, length);
+      }
+      else if (c == '<')
+      {
+        NSRange close = [code rangeOfString:@">" options:0 range:NSMakeRange(i, length - i)];
+
+        i = close.location == NSNotFound ? length : NSMaxRange(close);
+      }
+      else
+      {
+        break;
+      }
+    }
+    if (i < length && [code characterAtIndex:i] == '{')
+    {
+      NSInteger  depth = 0;
+      NSUInteger start = i + 1;
+      NSUInteger k;
+
+      for (k = start; k < length; k++)
+      {
+        unichar c = [code characterAtIndex:k];
+
+        if (c == '(' || c == '{') depth++;
+        else if (c == ')') depth--;
+        else if (c == '}' && depth-- == 0) break;
+        else if (c == ';' && depth == 0)
+        {
+          for (NSString *name in DeclaredNames(code, NSMakeRange(start, k - start)))
+          {
+            [variables addObject:Variable(text, name, @"ivar", owner)];
+          }
+          start = k + 1;
+        }
+      }
+    }
+  }
+
+  while ((found = [code rangeOfString:@"@property" options:0 range:search]).location != NSNotFound)
+  {
+    NSUInteger    start = SkipSpaces(code, NSMaxRange(found), length);
+    NSRange       semicolon;
+
+    search = NSMakeRange(NSMaxRange(found), length - NSMaxRange(found));
+    if (start < length && [code characterAtIndex:start] == '(')
+    {
+      start = SkipParentheses(code, start, length);  // the attributes
+    }
+    semicolon = [code rangeOfString:@";" options:0 range:NSMakeRange(start, length - start)];
+    if (semicolon.location == NSNotFound)
+    {
+      break;
+    }
+    for (NSString *name in DeclaredNames(code, NSMakeRange(start, semicolon.location - start)))
+    {
+      [variables addObject:Variable(text, name, @"property", OwnerAt(classes, found.location))];
+    }
+  }
+  return variables;
 }
 
 static NSDictionary *ParseText(id<CodeParser> parser, NSString *text)
@@ -481,19 +771,7 @@ static NSDictionary *ParseText(id<CodeParser> parser, NSString *text)
     {
       continue;
     }
-    for (NSDictionary *class in classes)
-    {
-      NSRange classBody = NSRangeFromString([class objectForKey:@"Body"]);
-
-      if (NSLocationInRange(range.location, classBody))
-      {
-        owner = [class objectForKey:@"Name"];
-        if ([class objectForKey:@"Category"])
-        {
-          owner = [NSString stringWithFormat:@"%@(%@)", owner, [class objectForKey:@"Category"]];
-        }
-      }
-    }
+    owner = OwnerAt(classes, range.location);
     definition = [NSMutableDictionary dictionaryWithDictionary:
                   Definition(selector, (body.length > 1 ? @"implementation" : @"declaration"),
                              range, body, text)];
@@ -506,7 +784,8 @@ static NSDictionary *ParseText(id<CodeParser> parser, NSString *text)
     }
     [methods addObject:definition];
   }
-  return [NSDictionary dictionaryWithObjectsAndKeys:classes, @"Classes", methods, @"Methods", nil];
+  return [NSDictionary dictionaryWithObjectsAndKeys:classes, @"Classes", methods, @"Methods",
+          Variables(text, classes), @"Variables", nil];
 }
 
 // ===========================================================================
@@ -586,12 +865,26 @@ static NSDictionary *Result(NSString *path, NSDictionary *definition, NSString *
   NSMutableArray *implementations = [NSMutableArray array];
   NSMutableArray *declarations = [NSMutableArray array];
   NSMutableArray *partial = [NSMutableArray array];
+  NSMutableArray *variables = [NSMutableArray array];
+  NSString       *property = nil;
   NSMutableSet   *seen = [NSMutableSet set];
   NSArray        *result;
 
   if ([symbol length] == 0)
   {
     return [NSArray array];
+  }
+  /* A property's ivar (_name) and setter (setName:). */
+  if ([symbol hasPrefix:@"_"] && [symbol length] > 1)
+  {
+    property = [symbol substringFromIndex:1];
+  }
+  else if ([symbol hasPrefix:@"set"] && [symbol hasSuffix:@":"] && [symbol length] > 4
+           && [[symbol componentsSeparatedByString:@":"] count] == 2)
+  {
+    property = [NSString stringWithFormat:@"%@%@",
+                [[symbol substringWithRange:NSMakeRange(3, 1)] lowercaseString],
+                [symbol substringWithRange:NSMakeRange(4, [symbol length] - 5)]];
   }
   for (NSString *path in paths)
   {
@@ -626,6 +919,22 @@ static NSDictionary *Result(NSString *path, NSDictionary *definition, NSString *
         [classes addObject:Result(path, class, title)];
       }
     }
+    for (NSDictionary *variable in [parsed objectForKey:@"Variables"])
+    {
+      NSString *name = [variable objectForKey:@"Name"];
+      NSString *owner = [variable objectForKey:@"Owner"];
+      BOOL     isProperty = [[variable objectForKey:@"Kind"] isEqual:@"property"];
+      NSString *title;
+
+      if (![name isEqual:symbol] && !(isProperty && [name isEqual:property]))
+      {
+        continue;
+      }
+      title = isProperty
+      ? [NSString stringWithFormat:@"@property %@%@", (owner ? [owner stringByAppendingString:@"."] : @""), name]
+      : [NSString stringWithFormat:@"%@%@", (owner ? [owner stringByAppendingString:@"->"] : @""), name];
+      [variables addObject:Result(path, variable, title)];
+    }
     for (NSDictionary *method in [parsed objectForKey:@"Methods"])
     {
       NSString *selector = [method objectForKey:@"Name"];
@@ -646,7 +955,8 @@ static NSDictionary *Result(NSString *path, NSDictionary *definition, NSString *
       }
     }
   }
-  result = [[[interfaces arrayByAddingObjectsFromArray:classes]
+  result = [[[[interfaces arrayByAddingObjectsFromArray:variables]
+              arrayByAddingObjectsFromArray:classes]
              arrayByAddingObjectsFromArray:implementations]
             arrayByAddingObjectsFromArray:declarations];
   return [result count] ? result : partial;

@@ -1333,8 +1333,16 @@ static NSDictionary *TestParsed(NSString *text, NSString *name, NSString *nameTe
 - (NSArray *)classNames
 {
   if ([text hasPrefix:@"// header"])
-    return @[TestParsed(text, @"@GSPath:NSObject", @"GSPath : NSObject", @"\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed;\n- (void)close;\n", @"Class")];
-  return @[TestParsed(text, @"@GSPath", @"GSPath\n", @"\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed\n{\n  return [self init];\n}\n", @"Class"),
+  {
+    NSRange name = [text rangeOfString:@"GSPath : NSObject"];
+    NSRange end = [text rangeOfString:@"@end" options:NSBackwardsSearch];
+
+    return @[[NSDictionary dictionaryWithObjectsAndKeys:@"@GSPath:NSObject", @"ClassName",
+              NSStringFromRange(name), @"ClassNameRange",
+              NSStringFromRange(NSMakeRange(NSMaxRange(name), end.location - NSMaxRange(name))), @"ClassBodyRange", nil]];
+  }
+  return @[TestParsed(text, @"@GSPath()", @"GSPath ()", @"{\n  NSDate *_openDate;\n}\n@property BOOL open;\n", @"Class"),
+           TestParsed(text, @"@GSPath", @"GSPath\n", @"\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed\n{\n  return [self init];\n}\n", @"Class"),
            TestParsed(text, @"@GSPath(Drawing)", @"GSPath (Drawing)", @"\n- (void)draw\n{\n  [self close];\n}\n", @"Class")];
 }
 - (NSArray *)methodNames
@@ -1354,8 +1362,11 @@ static void TestDefinitionFinder(void)
   NSString           *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
                               [[NSProcessInfo processInfo] globallyUniqueString]];
   NSString           *header = @"// header\n@protocol GSPen <NSObject>\n- (void)moveTo:(int)pt;\n@end\n@protocol GSPen;\n"
-                               @"@interface GSPath : NSObject <GSPen>\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed;\n- (void)close;\n@end\n";
-  NSString           *source = @"#import \"GSPath.h\"\n@implementation GSPath\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed\n{\n  return [self init];\n}\n@end\n"
+                               @"@interface GSPath : NSObject <GSPen>\n{\n  NSMutableArray *_nodes; // the nodes, @property fake\n  @private\n"
+                               @"  unsigned int _closed:1, _dirty:1;\n  void (*_callback)(int);\n}\n"
+                               @"@property (nonatomic, strong) NSArray<NSString *> *nodes NS_AVAILABLE(10_10);\n"
+                               @"@property (copy) void (^handler)(NSString *name);\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed;\n- (void)close;\n@end\n";
+  NSString           *source = @"#import \"GSPath.h\"\n@interface GSPath () {\n  NSDate *_openDate;\n}\n@property BOOL open;\n@end\n@implementation GSPath\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed\n{\n  return [self init];\n}\n@end\n"
                                @"@implementation GSPath (Drawing)\n- (void)draw\n{\n  [self close];\n}\n@end\n";
   NSString           *use = @"x = [[GSPath alloc] initWithNodes:[a copy] closed:(b ? YES : NO)]; s = @selector(initWithNodes: closed:);";
   NSString           *headerPath = [root stringByAppendingPathComponent:@"GSPath.h"];
@@ -1396,7 +1407,7 @@ static void TestDefinitionFinder(void)
             [root stringByAppendingPathComponent:@"Notes.txt"]];
 
   found = [finder definitionsOfSymbol:@"GSPath" inFiles:files texts:nil];
-  Check([[found valueForKey:PCDefinitionTitle] isEqual:(@[@"@interface GSPath", @"@implementation GSPath",
+  Check([[found valueForKey:PCDefinitionTitle] isEqual:(@[@"@interface GSPath", @"@interface GSPath ()", @"@implementation GSPath",
                                                           @"@implementation GSPath (Drawing)"])],
         [NSString stringWithFormat:@"class: interface, implementation, category: %@", [found valueForKey:PCDefinitionTitle]]);
   Check([[[found objectAtIndex:0] objectForKey:PCDefinitionFile] isEqual:headerPath]
@@ -1419,6 +1430,25 @@ static void TestDefinitionFinder(void)
                                 texts:@{sourcePath: [@"\n\n" stringByAppendingString:source]}];
   Check([[[found objectAtIndex:0] objectForKey:PCDefinitionLine] intValue] == 4, @"an editor's unsaved text");
   Check([[finder definitionsOfSymbol:@"Unknown" inFiles:files texts:nil] count] == 0, @"nothing found");
+  found = [finder definitionsOfSymbol:@"_nodes" inFiles:files texts:nil];
+  Check([[found valueForKey:PCDefinitionTitle] isEqual:(@[@"GSPath->_nodes", @"@property GSPath.nodes"])]
+        && [[[found objectAtIndex:0] objectForKey:PCDefinitionLine] intValue] == 8,
+        [NSString stringWithFormat:@"instance variable, and the property it may belong to: %@", [found valueForKey:PCDefinitionTitle]]);
+  for (NSString *symbol in @[@"nodes", @"setNodes:"])
+    Check([[[finder definitionsOfSymbol:symbol inFiles:files texts:nil] valueForKey:PCDefinitionTitle]
+           isEqual:@[@"@property GSPath.nodes"]], [@"property, generic type and attribute: " stringByAppendingString:symbol]);
+  Check([[[finder definitionsOfSymbol:@"handler" inFiles:files texts:nil] valueForKey:PCDefinitionTitle]
+         isEqual:@[@"@property GSPath.handler"]], @"block property");
+  for (NSString *symbol in @[@"_closed", @"_dirty", @"_callback"])
+    Check([[[finder definitionsOfSymbol:symbol inFiles:files texts:nil] valueForKey:PCDefinitionTitle]
+           isEqual:@[[@"GSPath->" stringByAppendingString:symbol]]], [@"bit fields and function pointers: " stringByAppendingString:symbol]);
+  Check([[[finder definitionsOfSymbol:@"_openDate" inFiles:files texts:nil] valueForKey:PCDefinitionTitle]
+         isEqual:@[@"GSPath->_openDate"]], @"instance variable of a class extension");
+  Check([[[finder definitionsOfSymbol:@"open" inFiles:files texts:nil] valueForKey:PCDefinitionTitle]
+         isEqual:@[@"@property GSPath.open"]], @"property of a class extension");
+  Check([[finder definitionsOfSymbol:@"fake" inFiles:files texts:nil] count] == 0
+        && [[finder definitionsOfSymbol:@"private" inFiles:files texts:nil] count] == 0, @"comments and @private are no variables");
+  Check([[PCDefinitionFinder symbolInText:@"x = self.nodes;" atIndex:11] isEqual:@"nodes"], @"dot syntax");
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
 
