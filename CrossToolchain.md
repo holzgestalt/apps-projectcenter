@@ -158,9 +158,9 @@ gets the distribution's current packages, downloading only the ones that changed
      `<CoreGraphics/CoreGraphics.h>` and link with `-lopal`. ProjectCenter
      maps an Xcode target's `CoreGraphics.framework` link entry to `-lopal`.
      Pass contexts created by Opal to its `CGContext` functions.
-   - The toolchain applies its bundled `libs-opal.patch`, which adds
-     `CGContextDrawConicGradient`. Without a `libs-opal` checkout in `--sources`,
-     it fetches the pinned Opal revision from the `holzgestalt/libs-opal` fork.
+   - Without a `libs-opal` checkout in `--sources`, the toolchain clones the
+     default branch of `holzgestalt/libs-opal`, which includes
+     `CGContextDrawConicGradient`.
    - To add Opal to an existing cross toolchain, run `--only sysroot`,
      `--only libs-corebase`, `--only libs-opal`, and `--only package` in order
      with the same destination, distribution and architecture options.

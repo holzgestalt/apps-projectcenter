@@ -124,7 +124,6 @@ ProjectCenter_RESOURCE_FILES = \
   Resources/fedora-sysroot.py \
   Resources/plmerge.py \
   Resources/libs-base-cross.config \
-  Resources/libs-opal.patch \
   Resources/cfile.template \
   Resources/cheader.template \
   Resources/class.template \

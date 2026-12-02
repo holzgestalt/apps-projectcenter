@@ -239,7 +239,6 @@ LIBS_COREBASE_URL=https://github.com/gnustep/libs-corebase.git
 LIBS_GUI_URL=https://github.com/holzgestalt/libs-gui.git
 LIBS_BACK_URL=https://github.com/gnustep/libs-back.git
 LIBS_OPAL_URL=https://github.com/holzgestalt/libs-opal.git
-LIBS_OPAL_REV=c4502a181068512fdc1c918b953ba172ec0a8979
 LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 
@@ -368,7 +367,7 @@ update_sources() {
   only="${1:-}"
   command -v git >/dev/null 2>&1 || { echo "warning: no git; the sources in --sources are built as they are" >&2; return 0; }
   theme="$(theme_folder)"
-  while read -r name url revision; do
+  while read -r name url; do
     if [ -n "$only" ] && [ "$name" != "$only" ]; then continue; fi
     if [ "$name" = swift ]; then
       if ! swift_configured; then
@@ -387,7 +386,7 @@ update_sources() {
     fi
     folder="$SOURCES/$name"
     if [ -z "$SOURCES" ] || [ ! -d "$folder" ]; then
-      head="${revision:-$(git ls-remote "$url" HEAD 2>/dev/null | cut -c1-9)}"
+      head="$(git ls-remote "$url" HEAD 2>/dev/null | cut -c1-9)"
       echo "   $name: cloned from $url${head:+ at $head}"
       continue
     fi
@@ -416,7 +415,7 @@ libs-base $LIBS_BASE_URL
 libs-corebase $LIBS_COREBASE_URL
 libs-gui $LIBS_GUI_URL
 libs-back $LIBS_BACK_URL
-libs-opal $LIBS_OPAL_URL $LIBS_OPAL_REV
+libs-opal $LIBS_OPAL_URL
 theme $THEME_URL
 swift $LIBS_SWIFT_URL
 SOURCES
@@ -430,18 +429,13 @@ SOURCES
 
 # A source folder in $WORK: a copy of the one in --sources, else a clone.
 source_folder() {
-  name="$1" url="$2" revision="${3:-}"
+  name="$1" url="$2"
   rm -rf "${WORK:?}/${name:?}"
   if [ -n "$SOURCES" ] && [ -d "$SOURCES/$name" ]; then
     mkdir -p "$WORK/$name"
     (cd "$SOURCES/$name" && tar -cf - --exclude .git --exclude obj --exclude ./build \
       --exclude .DS_Store .) | (cd "$WORK/$name" && tar -xf -)
     echo "$name: from $SOURCES/$name"
-  elif [ -n "$revision" ]; then
-    git init --quiet "$WORK/$name"
-    git -C "$WORK/$name" fetch --quiet --depth 1 "$url" "$revision"
-    git -C "$WORK/$name" checkout --quiet --detach FETCH_HEAD
-    echo "$name: fetched from $url at $revision"
   else
     git clone --quiet --depth 1 "$url" "$WORK/$name"
     echo "$name: cloned from $url at $(git -C "$WORK/$name" log -1 --format='%h %s')"
@@ -677,17 +671,13 @@ step_libs_back() {
 }
 
 step_libs_opal() {
-  source_folder libs-opal "$LIBS_OPAL_URL" "$LIBS_OPAL_REV"
-  cd "$WORK/libs-opal"
-  if ! git apply --reverse --check "$HERE/libs-opal.patch" 2>/dev/null; then
-    git apply "$HERE/libs-opal.patch"
-  fi
+  source_folder libs-opal "$LIBS_OPAL_URL"
+  cd "$WORK/libs-opal/Source"
   set +u
   . "$DEST/GNUstep.sh"
   set -u
   # Build the library and install its headers without linking the demo tools.
-  make -C Source -j "$JOBS" messages=yes
-  cd Source
+  make -j "$JOBS" messages=yes
   install_into_sysroot
 }
 
