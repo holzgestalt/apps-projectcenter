@@ -153,6 +153,9 @@
 - (void)findNext:sender;
 - (void)findPrevious:sender;
 - (void)jumpToSelection:sender;
+// Jump to Definition (PCEditorView's menu, Edit → Find)
+- (void)jumpToDefinitionAtIndex:(NSUInteger)index inView:(NSTextView *)view;
+- (void)selectCharacterRange:(NSRange)range;
 
 @end
 

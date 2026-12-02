@@ -31,6 +31,7 @@ ProjectCenter_HEADER_FILES = \
   \
   PCBundleManager.h \
   PCEditorManager.h \
+  PCDefinitionFinder.h \
   PCFileManager.h \
   PCAddFilesPanel.h \
   PCFileCreator.h \
@@ -67,6 +68,7 @@ ProjectCenter_HEADER_FILES = \
 ProjectCenter_OBJC_FILES = \
   PCBundleManager.m \
   PCEditorManager.m \
+  PCDefinitionFinder.m \
   PCInterfaceEditor.m \
   PCFileTypeIcon.m \
   PCMakefileFactory.m \

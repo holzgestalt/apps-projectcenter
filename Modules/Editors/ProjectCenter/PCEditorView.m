@@ -1700,4 +1700,66 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   [self scrollRangeToVisible:range];
 }
 
+// ===========================================================================
+// ==== Jump to Definition
+// ===========================================================================
+
+/* The character at a point of the view, or NSNotFound. */
+- (NSUInteger)_characterIndexAtPoint:(NSPoint)point
+{
+  NSLayoutManager *layoutManager = [self layoutManager];
+  NSPoint         origin = [self textContainerOrigin];
+  CGFloat         fraction = 0.0;
+  NSUInteger      glyph;
+
+  if (layoutManager == nil || [[self string] length] == 0)
+  {
+    return NSNotFound;
+  }
+  point.x -= origin.x;
+  point.y -= origin.y;
+  glyph = [layoutManager glyphIndexForPoint:point
+                            inTextContainer:[self textContainer]
+             fractionOfDistanceThroughGlyph:&fraction];
+  return [layoutManager characterIndexForGlyphAtIndex:glyph];
+}
+
+/* The text view's menu, with Jump to Definition first. A click outside the
+ * selection moves the insertion point there first, as Xcode does. */
+- (NSMenu *)menuForEvent:(NSEvent *)event
+{
+  NSMenu     *menu = [[[super menuForEvent:event] copy] autorelease];
+  NSPoint    point = [self convertPoint:[event locationInWindow] fromView:nil];
+  NSUInteger index = [self _characterIndexAtPoint:point];
+  NSMenuItem *item;
+
+  if (index != NSNotFound
+      && !NSLocationInRange(index, [self selectedRange]))
+  {
+    [self setSelectedRange:NSMakeRange(index, 0)];
+  }
+  if (menu == nil)
+  {
+    menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  }
+  else if ([menu numberOfItems] > 0)
+  {
+    [menu insertItem:[NSMenuItem separatorItem] atIndex:0];
+  }
+  item = [[NSMenuItem alloc] initWithTitle:_(@"Jump to Definition")
+                                    action:@selector(jumpToDefinition:)
+                             keyEquivalent:@""];
+  [item setTarget:self];
+  [menu insertItem:item atIndex:0];
+  [item release];
+  return menu;
+}
+
+/* Edit → Find → Jump to Definition (Control-Command-J), and the menu above:
+ * the definition of the symbol at the selection. */
+- (void)jumpToDefinition:(id)sender
+{
+  [editor jumpToDefinitionAtIndex:[self selectedRange].location inView:self];
+}
+
 @end

@@ -35,6 +35,7 @@
 #import <ProjectCenter/PCProject.h>
 #import <ProjectCenter/PCProjectBrowser.h>
 #import <ProjectCenter/PCProjectEditor.h>
+#import <ProjectCenter/PCDefinitionFinder.h>
 #import <ProjectCenter/PCProjectWindow.h>
 #import <ProjectCenter/PCLogController.h>
 
@@ -1626,6 +1627,181 @@ willChangeSelectionFromCharacterRange:(NSRange)oldSelectedCharRange
 - (void)jumpToSelection:sender
 {
   [_intEditorView scrollRangeToVisible:[_intEditorView selectedRange]];
+}
+
+// ===========================================================================
+// ==== Jump to Definition
+// ===========================================================================
+
+/* One finder per project, so that each file is parsed once until it
+ * changes. Its parser is a new one: the editors' parsers hold their own
+ * file. */
+- (PCDefinitionFinder *)_definitionFinderForProject:(PCProject *)project
+{
+  static NSMutableDictionary *finders = nil;
+  NSString                   *key = [project projectPath] ?: @"";
+  PCDefinitionFinder         *finder;
+  id<CodeParser>             parser;
+
+  if (finders == nil)
+  {
+    finders = [[NSMutableDictionary alloc] init];
+  }
+  finder = [finders objectForKey:key];
+  if (finder == nil && aParser != nil)
+  {
+    parser = [[[aParser class] alloc] init];
+    finder = [[PCDefinitionFinder alloc] initWithParser:parser];
+    [finders setObject:finder forKey:key];
+    [finder release];
+    [parser release];
+  }
+  return finder;
+}
+
+/* The project's Objective-C sources and headers, and this file. */
+- (NSArray *)_definitionFilesOfProject:(PCProject *)project
+{
+  NSMutableArray *files = [NSMutableArray arrayWithObject:[_path stringByStandardizingPath]];
+  NSDictionary   *projectDict = [project projectDict];
+  NSString       *root = [project projectPath];
+
+  for (NSString *key in @[@"HEADER_FILES", @"CLASS_FILES", @"OTHER_SOURCES"])
+  {
+    for (NSString *file in [projectDict objectForKey:key])
+    {
+      if (![file isKindOfClass:[NSString class]])
+      {
+        continue;
+      }
+      [files addObject:[([file isAbsolutePath] ? file : [root stringByAppendingPathComponent:file])
+                        stringByStandardizingPath]];
+    }
+  }
+  return files;
+}
+
+- (void)jumpToDefinitionAtIndex:(NSUInteger)index inView:(NSTextView *)view
+{
+  NSString           *text = [_storage string];
+  NSString           *symbol = [PCDefinitionFinder symbolInText:text atIndex:index];
+  PCProject          *project = nil;
+  PCDefinitionFinder *finder;
+  NSArray            *definitions;
+  NSMenu             *menu;
+  NSRect             caret;
+
+  if ([_editorManager respondsToSelector:@selector(project)])
+  {
+    project = [_editorManager project];
+  }
+  finder = [self _definitionFinderForProject:project];
+  if (symbol == nil || finder == nil)
+  {
+    NSBeep();
+    return;
+  }
+  definitions = [finder definitionsOfSymbol:symbol
+                                    inFiles:[self _definitionFilesOfProject:project]
+                                      texts:[NSDictionary dictionaryWithObject:text
+                                                                        forKey:[_path stringByStandardizingPath]]];
+  if ([definitions count] == 0)
+  {
+    NSBeep();
+    return;
+  }
+  if ([definitions count] == 1)
+  {
+    [self _openDefinition:[definitions objectAtIndex:0]];
+    return;
+  }
+
+  /* Several: a list at the insertion point, as Xcode shows it. */
+  menu = [[[NSMenu alloc] initWithTitle:symbol] autorelease];
+  for (NSDictionary *definition in definitions)
+  {
+    NSString   *title = [NSString stringWithFormat:@"%@ — %@:%@",
+                         [definition objectForKey:PCDefinitionTitle],
+                         [[definition objectForKey:PCDefinitionFile] lastPathComponent],
+                         [definition objectForKey:PCDefinitionLine]];
+    NSMenuItem *item = [menu addItemWithTitle:title
+                                       action:@selector(_openDefinitionItem:)
+                                keyEquivalent:@""];
+
+    [item setTarget:self];
+    [item setRepresentedObject:definition];
+  }
+  {
+    NSLayoutManager *layoutManager = [view layoutManager];
+    NSRange         glyphs = [layoutManager glyphRangeForCharacterRange:
+                              NSMakeRange(MIN(index, [text length] ? [text length] - 1 : 0),
+                                          [text length] ? 1 : 0)
+                                               actualCharacterRange:NULL];
+    NSPoint         origin = [view textContainerOrigin];
+
+    caret = NSOffsetRect([layoutManager boundingRectForGlyphRange:glyphs
+                                                  inTextContainer:[view textContainer]],
+                         origin.x, origin.y);
+  }
+  [menu popUpMenuPositioningItem:nil
+                      atLocation:NSMakePoint(NSMinX(caret), [view isFlipped] ? NSMaxY(caret) : NSMinY(caret))
+                          inView:view];
+}
+
+- (void)_openDefinitionItem:(id)sender
+{
+  [self _openDefinition:[sender representedObject]];
+}
+
+- (void)_openDefinition:(NSDictionary *)definition
+{
+  NSString       *file = [definition objectForKey:PCDefinitionFile];
+  NSRange        range = NSRangeFromString([definition objectForKey:PCDefinitionRange]);
+  id<CodeEditor> editor = nil;
+
+  if ([file isEqual:[_path stringByStandardizingPath]])
+  {
+    editor = (id<CodeEditor>)self;
+  }
+  else if ([_editorManager respondsToSelector:@selector(openEditorForFilePath:windowed:)])
+  {
+    editor = [_editorManager openEditorForFilePath:file windowed:NO];
+  }
+  else
+  {
+    editor = [_editorManager openEditorForFile:file editable:YES windowed:NO];
+    [_editorManager orderFrontEditorForFile:file];
+  }
+  if ([(NSObject *)editor respondsToSelector:@selector(selectCharacterRange:)])
+  {
+    [(PCEditor *)editor selectCharacterRange:range];
+  }
+  else
+  {
+    [editor scrollToLineNumber:[[definition objectForKey:PCDefinitionLine] unsignedIntegerValue]];
+  }
+}
+
+- (void)selectCharacterRange:(NSRange)range
+{
+  NSUInteger length = [_storage length];
+
+  if (range.location > length)
+  {
+    return;
+  }
+  range.length = MIN(range.length, length - range.location);
+  if (_intEditorView != nil)
+  {
+    [_intEditorView setSelectedRange:range];
+    [_intEditorView centerSelectionInVisibleArea:self];
+    [[_intEditorView window] makeFirstResponder:_intEditorView];
+  }
+  if (_extEditorView != nil)
+  {
+    [_extEditorView setSelectedRange:range];
+    [_extEditorView centerSelectionInVisibleArea:self];
+  }
 }
 
 @end

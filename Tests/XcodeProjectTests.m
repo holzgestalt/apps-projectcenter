@@ -6,6 +6,7 @@
 #import "PCGormArchive.h"
 #import "PCGormXIBWriter.h"
 #import "PCInterfaceDocument.h"
+#import <ProjectCenter/PCDefinitionFinder.h>
 
 static void Check(BOOL condition, NSString *message)
 {
@@ -1309,6 +1310,118 @@ withIntermediateDirectories:YES attributes:nil error:NULL];
   [fm removeItemAtPath:root error:NULL];
 }
 
+/* A stand-in for ProjectCenter's parser (Modules/Parsers): it reports the
+ * classes and methods of a text the way PCParser does, from a table. */
+@interface TestCodeParser : NSObject <CodeParser>
+{
+  NSString *text;
+}
+@end
+
+@implementation TestCodeParser
+- (void)dealloc { [text release]; [super dealloc]; }
+- (id)setString:(NSString *)aText { [text release]; text = [aText copy]; return self; }
+static NSDictionary *TestParsed(NSString *text, NSString *name, NSString *nameText, NSString *bodyText, NSString *kindKey)
+{
+  NSRange nameRange = [text rangeOfString:nameText];
+  NSRange bodyRange = bodyText ? [text rangeOfString:bodyText] : NSMakeRange(NSMaxRange(nameRange), 1);
+
+  return [NSDictionary dictionaryWithObjectsAndKeys:name, [kindKey stringByAppendingString:@"Name"],
+          NSStringFromRange(nameRange), [kindKey stringByAppendingString:@"NameRange"],
+          NSStringFromRange(bodyRange), [kindKey stringByAppendingString:@"BodyRange"], nil];
+}
+- (NSArray *)classNames
+{
+  if ([text hasPrefix:@"// header"])
+    return @[TestParsed(text, @"@GSPath:NSObject", @"GSPath : NSObject", @"\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed;\n- (void)close;\n", @"Class")];
+  return @[TestParsed(text, @"@GSPath", @"GSPath\n", @"\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed\n{\n  return [self init];\n}\n", @"Class"),
+           TestParsed(text, @"@GSPath(Drawing)", @"GSPath (Drawing)", @"\n- (void)draw\n{\n  [self close];\n}\n", @"Class")];
+}
+- (NSArray *)methodNames
+{
+  if ([text hasPrefix:@"// header"])
+    return @[TestParsed(text, @"-initWithNodes:nodesclosed:closed", @"- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed", nil, @"Method"),
+             TestParsed(text, @"-close", @"- (void)close", nil, @"Method"),
+             TestParsed(text, @"-moveTo:pt", @"- (void)moveTo:(int)pt", nil, @"Method")];
+  return @[TestParsed(text, @"-initWithNodes:nodesclosed:closed", @"- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed", @"{\n  return [self init];\n}", @"Method"),
+           TestParsed(text, @"-draw", @"- (void)draw", @"{\n  [self close];\n}", @"Method")];
+}
+@end
+
+/* Jump to Definition: the symbol at a place, and where it is defined. */
+static void TestDefinitionFinder(void)
+{
+  NSString           *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                              [[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString           *header = @"// header\n@protocol GSPen <NSObject>\n- (void)moveTo:(int)pt;\n@end\n@protocol GSPen;\n"
+                               @"@interface GSPath : NSObject <GSPen>\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed;\n- (void)close;\n@end\n";
+  NSString           *source = @"#import \"GSPath.h\"\n@implementation GSPath\n- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed\n{\n  return [self init];\n}\n@end\n"
+                               @"@implementation GSPath (Drawing)\n- (void)draw\n{\n  [self close];\n}\n@end\n";
+  NSString           *use = @"x = [[GSPath alloc] initWithNodes:[a copy] closed:(b ? YES : NO)]; s = @selector(initWithNodes: closed:);";
+  NSString           *headerPath = [root stringByAppendingPathComponent:@"GSPath.h"];
+  NSString           *sourcePath = [root stringByAppendingPathComponent:@"GSPath.m"];
+  TestCodeParser     *parser = [[[TestCodeParser alloc] init] autorelease];
+  PCDefinitionFinder *finder = [[[PCDefinitionFinder alloc] initWithParser:parser] autorelease];
+  NSArray            *files, *found;
+
+  Check([[PCDefinitionFinder selectorOfDeclaration:@"- (instancetype)initWithNodes:(NSArray *)nodes closed:(BOOL)closed NS_DESIGNATED_INITIALIZER"]
+         isEqual:@"initWithNodes:closed:"], @"selector of a declaration with an attribute");
+  Check([[PCDefinitionFinder selectorOfDeclaration:@"+ (void)close"] isEqual:@"close"], @"unary selector");
+  Check([[PCDefinitionFinder selectorOfDeclaration:@"+ (id)pathWithFormat:(NSString *)format, ..."] isEqual:@"pathWithFormat:"],
+        @"variadic selector");
+  Check([[PCDefinitionFinder symbolInText:use atIndex:[use rangeOfString:@"closed:"].location + 2]
+         isEqual:@"initWithNodes:closed:"], @"a keyword of a message is its selector");
+  Check([[PCDefinitionFinder symbolInText:use atIndex:[use rangeOfString:@"initWithNodes:["].location]
+         isEqual:@"initWithNodes:closed:"], @"first keyword, with a nested message and a ?: argument");
+  Check([[PCDefinitionFinder symbolInText:use atIndex:[use rangeOfString:@"GSPath"].location + 1] isEqual:@"GSPath"],
+        @"a receiver is its name");
+  Check([[PCDefinitionFinder symbolInText:use atIndex:[use rangeOfString:@"alloc"].location] isEqual:@"alloc"],
+        @"unary message");
+  Check([[PCDefinitionFinder symbolInText:use atIndex:[use rangeOfString:@"copy"].location + 4] isEqual:@"copy"],
+        @"at the end of a word");
+  Check([[PCDefinitionFinder symbolInText:use atIndex:[use rangeOfString:@"closed:)"].location]
+         isEqual:@"initWithNodes:closed:"], @"@selector()");
+  Check([[PCDefinitionFinder symbolInText:header atIndex:[header rangeOfString:@"closed:(BOOL)"].location]
+         isEqual:@"initWithNodes:closed:"], @"a keyword of a declaration");
+  Check([[PCDefinitionFinder symbolInText:header atIndex:[header rangeOfString:@"NSArray"].location] isEqual:@"NSArray"],
+        @"a type in a declaration");
+  Check([[PCDefinitionFinder symbolInText:header atIndex:[header rangeOfString:@"close;"].location] isEqual:@"close"],
+        @"a unary declaration");
+  Check([PCDefinitionFinder symbolInText:use atIndex:[use rangeOfString:@" = "].location + 1] == nil, @"no symbol at an operator");
+
+  [[NSFileManager defaultManager] createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:NULL];
+  Write(root, @"GSPath.h", header);
+  Write(root, @"GSPath.m", source);
+  files = @[headerPath, sourcePath, [root stringByAppendingPathComponent:@"Missing.m"],
+            [root stringByAppendingPathComponent:@"Notes.txt"]];
+
+  found = [finder definitionsOfSymbol:@"GSPath" inFiles:files texts:nil];
+  Check([[found valueForKey:PCDefinitionTitle] isEqual:(@[@"@interface GSPath", @"@implementation GSPath",
+                                                          @"@implementation GSPath (Drawing)"])],
+        [NSString stringWithFormat:@"class: interface, implementation, category: %@", [found valueForKey:PCDefinitionTitle]]);
+  Check([[[found objectAtIndex:0] objectForKey:PCDefinitionFile] isEqual:headerPath]
+        && [[[found objectAtIndex:0] objectForKey:PCDefinitionLine] intValue] == 6
+        && NSEqualRanges(NSRangeFromString([[found objectAtIndex:0] objectForKey:PCDefinitionRange]),
+                         NSMakeRange([header rangeOfString:@"GSPath :"].location, 6)), @"class name's file, line and range");
+  found = [finder definitionsOfSymbol:@"initWithNodes:closed:" inFiles:files texts:nil];
+  Check([[found valueForKey:PCDefinitionTitle] isEqual:(@[@"-[GSPath initWithNodes:closed:]", @"-[GSPath initWithNodes:closed:]"])]
+        && [[[found objectAtIndex:0] objectForKey:PCDefinitionFile] isEqual:sourcePath], @"method: implementation first");
+  found = [finder definitionsOfSymbol:@"closed" inFiles:files texts:nil];
+  Check([found count] == 2, @"a keyword alone finds the selectors that have it");
+  found = [finder definitionsOfSymbol:@"GSPen" inFiles:files texts:nil];
+  Check([[found valueForKey:PCDefinitionTitle] isEqual:@[@"@protocol GSPen"]]
+        && [[[found objectAtIndex:0] objectForKey:PCDefinitionLine] intValue] == 2, @"protocol, not its forward declaration");
+  found = [finder definitionsOfSymbol:@"moveTo:" inFiles:files texts:nil];
+  Check([[found valueForKey:PCDefinitionTitle] isEqual:@[@"-[GSPen moveTo:]"]], @"protocol method");
+  found = [finder definitionsOfSymbol:@"draw" inFiles:files texts:nil];
+  Check([[found valueForKey:PCDefinitionTitle] isEqual:@[@"-[GSPath(Drawing) draw]"]], @"category method");
+  found = [finder definitionsOfSymbol:@"GSPath" inFiles:@[sourcePath]
+                                texts:@{sourcePath: [@"\n\n" stringByAppendingString:source]}];
+  Check([[[found objectAtIndex:0] objectForKey:PCDefinitionLine] intValue] == 4, @"an editor's unsaved text");
+  Check([[finder definitionsOfSymbol:@"Unknown" inFiles:files texts:nil] count] == 0, @"nothing found");
+  [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+}
+
 static NSString *SchemeXML(NSString *target, NSString *run, NSString *archive, BOOL runnable)
 {
   NSString *reference = [NSString stringWithFormat:@"<BuildableReference BuildableIdentifier=\"primary\" "
@@ -1687,6 +1800,7 @@ int main(int argc, char **argv)
     TestInterfaceDocument();
     TestConstraintNames();
     TestInterfaceDocumentRoundTrip();
+    TestDefinitionFinder();
     NSLog(@"Xcode project adapter tests passed");
   }
   return 0;

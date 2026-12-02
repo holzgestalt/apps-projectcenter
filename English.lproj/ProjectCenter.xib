@@ -200,6 +200,12 @@
                                                 <action selector="centerSelectionInVisibleArea:" target="-1" id="x63"/>
                                             </connections>
                                         </menuItem>
+                                        <menuItem title="Jump to Definition" keyEquivalent="j" id="pcj-df-001">
+                                            <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>
+                                            <connections>
+                                                <action selector="jumpToDefinition:" target="-1" id="pcj-df-002"/>
+                                            </connections>
+                                        </menuItem>
                                         <menuItem title="LineNumber..." keyEquivalent="l" id="g135">
                                             <connections>
                                                 <action selector="performGoToLinePanelAction:" target="-1" id="x65"/>

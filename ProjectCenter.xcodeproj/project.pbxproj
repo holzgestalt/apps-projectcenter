@@ -93,6 +93,7 @@
 		32B86604A08E6257CDECC0D3 /* ProjectWindow.xib in Resources */ = {isa = PBXBuildFile; fileRef = 6B32D882C2814787D6A17F0C /* ProjectWindow.xib */; };
 		33BE97AFDAAA45D177A96233 /* CodeDebugger.h in Copy Protocol Headers */ = {isa = PBXBuildFile; fileRef = 6C97983D6C876183B22F08FA /* CodeDebugger.h */; };
 		33CB59CAE87783B131EF6E84 /* PCEditorManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 0B19D75AC2A77232CB00B879 /* PCEditorManager.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		4FC3973EB08EF9BFF574940F /* PCDefinitionFinder.h in Headers */ = {isa = PBXBuildFile; fileRef = 5854A55E7D5791A812B3C3FD /* PCDefinitionFinder.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		34EEAA5E3EE2E80BBFA23A4D /* PCFileCreator.m in Sources */ = {isa = PBXBuildFile; fileRef = 39165C1419EE520BD59920C2 /* PCFileCreator.m */; };
 		35343E577B9825403E1C1C53 /* ProjectCenter.tiff in Resources */ = {isa = PBXBuildFile; fileRef = C16711EFDD410B1519AAA9CA /* ProjectCenter.tiff */; };
 		3619A36B302499C3BC7A5E55 /* ProjectCenter.parser in Embed Modules */ = {isa = PBXBuildFile; fileRef = 06205772381274EB6AC31687 /* ProjectCenter.parser */; };
@@ -222,6 +223,7 @@
 		A6E5C72F8893B1659C1263C1 /* PC.project in Resources */ = {isa = PBXBuildFile; fileRef = A7CBB35403DF45046A68E94E /* PC.project */; };
 		A736F0DEC3359AF87634C94C /* PC.project in Resources */ = {isa = PBXBuildFile; fileRef = E206DF0EFFAE0E6FBB2A0C07 /* PC.project */; };
 		A7625E1FE9AC5841CF7F68D5 /* PCEditorManager.m in Sources */ = {isa = PBXBuildFile; fileRef = CD7067480F090F2DFBCE4823 /* PCEditorManager.m */; };
+		BA05A45C398C3C22BBCEC0EC /* PCDefinitionFinder.m in Sources */ = {isa = PBXBuildFile; fileRef = 9B8CB613CC150635ED55DF02 /* PCDefinitionFinder.m */; };
 		A7993B10E31985C6715E841B /* GSStepOverTemplate.tiff in Resources */ = {isa = PBXBuildFile; fileRef = AFB13CDF8AEFB5D0D11F6407 /* GSStepOverTemplate.tiff */; };
 		A8115A68BE55F1A37134D802 /* PCAppProject+Inspector.m in Sources */ = {isa = PBXBuildFile; fileRef = E83415BFCCD7CA6B6984BF40 /* PCAppProject+Inspector.m */; };
 		AA2B7E4E44B280DB64794ED7 /* BuildPrefs.xib in Resources */ = {isa = PBXBuildFile; fileRef = B3EA3B16CFFDF6D64522E0C0 /* BuildPrefs.xib */; };
@@ -643,6 +645,7 @@
 		06E6D289C2CF8200D4A89AED /* GNUmakefile */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.make; path = GNUmakefile; sourceTree = "<group>"; };
 		073286CBF1482BE511D9D951 /* PCInfoController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCInfoController.h; sourceTree = "<group>"; };
 		0B19D75AC2A77232CB00B879 /* PCEditorManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCEditorManager.h; sourceTree = "<group>"; };
+		5854A55E7D5791A812B3C3FD /* PCDefinitionFinder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCDefinitionFinder.h; sourceTree = "<group>"; };
 		0BC10907626F910954F6ACB3 /* PCSavingPrefs.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCSavingPrefs.h; sourceTree = "<group>"; };
 		0C76196E0AAABC9ACA800DC3 /* TextFinder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TextFinder.m; sourceTree = "<group>"; };
 		0D79ABCF4E5BFAB8F3374A4E /* PCFileManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCFileManager.m; sourceTree = "<group>"; };
@@ -907,6 +910,7 @@
 		CCF5131365B7D5CA5344DBC6 /* Inspector.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = Inspector.xib; sourceTree = "<group>"; };
 		CD6CD2E07579BD2F009C5AF1 /* PCMiscPrefs.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCMiscPrefs.m; sourceTree = "<group>"; };
 		CD7067480F090F2DFBCE4823 /* PCEditorManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCEditorManager.m; sourceTree = "<group>"; };
+		9B8CB613CC150635ED55DF02 /* PCDefinitionFinder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCDefinitionFinder.m; sourceTree = "<group>"; };
 		CDBB78897E9F625D4DE9D195 /* TODO */ = {isa = PBXFileReference; lastKnownFileType = text; path = TODO; sourceTree = "<group>"; };
 		CDE9CCC0BDAEBD2BF81BCF36 /* PCDebugger.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCDebugger.h; sourceTree = "<group>"; };
 		D0D59C3402BB5BAC046BA3BA /* PCFileNameField.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCFileNameField.m; sourceTree = "<group>"; };
@@ -1266,6 +1270,7 @@
 				DD24D36C935AC6A2E0D850B7 /* PCButton.m */,
 				2F5D9DA7C9E33FD2494F46B3 /* PCCompat.m */,
 				CD7067480F090F2DFBCE4823 /* PCEditorManager.m */,
+				9B8CB613CC150635ED55DF02 /* PCDefinitionFinder.m */,
 				39165C1419EE520BD59920C2 /* PCFileCreator.m */,
 				0D79ABCF4E5BFAB8F3374A4E /* PCFileManager.m */,
 				D0D59C3402BB5BAC046BA3BA /* PCFileNameField.m */,
@@ -1751,6 +1756,7 @@
 				5262931385D6205A1BBB8DEF /* PCCompat.h */,
 				01D164A40577973D43DE28F7 /* PCDefines.h */,
 				0B19D75AC2A77232CB00B879 /* PCEditorManager.h */,
+				5854A55E7D5791A812B3C3FD /* PCDefinitionFinder.h */,
 				794BD701DD536E7A641BCD85 /* PCFileCreator.h */,
 				E538E6A436027232D16D333E /* PCFileManager.h */,
 				8B251D3B1BA947C3805730CB /* PCFileNameField.h */,
@@ -1932,6 +1938,7 @@
 				FA7D0BCFA048D213C90BE3FF /* ProjectCenter.h in Headers */,
 				2CC594BA6AEB3877A1DECF6A /* PCBundleManager.h in Headers */,
 				33CB59CAE87783B131EF6E84 /* PCEditorManager.h in Headers */,
+				4FC3973EB08EF9BFF574940F /* PCDefinitionFinder.h in Headers */,
 				22BEFC313940796C91659DC1 /* PCFileManager.h in Headers */,
 				8A28D7EB4030297AC05BE684 /* PCAddFilesPanel.h in Headers */,
 				9D0C5A1CA5FA9952F10E7153 /* PCFileCreator.h in Headers */,
@@ -2766,6 +2773,7 @@
 				D02787DFDFAF28B4F642E07E /* PCCompat.m in Sources */,
 				649E5EAF48A2AE9632D88D41 /* PCBundleManager.m in Sources */,
 				A7625E1FE9AC5841CF7F68D5 /* PCEditorManager.m in Sources */,
+				BA05A45C398C3C22BBCEC0EC /* PCDefinitionFinder.m in Sources */,
 				2FF1505A648317FA8274B2C6 /* PCInterfaceEditor.m in Sources */,
 				F2E7B3298993E40D72DBAED9 /* PCInterfaceRendering.m in Sources */,
 				88DA2B476B6E284C94462C61 /* PCInterfaceInspector.m in Sources */,
