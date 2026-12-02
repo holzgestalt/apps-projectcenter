@@ -591,3 +591,27 @@ when there is exactly one native target; an explicitly saved scheme selection
 still takes precedence. Each target's own source and resource phases remain the
 build inputs. EditGlyphData uses this arrangement with **EditGlyphData Linux**,
 leaving the macOS target's Python wrapper build phase unchanged.
+
+## Profiling ProjectCenter’s CPU usage
+
+Open `Tools/CPUProfiler/CPUProfiler.xcodeproj` and run the **CPUProfiler** scheme in Xcode.
+The scheme is also available in `ProjectCenter.xcodeproj`. On GNUstep/Linux, build and install
+ProjectCenter as usual, then run
+`openapp CPUProfiler`. The macOS recorder uses Xcode’s `xctrace` Time Profiler. The Linux
+recorder needs `perf` on the app’s PATH and permission to sample the target process.
+
+Choose ProjectCenter or another app in the **Running Applications** pop-up next to **Process ID**.
+The list refreshes each time you open it. On GNUstep, it shows apps tracked by the GNUstep workspace.
+You can also enter a PID directly. Choose a duration, click **Record**, and perform the operation
+you want to measure while the recorder runs.
+
+The **Call Tree** opens with the heaviest branch expanded and sorts each level by inclusive weight.
+**Self** shows samples that ended at that frame. On macOS, weights are in milliseconds of
+sample weight. On Linux, they count CPU samples. The **Heaviest Stack Trace** on the right shows
+the complete stack with the greatest weight. Select a frame to find the heaviest stack containing
+that call, or clear the selection to return to the whole recording.
+
+The profiler shows frames from the target executable and binaries inside its app bundle in bold.
+On macOS, it looks for a matching dSYM next to the app or executable and can use symbols
+discoverable by `xctrace`. On Linux, `perf` resolves symbols using the executable and available
+debug files. Frames can still appear as addresses when debug symbols are unavailable.

@@ -32,7 +32,8 @@ SVN_BASE_URL = svn+ssh://svn.gna.org/svn/gnustep/apps
 #
 SUBPROJECTS = \
 	Framework \
-	Modules
+	Modules \
+	Tools/CPUProfiler
 
 #
 # Resource files

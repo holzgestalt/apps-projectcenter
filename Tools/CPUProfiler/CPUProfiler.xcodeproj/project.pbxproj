@@ -1,0 +1,197 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		F0151E000000000000000011 /* CPUProfiler_main.m in Sources */ = {isa = PBXBuildFile; fileRef = F0151E000000000000000001 /* CPUProfiler_main.m */; };
+		F0151E000000000000000012 /* PCProfile.m in Sources */ = {isa = PBXBuildFile; fileRef = F0151E000000000000000003 /* PCProfile.m */; };
+		F0151E000000000000000013 /* PCProfileRecorder.m in Sources */ = {isa = PBXBuildFile; fileRef = F0151E000000000000000005 /* PCProfileRecorder.m */; };
+		F0151E000000000000000014 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F0151E000000000000000007 /* AppKit.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		F0151E000000000000000001 /* CPUProfiler_main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CPUProfiler_main.m; sourceTree = "<group>"; };
+		F0151E000000000000000002 /* PCProfile.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCProfile.h; sourceTree = "<group>"; };
+		F0151E000000000000000003 /* PCProfile.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProfile.m; sourceTree = "<group>"; };
+		F0151E000000000000000004 /* PCProfileRecorder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCProfileRecorder.h; sourceTree = "<group>"; };
+		F0151E000000000000000005 /* PCProfileRecorder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProfileRecorder.m; sourceTree = "<group>"; };
+		F0151E000000000000000006 /* CPUProfiler.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CPUProfiler.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F0151E000000000000000007 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F0151E000000000000000031 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F0151E000000000000000014 /* AppKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		F0151E000000000000000021 = {
+			isa = PBXGroup;
+			children = (
+				F0151E000000000000000001 /* CPUProfiler_main.m */,
+				F0151E000000000000000002 /* PCProfile.h */,
+				F0151E000000000000000003 /* PCProfile.m */,
+				F0151E000000000000000004 /* PCProfileRecorder.h */,
+				F0151E000000000000000005 /* PCProfileRecorder.m */,
+				F0151E000000000000000023 /* Frameworks */,
+				F0151E000000000000000022 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F0151E000000000000000022 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F0151E000000000000000006 /* CPUProfiler.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F0151E000000000000000023 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				F0151E000000000000000007 /* AppKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F0151E000000000000000041 /* CPUProfiler */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F0151E000000000000000062 /* Build configuration list for PBXNativeTarget "CPUProfiler" */;
+			buildPhases = (
+				F0151E000000000000000032 /* Sources */,
+				F0151E000000000000000031 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CPUProfiler;
+			productName = CPUProfiler;
+			productReference = F0151E000000000000000006 /* CPUProfiler.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F0151E000000000000000042 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = F0151E000000000000000061 /* Build configuration list for PBXProject "CPUProfiler" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+			);
+			mainGroup = F0151E000000000000000021;
+			productRefGroup = F0151E000000000000000022 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F0151E000000000000000041 /* CPUProfiler */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F0151E000000000000000032 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F0151E000000000000000011 /* CPUProfiler_main.m in Sources */,
+				F0151E000000000000000012 /* PCProfile.m in Sources */,
+				F0151E000000000000000013 /* PCProfileRecorder.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		F0151E000000000000000051 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		F0151E000000000000000052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		F0151E000000000000000053 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "ProjectCenter CPU Profiler";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				PRODUCT_BUNDLE_IDENTIFIER = org.gnustep.ProjectCenter.CPUProfiler;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		F0151E000000000000000054 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "ProjectCenter CPU Profiler";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				PRODUCT_BUNDLE_IDENTIFIER = org.gnustep.ProjectCenter.CPUProfiler;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F0151E000000000000000061 /* Build configuration list for PBXProject "CPUProfiler" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F0151E000000000000000051 /* Debug */,
+				F0151E000000000000000052 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F0151E000000000000000062 /* Build configuration list for PBXNativeTarget "CPUProfiler" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F0151E000000000000000053 /* Debug */,
+				F0151E000000000000000054 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = F0151E000000000000000042 /* Project object */;
+}
