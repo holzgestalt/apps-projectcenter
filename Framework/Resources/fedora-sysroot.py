@@ -48,7 +48,7 @@ DEFAULT_PACKAGES = '''
 glibc-devel kernel-headers gcc libstdc++-devel robin-map-devel
 libffi-devel libicu-devel gnutls-devel openssl-devel libxml2-devel libxslt-devel
 zlib-devel gmp-devel libcurl-devel
-libjpeg-turbo-devel libtiff-devel libpng-devel giflib-devel
+libjpeg-turbo-devel libtiff-devel libpng-devel giflib-devel lcms2-devel
 freetype-devel fontconfig-devel cairo-devel libX11-devel libXext-devel
 libXt-devel libXft-devel libXrender-devel libXrandr-devel libXmu-devel
 gtk4-devel

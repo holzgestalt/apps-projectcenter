@@ -40,7 +40,7 @@ DEFAULT_PACKAGES = '''
 libc6-dev linux-libc-dev libgcc-14-dev libstdc++-14-dev robin-map-dev
 libffi-dev libicu-dev libgnutls28-dev libssl-dev libxml2-dev libxslt1-dev
 zlib1g-dev libgmp-dev libcurl4-gnutls-dev
-libjpeg-dev libtiff-dev libpng-dev libgif-dev
+libjpeg-dev libtiff-dev libpng-dev libgif-dev liblcms2-dev
 libfreetype-dev libfontconfig-dev libcairo2-dev libx11-dev libxext-dev
 libxt-dev libxft-dev libxrender-dev libxrandr-dev libxmu-dev
 libgtk-4-dev

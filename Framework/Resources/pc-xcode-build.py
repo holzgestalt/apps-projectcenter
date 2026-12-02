@@ -663,6 +663,9 @@ class Build:
                     print(f'note: {stem}: {self.replacements[stem]}', file=sys.stderr)
                 elif self.dependency(p, fileid) or stem in ('Cocoa', 'Foundation', 'AppKit'):
                     continue
+                elif stem == 'CoreGraphics':
+                    if '-lopal' not in libs:
+                        libs.append('-lopal')
                 else:
                     raise ValueError(f'Unsupported external library: {file.get("path")}')
             for phaseid in p.objects[r].get('buildPhases', []):

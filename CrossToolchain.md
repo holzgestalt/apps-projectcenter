@@ -121,7 +121,7 @@ gets the distribution's current packages, downloading only the ones that changed
 
 ## What it does
 
-1. **sysroot**: downloads the development packages that GNUstep and GTK4Native build
+1. **sysroot**: downloads the development packages that GNUstep, Opal and GTK4Native build
    against, and everything they depend on.
    - Debian (`debian-sysroot.py`): the `-dev` packages, from deb.debian.org. Each
      package is checked against the SHA-256 sums in the release's `Packages` index.
@@ -150,10 +150,20 @@ gets the distribution's current packages, downloading only the ones that changed
 3. **libdispatch**: swift-corelibs-libdispatch, which Debian doesn't package and
    GTK4Native's Xcode SDK needs. Its `libBlocksRuntime` is the only blocks runtime:
    libobjc2 is built with `EMBEDDED_BLOCKS_RUNTIME=OFF`.
-4. **libobjc2, tools-make, libs-base, libs-gui, libs-back, theme**: built as
-   `gnustep-image.sh` builds them in the container: clang, library combo
-   `ng-gnu-gnu`, fhs layout in `/opt/gnustep`, installed into the sysroot with
-   `DESTDIR`.
+4. **libobjc2, tools-make, libs-base, libs-corebase, libs-gui, libs-back, libs-opal, theme**:
+   built with clang, library combo `ng-gnu-gnu`, and the fhs layout in
+   `/opt/gnustep`, then installed into the sysroot with `DESTDIR`.
+   - Opal installs its Core Graphics headers and `libopal` alongside GNUstep's
+     Cairo backend. Linux targets that use Core Graphics can include
+     `<CoreGraphics/CoreGraphics.h>` and link with `-lopal`. ProjectCenter
+     maps an Xcode target's `CoreGraphics.framework` link entry to `-lopal`.
+     Pass contexts created by Opal to its `CGContext` functions.
+   - The toolchain applies its bundled `libs-opal.patch`, which adds
+     `CGContextDrawConicGradient`. Without a `libs-opal` checkout in `--sources`,
+     it fetches the Opal revision recorded in `make-toolchain.sh`.
+   - To add Opal to an existing cross toolchain, run `--only sysroot`,
+     `--only libs-corebase`, `--only libs-opal`, and `--only package` in order
+     with the same destination, distribution and architecture options.
    - The theme step builds GTK4Native (`--no-theme` leaves it out), then each
      `--theme SOURCE`: a folder, built as it is, or a git URL, cloned. ProjectCenter
      passes the `GNUstepThemes` user default. Their `gnustep-theme-<Name>.pc` end
@@ -163,8 +173,8 @@ gets the distribution's current packages, downloading only the ones that changed
    - libs-base can't run its configure tests on the target. `libs-base-cross.config`
      gives the answers a native configure gets on Debian with libobjc2.
 5. **package**: `packages/projectcenter-gnustep_<version>_<arch>.deb` (or
-   `projectcenter-gnustep-<version>-1.<arch>.rpm`), the runtime package, as the
-   container makes it, for applications archived with **Include GNUstep** off. Its
+   `projectcenter-gnustep-<version>-1.<arch>.rpm`), the runtime package for
+   applications archived with **Include GNUstep** off. Its
    `Depends` come from the sysroot, via `debian-depends.py`. The RPM lists its
    `Requires` (as rpm's soname capabilities, `libgtk-4.so.1()(64bit)`) and the
    `Provides` of GNUstep's libraries itself: Homebrew's rpmbuild has no ELF reader, so

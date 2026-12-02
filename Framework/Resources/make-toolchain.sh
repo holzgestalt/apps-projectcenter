@@ -14,8 +14,9 @@
 #                       x86_64, are the same
 #     --release NAME    the release, default trixie for Debian, 45 for Fedora
 #     --sources DIR     GNUstep sources to build (libdispatch, libobjc2,
-#                       tools-make, libs-base, libs-gui, libs-back and a
-#                       gtk4native* theme), default $GNUSTEP_SOURCES; the
+#                       tools-make, libs-base, libs-corebase, libs-gui,
+#                       libs-back, libs-opal and a gtk4native* theme),
+#                       default $GNUSTEP_SOURCES; the
 #                       missing ones (all, without a folder) are cloned,
 #                       from holzgestalt where it has a fork; with Swift,
 #                       libs-swift is cloned into DIR, to be kept
@@ -39,8 +40,8 @@
 #                       (instead of the download)
 #     --swift-objc-interop  use a compiler and runtime with native GNUstep interop
 #     --from STEP       start at a step: sysroot, wrappers, libdispatch,
-#                       libobjc2, tools-make, libs-base, libs-gui,
-#                       libs-back, theme, swift,
+#                       libobjc2, tools-make, libs-base, libs-corebase,
+#                       libs-gui, libs-back, libs-opal, theme, swift,
 #                       package (the earlier ones must have been done)
 #     --only STEP       do only that step
 #     --jobs N          parallel jobs
@@ -64,7 +65,7 @@
 # for Debian (brew install dpkg) or rpmbuild for Fedora (brew install rpm).
 # GNUstep is built as gnustep-image.sh builds it for the container: clang,
 # libobjc2, library combo ng-gnu-gnu, fhs layout in /opt/gnustep, so the
-# package is the same.
+# runtime package uses the same layout.
 #
 # This file is part of GNUstep ProjectCenter.
 #
@@ -187,7 +188,7 @@ fi
 
 # --- Steps ------------------------------------------------------------------
 
-STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-gui libs-back theme swift package"
+STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-back libs-opal theme swift package"
 case " $STEPS " in *" $FROM "*) ;; *) echo "error: no step $FROM ($STEPS)" >&2; exit 2 ;; esac
 
 # A process and everything it started.
@@ -234,8 +235,11 @@ LIBDISPATCH_URL=https://github.com/swiftlang/swift-corelibs-libdispatch.git
 LIBOBJC2_URL=https://github.com/gnustep/libobjc2.git
 TOOLS_MAKE_URL=https://github.com/gnustep/tools-make.git
 LIBS_BASE_URL=https://github.com/holzgestalt/libs-base.git
+LIBS_COREBASE_URL=https://github.com/gnustep/libs-corebase.git
 LIBS_GUI_URL=https://github.com/holzgestalt/libs-gui.git
 LIBS_BACK_URL=https://github.com/gnustep/libs-back.git
+LIBS_OPAL_URL=https://github.com/gnustep/libs-opal.git
+LIBS_OPAL_REV=c4502a181068512fdc1c918b953ba172ec0a8979
 LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 
@@ -364,7 +368,7 @@ update_sources() {
   only="${1:-}"
   command -v git >/dev/null 2>&1 || { echo "warning: no git; the sources in --sources are built as they are" >&2; return 0; }
   theme="$(theme_folder)"
-  while read -r name url; do
+  while read -r name url revision; do
     if [ -n "$only" ] && [ "$name" != "$only" ]; then continue; fi
     if [ "$name" = swift ]; then
       if ! swift_configured; then
@@ -383,7 +387,7 @@ update_sources() {
     fi
     folder="$SOURCES/$name"
     if [ -z "$SOURCES" ] || [ ! -d "$folder" ]; then
-      head="$(git ls-remote "$url" HEAD 2>/dev/null | cut -c1-9)"
+      head="${revision:-$(git ls-remote "$url" HEAD 2>/dev/null | cut -c1-9)}"
       echo "   $name: cloned from $url${head:+ at $head}"
       continue
     fi
@@ -409,8 +413,10 @@ libdispatch $LIBDISPATCH_URL
 libobjc2 $LIBOBJC2_URL
 tools-make $TOOLS_MAKE_URL
 libs-base $LIBS_BASE_URL
+libs-corebase $LIBS_COREBASE_URL
 libs-gui $LIBS_GUI_URL
 libs-back $LIBS_BACK_URL
+libs-opal $LIBS_OPAL_URL $LIBS_OPAL_REV
 theme $THEME_URL
 swift $LIBS_SWIFT_URL
 SOURCES
@@ -424,13 +430,18 @@ SOURCES
 
 # A source folder in $WORK: a copy of the one in --sources, else a clone.
 source_folder() {
-  name="$1" url="$2"
+  name="$1" url="$2" revision="${3:-}"
   rm -rf "${WORK:?}/${name:?}"
   if [ -n "$SOURCES" ] && [ -d "$SOURCES/$name" ]; then
     mkdir -p "$WORK/$name"
-    (cd "$SOURCES/$name" && tar -cf - --exclude .git --exclude ./obj --exclude ./build \
+    (cd "$SOURCES/$name" && tar -cf - --exclude .git --exclude obj --exclude ./build \
       --exclude .DS_Store .) | (cd "$WORK/$name" && tar -xf -)
     echo "$name: from $SOURCES/$name"
+  elif [ -n "$revision" ]; then
+    git init --quiet "$WORK/$name"
+    git -C "$WORK/$name" fetch --quiet --depth 1 "$url" "$revision"
+    git -C "$WORK/$name" checkout --quiet --detach FETCH_HEAD
+    echo "$name: fetched from $url at $revision"
   else
     git clone --quiet --depth 1 "$url" "$WORK/$name"
     echo "$name: cloned from $url at $(git -C "$WORK/$name" log -1 --format='%h %s')"
@@ -649,6 +660,11 @@ step_libs_base() {
     --with-cross-compilation-info="$HERE/libs-base-cross.config"
 }
 
+step_libs_corebase() {
+  gnustep_library libs-corebase "$LIBS_COREBASE_URL" \
+    CPPFLAGS="-I$PREFIX/include" LDFLAGS="-L$PREFIX/lib"
+}
+
 step_libs_gui() {
   # libs-gui uses ICU's common library as well as i18n, but asks pkg-config
   # only for icu-i18n, which names icu-uc only privately on Fedora.
@@ -658,6 +674,21 @@ step_libs_gui() {
 
 step_libs_back() {
   gnustep_library libs-back "$LIBS_BACK_URL"
+}
+
+step_libs_opal() {
+  source_folder libs-opal "$LIBS_OPAL_URL" "$LIBS_OPAL_REV"
+  cd "$WORK/libs-opal"
+  if ! git apply --reverse --check "$HERE/libs-opal.patch" 2>/dev/null; then
+    git apply "$HERE/libs-opal.patch"
+  fi
+  set +u
+  . "$DEST/GNUstep.sh"
+  set -u
+  # Build the library and install its headers without linking the demo tools.
+  make -C Source -j "$JOBS" messages=yes
+  cd Source
+  install_into_sysroot
 }
 
 # The name of a theme source: a folder's name, or a git URL's last part
@@ -924,7 +955,7 @@ EOF
     echo "Priority: optional"
     echo "Installed-Size: $(du -sk "$stage" | cut -f1)"
     if [ -n "$depends" ]; then echo "Depends: $depends"; fi
-    echo "Description: GNUstep (libobjc2, base, gui, back, GTK4Native) for applications archived by ProjectCenter"
+    echo "Description: GNUstep (libobjc2, base, corebase, gui, back, Opal, GTK4Native) for applications archived by ProjectCenter"
   } > "$stage/DEBIAN/control"
   printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postinst"
   printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postrm"
@@ -995,7 +1026,7 @@ EOF
     echo "Name: $name"
     echo "Version: $version"
     echo "Release: 1"
-    echo "Summary: GNUstep (libobjc2, base, gui, back, GTK4Native) for applications archived by ProjectCenter"
+    echo "Summary: GNUstep (libobjc2, base, corebase, gui, back, Opal, GTK4Native) for applications archived by ProjectCenter"
     echo "License: LGPL-2.1-or-later AND GPL-3.0-or-later"
     echo "AutoReqProv: no"
     if [ -n "$requires" ]; then echo "Requires: $requires"; fi
@@ -1043,8 +1074,10 @@ step libdispatch step_libdispatch
 step libobjc2 step_libobjc2
 step tools-make step_tools_make
 step libs-base step_libs_base
+step libs-corebase step_libs_corebase
 step libs-gui step_libs_gui
 step libs-back step_libs_back
+step libs-opal step_libs_opal
 step theme step_theme
 step swift step_swift
 step package step_package
