@@ -160,7 +160,7 @@ gets the distribution's current packages, downloading only the ones that changed
      Pass contexts created by Opal to its `CGContext` functions.
    - The toolchain applies its bundled `libs-opal.patch`, which adds
      `CGContextDrawConicGradient`. Without a `libs-opal` checkout in `--sources`,
-     it fetches the Opal revision recorded in `make-toolchain.sh`.
+     it fetches the pinned Opal revision from the `holzgestalt/libs-opal` fork.
    - To add Opal to an existing cross toolchain, run `--only sysroot`,
      `--only libs-corebase`, `--only libs-opal`, and `--only package` in order
      with the same destination, distribution and architecture options.
