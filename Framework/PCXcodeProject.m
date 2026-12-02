@@ -62,10 +62,12 @@ static void SortGroup(NSMutableDictionary *group)
 
 /* Returns the navigator node for a reference: a group {Name, Children} or a
  * file {Name, File}, or nil when nothing below it exists locally. The flat
- * identifier-to-path map still feeds ProjectCenter's file categories. */
+ * identifier-to-path map still feeds ProjectCenter's file categories, and
+ * encodings gets the text encoding Xcode keeps for a file (fileEncoding, an
+ * NSStringEncoding) by its path. */
 static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString *root,
                                NSDictionary *objects, NSMutableDictionary *paths,
-                               NSMutableSet *visited)
+                               NSMutableDictionary *encodings, NSMutableSet *visited)
 {
   if (![identifier isKindOfClass:[NSString class]] || [visited containsObject:identifier]) return nil;
   [visited addObject:identifier];
@@ -122,7 +124,11 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
   }
   if ([[object objectForKey:@"isa"] isEqual:@"PBXFileReference"])
   {
+    id encoding = [object objectForKey:@"fileEncoding"];
+
     [paths setObject:path forKey:identifier];
+    if ([encoding respondsToSelector:@selector(integerValue)] && [encoding integerValue] > 0)
+      [encodings setObject:[NSNumber numberWithInteger:[encoding integerValue]] forKey:path];
     return Leaf((name ? name : [path lastPathComponent]), path, root);
   }
   NSMutableDictionary *group = Group(name);
@@ -130,7 +136,7 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
   if ([children isKindOfClass:[NSArray class]])
     for (NSString *child in children)
     {
-      NSDictionary *node = ReadGroup(child, path, root, objects, paths, visited);
+      NSDictionary *node = ReadGroup(child, path, root, objects, paths, encodings, visited);
       if (node) [[group objectForKey:@"Children"] addObject:node];
     }
   return [[group objectForKey:@"Children"] count] ? group : nil;
@@ -304,7 +310,9 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
     if (![[target objectForKey:@"name"] isKindOfClass:[NSString class]] || ![[target objectForKey:@"name"] length])
       [NSException raise:@"XcodeImport" format:@"The application target has no name."];
     NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-    NSDictionary *mainGroup = ReadGroup([project objectForKey:@"mainGroup"], root, root, objects, paths, [NSMutableSet set]);
+    NSMutableDictionary *encodings = [NSMutableDictionary dictionary];
+    NSDictionary *mainGroup = ReadGroup([project objectForKey:@"mainGroup"], root, root, objects, paths,
+                                        encodings, [NSMutableSet set]);
     NSMutableDictionary *result = [NSMutableDictionary dictionaryWithObjectsAndKeys:
                                    path, PCXcodeProjectMarker, @"Application", @"PROJECT_TYPE",
                                    (SupportsGNUstep(target, objects) ? [target objectForKey:@"productName"] ?: [target objectForKey:@"name"] : [target objectForKey:@"name"]), @"PROJECT_NAME",
@@ -312,6 +320,8 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
     /* The navigator shows Xcode's own group hierarchy. */
     NSArray *groups = [mainGroup objectForKey:@"Children"];
     [result setObject:(groups ? groups : [NSArray array]) forKey:@"XCODE_GROUPS"];
+    /* The code editor reads and saves a file in the encoding Xcode keeps for it. */
+    [result setObject:encodings forKey:@"XCODE_FILE_ENCODINGS"];
     for (NSString *key in @[@"CLASS_FILES", @"HEADER_FILES", @"OTHER_SOURCES", @"INTERFACES", @"IMAGES", @"OTHER_RESOURCES", @"SUPPORTING_FILES"])
       [result setObject:[NSMutableArray array] forKey:key];
     NSString *prefix = [root stringByAppendingString:@"/"];
@@ -372,7 +382,8 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
   [overview setObject:[[path lastPathComponent] stringByDeletingPathExtension] forKey:@"Name"];
   [overview setObject:[plist objectForKey:@"rootObject"] forKey:@"Identifier"];
   ReadGroup([project objectForKey:@"mainGroup"], [path stringByDeletingLastPathComponent],
-            [path stringByDeletingLastPathComponent], objects, paths, [NSMutableSet set]);
+            [path stringByDeletingLastPathComponent], objects, paths, [NSMutableDictionary dictionary],
+            [NSMutableSet set]);
   if ([plist objectForKey:@"objectVersion"])
     [overview setObject:[plist objectForKey:@"objectVersion"] forKey:@"Format"];
   if ([project objectForKey:@"developmentRegion"])

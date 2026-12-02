@@ -67,6 +67,10 @@
   // Syntax highlighter (used in PCEditorView)
   BOOL            _highlightSyntax;
 
+  // Encoding of the file, which saving keeps (see PCEditorReadText())
+  NSStringEncoding _encoding;
+  BOOL             _hasUTF8BOM;
+
   // Default text attributes (not syntax) and open/close brackets
   // highlighting ([],{},())
   NSFont  *defaultFont;

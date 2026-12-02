@@ -1600,8 +1600,8 @@ int main(int argc, char **argv)
     "AGG={isa=PBXAggregateTarget;name=Scripts;};"
     "ROOT={isa=PBXGroup;children=(SRC,SYNC,SDK,VARIANT,ROOT);sourceTree=\"<group>\";};"
     "SRC={isa=PBXGroup;path=Sources;sourceTree=\"<group>\";children=(MAIN,HEADER,ABS);};"
-    "MAIN={isa=PBXFileReference;path=\"Café file.m\";sourceTree=\"<group>\";};"
-    "HEADER={isa=PBXFileReference;path=Include/Header.h;sourceTree=SOURCE_ROOT;};"
+    "MAIN={isa=PBXFileReference;fileEncoding=4;path=\"Café file.m\";sourceTree=\"<group>\";};"
+    "HEADER={isa=PBXFileReference;fileEncoding=30;path=Include/Header.h;sourceTree=SOURCE_ROOT;};"
     "ABS={isa=PBXFileReference;path=\"/not/a/real/file.m\";sourceTree=\"<absolute>\";};"
     "SYNC={isa=PBXFileSystemSynchronizedRootGroup;path=Modern;sourceTree=\"<group>\";};"
     "SDK={isa=PBXFileReference;path=AppKit.framework;sourceTree=SDKROOT;};"
@@ -1626,6 +1626,12 @@ int main(int argc, char **argv)
     Check([[dict objectForKey:@"IMAGES"] containsObject:@"Modern/Images.xcassets"], @"asset catalog stays a package");
     Check([[dict objectForKey:@"INTERFACES"] containsObject:@"Base.lproj/MainMenu.xib"], @"localized variant group");
     Check([[dict objectForKey:@"SUPPORTING_FILES"] containsObject:@"GNUmakefile"], @"existing build file");
+    NSDictionary *encodings = [dict objectForKey:@"XCODE_FILE_ENCODINGS"];
+    Check([[encodings objectForKey:[[root stringByAppendingPathComponent:@"Sources/Café file.m"] stringByStandardizingPath]]
+           unsignedIntegerValue] == NSUTF8StringEncoding
+          && [[encodings objectForKey:[[root stringByAppendingPathComponent:@"Include/Header.h"] stringByStandardizingPath]]
+              unsignedIntegerValue] == NSMacOSRomanStringEncoding
+          && [encodings count] == 2, @"file encodings by path");
     NSArray *groups = [dict objectForKey:@"XCODE_GROUPS"];
     Check([[groups valueForKey:@"Name"] isEqual:(@[@"Sources", @"Modern", @"MainMenu.xib"])], @"group tree keeps Xcode order and drops SDK references");
     NSArray *sources = [[groups objectAtIndex:0] objectForKey:@"Children"];

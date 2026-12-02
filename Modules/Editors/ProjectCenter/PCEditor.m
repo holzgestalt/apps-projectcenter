@@ -403,7 +403,104 @@
 
 @end
 
+/* Source files are read in the encoding their project gives them (Xcode's
+ * fileEncoding; 0 when there is none), else as UTF-8. A UTF-16 file (with
+ * its byte order mark) stays UTF-16, and a UTF-8 byte order mark is kept.
+ * A file that doesn't decode is read in the default C string encoding, as
+ * before, else as Latin-1. The encoding is returned so that saving keeps
+ * it. */
+static NSString *PCEditorReadText(NSString *path,
+                                  NSStringEncoding projectEncoding,
+                                  NSStringEncoding *encoding,
+                                  BOOL *hasUTF8BOM)
+{
+  NSData              *data = [NSData dataWithContentsOfFile:path];
+  const unsigned char *bytes = [data bytes];
+  NSUInteger          length = [data length];
+  NSString            *text = nil;
+
+  *encoding = NSUTF8StringEncoding;
+  *hasUTF8BOM = NO;
+  if (data == nil)
+  {
+    return nil;
+  }
+  if (length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE)
+                      || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
+  {
+    *encoding = NSUnicodeStringEncoding;
+  }
+  else if (length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+  {
+    *hasUTF8BOM = YES;
+    data = [data subdataWithRange:NSMakeRange(3, length - 3)];
+  }
+  if (projectEncoding != 0 && *encoding == NSUTF8StringEncoding
+      && (*hasUTF8BOM == NO || projectEncoding == NSUTF8StringEncoding))
+  {
+    text = [[NSString alloc] initWithData:data encoding:projectEncoding];
+    if (text != nil)
+    {
+      *encoding = projectEncoding;
+      return AUTORELEASE(text);
+    }
+  }
+  text = [[NSString alloc] initWithData:data encoding:*encoding];
+  if (text == nil && *encoding == NSUTF8StringEncoding && *hasUTF8BOM == NO)
+  {
+    *encoding = [NSString defaultCStringEncoding];
+    text = [[NSString alloc] initWithData:data encoding:*encoding];
+    if (text == nil)
+    {
+      *encoding = NSISOLatin1StringEncoding;
+      text = [[NSString alloc] initWithData:data encoding:*encoding];
+    }
+  }
+  return AUTORELEASE(text);
+}
+
+/* The bytes to save text in the encoding it was read in. Text that the
+ * encoding can't hold is saved as UTF-8, which then becomes the encoding. */
+static NSData *PCEditorTextData(NSString *text,
+                                NSStringEncoding *encoding,
+                                BOOL hasUTF8BOM)
+{
+  NSData        *data = [text dataUsingEncoding:*encoding];
+  NSMutableData *withBOM;
+
+  if (data == nil)
+  {
+    *encoding = NSUTF8StringEncoding;
+    data = [text dataUsingEncoding:NSUTF8StringEncoding];
+  }
+  if (*encoding == NSUTF8StringEncoding && hasUTF8BOM)
+  {
+    withBOM = [NSMutableData dataWithBytes:"\xEF\xBB\xBF" length:3];
+    [withBOM appendData:data];
+    data = withBOM;
+  }
+  return data;
+}
+
 @implementation PCEditor
+
+/* The encoding the project keeps for the file (Xcode's fileEncoding), or 0. */
+- (NSStringEncoding)_projectEncoding
+{
+  PCProject    *project = nil;
+  NSDictionary *encodings;
+
+  if ([_editorManager respondsToSelector:@selector(project)])
+  {
+    project = [_editorManager project];
+  }
+  encodings = [[project projectDict] objectForKey:@"XCODE_FILE_ENCODINGS"];
+  if (![encodings isKindOfClass:[NSDictionary class]])
+  {
+    return 0;
+  }
+  return [[encodings objectForKey:[_path stringByStandardizingPath]] unsignedIntegerValue];
+}
 
 - (BOOL)_rangeIsValidForEditorSelection:(NSRange)range
 {
@@ -460,6 +557,8 @@
     _isExternal = YES;
 
     _highlightSyntax = YES;
+    _encoding = NSUTF8StringEncoding;
+    _hasUTF8BOM = NO;
 
     ASSIGN(defaultFont, [PCEditorView defaultEditorFont]);
     ASSIGN(highlightFont, [PCEditorView defaultEditorFont]);
@@ -577,7 +676,7 @@
   [attributes setObject:[NSNumber numberWithInt: 0] // disable ligatures
                  forKey:NSLigatureAttributeName];
 
-  text  = [NSString stringWithContentsOfFile:_path];
+  text  = PCEditorReadText(_path, [self _projectEncoding], &_encoding, &_hasUTF8BOM);
   attributedString = [attributedString initWithString:text attributes:attributes];
   [attributes release];
 
@@ -957,7 +1056,8 @@
    postNotificationName:PCEditorWillSaveNotification
    object:self];
 
-  saved = [[_storage string] writeToFile:_path atomically:YES];
+  saved = [PCEditorTextData([_storage string], &_encoding, _hasUTF8BOM)
+           writeToFile:_path atomically:YES];
 
   if (saved == YES)
   {
@@ -989,12 +1089,15 @@
 
 - (BOOL)saveFileTo:(NSString *)path
 {
-  return [[_storage string] writeToFile:path atomically:YES];
+  NSStringEncoding encoding = _encoding;
+
+  return [PCEditorTextData([_storage string], &encoding, _hasUTF8BOM)
+          writeToFile:path atomically:YES];
 }
 
 - (BOOL)revertFileToSaved
 {
-  NSString           *text = [NSString stringWithContentsOfFile:_path];
+  NSString           *text = nil;
   NSAttributedString *as = nil;
   NSDictionary       *at = nil;
   NSFont             *ft = nil;
@@ -1018,6 +1121,12 @@
   [[NSNotificationCenter defaultCenter]
    postNotificationName:PCEditorWillRevertNotification
    object:self];
+
+  text = PCEditorReadText(_path, [self _projectEncoding], &_encoding, &_hasUTF8BOM);
+  if (text == nil)
+  {
+    return NO;
+  }
 
   // This is temporary
   ft = [NSFont userFixedPitchFontOfSize:0.0];

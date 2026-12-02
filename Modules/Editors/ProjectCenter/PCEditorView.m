@@ -287,7 +287,9 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   NSEnumerator *e;
   NSString *line;
 
-  contents = [NSString stringWithContentsOfFile:path];
+  contents = [NSString stringWithContentsOfFile:path
+                                       encoding:NSUTF8StringEncoding
+                                          error:NULL];
   if (contents == nil)
   {
     return;
