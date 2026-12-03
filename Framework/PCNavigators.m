@@ -155,13 +155,14 @@ static NSImage *SmallIcon(NSString *name)
   [pasteboard setString:text forType:NSPasteboardTypeString];
 }
 
-- (BOOL)validateMenuItem:(NSMenuItem *)item
+/* Not -validateMenuItem:, which NSOutlineView doesn't implement on macOS. */
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item
 {
   if ([item action] == @selector(copy:))
   {
     return [[self _textToCopy] length] > 0;
   }
-  return [super validateMenuItem:item];
+  return [super validateUserInterfaceItem:item];
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event
