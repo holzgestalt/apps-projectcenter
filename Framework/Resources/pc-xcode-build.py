@@ -458,6 +458,8 @@ class Build:
                 prefix = settings.get('GCC_PREFIX_HEADER')
                 if prefix:
                     command += ['-include', str(project.root / project.expand(prefix, ref, settings))]
+            # As Xcode does: warning flags, then other flags, then the file's own.
+            command += words(settings.get('WARNING_CFLAGS', ''))
             command += words(settings.get('OTHER_CFLAGS', ''))
             command += words(file_settings.get('COMPILER_FLAGS', ''))
             command += ['-c', str(source), '-o', str(obj)]
