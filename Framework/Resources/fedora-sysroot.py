@@ -63,7 +63,7 @@ SKIPPED = re.compile(r'''^(
     libmpc | mpfr | isl | annobin.* | gcc-gdb-plugin | make | cmake.* | pkgconf(-.*)? |
     llvm.* | clang.* | mesa-dri-drivers | mesa-va-drivers | mesa-vulkan-drivers | mesa-filesystem |
     dconf | gsettings-desktop-schemas | gtk-update-icon-cache | hicolor-icon-theme |
-    adwaita-.* | .*-fonts(-.*)? | fonts-filesystem | fontconfig | xkeyboard-config | xml-common |
+    adwaita-.* | .*-fonts(-.*)? | fonts-filesystem | xkeyboard-config | xml-common |
     glib2-doc | gtk4-devel-docs | .*-doc | gobject-introspection-devel | vala | libtool | autoconf |
     automake | m4 | gettext.* | emacs-filesystem | vim-filesystem | rpm.* | dnf.* | file
 )$''', re.X)
