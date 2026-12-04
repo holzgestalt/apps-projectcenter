@@ -39,12 +39,17 @@
 #     --swift-resources DIR  matching target Linux usr/lib/swift directory
 #                       (instead of the download)
 #     --swift-objc-interop  use a compiler and runtime with native GNUstep interop
-#     --from STEP       start at a step: sysroot, wrappers, libdispatch,
+#     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
 #                       libs-gui, libs-back, libs-opal, theme, swift,
-#                       package (the earlier ones must have been done)
+#                       package (the earlier ones must have been done);
+#                       --from sysroot makes everything again
 #     --only STEP       do only that step
 #     --jobs N          parallel jobs
+#
+# Without --from or --only, only the steps are done whose sources (or recipe
+# here) changed since the last run, and those that build on them if their
+# headers changed.
 #
 # FOLDER then holds:
 #   sysroot/          the distribution's libraries and headers
@@ -94,6 +99,8 @@ SWIFT_OBJC_INTEROP=${GNUSTEP_SWIFT_OBJC_INTEROP:-no}
 FETCH=1
 FROM=sysroot
 ONLY=""
+# --from and --only do their steps also when nothing changed.
+FORCE=0
 JOBS="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
 DEST=""
 PREFIX=/opt/gnustep
@@ -112,8 +119,8 @@ $2"; shift 2 ;;
     --swift-resources) SWIFT_RESOURCES="$2"; shift 2 ;;
     --swift-objc-interop) SWIFT_OBJC_INTEROP=yes; shift ;;
     --no-fetch) FETCH=0; shift ;;
-    --from) FROM="$2"; shift 2 ;;
-    --only) FROM="$2"; ONLY="$2"; shift 2 ;;
+    --from) FROM="$2"; FORCE=1; shift 2 ;;
+    --only) FROM="$2"; ONLY="$2"; FORCE=1; shift 2 ;;
     --jobs) JOBS="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^# The host needs/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unknown option $1 (see --help)" >&2; exit 2 ;;
@@ -153,7 +160,10 @@ WORK="$DEST/build"
 # Swift's Linux runtimes, shared by the toolchains in the same folder.
 SWIFT_CACHE="${GNUSTEP_SWIFT_CACHE:-$(dirname "$DEST")/swift}"
 LOGS="$DEST/logs"
-mkdir -p "$WORK" "$LOGS" "$DEST/bin"
+# What each step was last done with (see fingerprint). In the sysroot, so
+# that it goes when the sysroot is deleted.
+STATE="$SYSROOT/.steps"
+mkdir -p "$WORK" "$LOGS" "$DEST/bin" "$STATE"
 
 # --- Host tools -------------------------------------------------------------
 
@@ -197,30 +207,196 @@ kill_tree() {
   kill "$1" 2>/dev/null || true
 }
 
-# Runs a step with its output in its log, unless it comes before --from.
+# Moves the files a step installed the last time, if that is known, from one
+# folder to another.
+move_installed() {
+  [ -f "$STATE/$1.files" ] || return 0
+  python3 -I - "$STATE/$1.files" "$2" "$3" <<'PYTHON'
+import os
+import sys
+
+listing, source, target = sys.argv[1:]
+with open(listing) as lines:
+    for name in lines.read().splitlines():
+        if os.path.lexists(os.path.join(source, name)):
+            os.renames(os.path.join(source, name), os.path.join(target, name))
+PYTHON
+}
+
+# Runs a step with its output in its log, unless it comes before --from or
+# nothing it is made from changed since it was last done.
 started=0
 step() {
   name="$1"; shift
   if [ "$started" = 0 ] && [ "$name" != "$FROM" ]; then echo "== $name: done before"; return 0; fi
   if [ -n "$ONLY" ] && [ "$name" != "$ONLY" ]; then return 0; fi
   started=1
+  current="$(fingerprint "$name")"
+  UNCHANGED=no
+  if [ "$FORCE" = 0 ] && [ "$(head -n 1 "$STATE/$name" 2>/dev/null)" = "$current" ]; then UNCHANGED=yes; fi
+  if [ "$name" = package ] && [ -z "$(ls "$DEST/packages" 2>/dev/null)" ]; then UNCHANGED=no; fi
+  case "$name:$UNCHANGED" in
+    # Always done, as they are quick: the sysroot step looks for newer packages.
+    sysroot:*|wrappers:*) ;;
+    *:yes) echo "== $name: unchanged"; return 0 ;;
+  esac
+  rm -f "${STATE:?}/${name:?}"
   echo "== $name"
+  # Without what it installed before: a library would be compiled with its
+  # old headers, which come first in the include path. It is put back if the
+  # step fails or is stopped.
+  replaced="$WORK/replaced-$name"
+  rm -rf "${WORK:?}/replaced-${name:?}"
+  move_installed "$name" "$SYSROOT$PREFIX" "$replaced"
+  touch "$WORK/step-start"
   # Not in an if: set -e is off in a condition, also in its subshells. The
   # step runs in the background so that a TERM (Stop in ProjectCenter)
   # can end it and everything it started.
   set +e
   ( set -e; "$@" ) > "$LOGS/$name.log" 2>&1 &
   child=$!
-  trap 'kill_tree "$child"; echo "== stopped" >&2; exit 143' TERM INT
+  trap 'kill_tree "$child"; move_installed "$name" "$replaced" "$SYSROOT$PREFIX"; echo "== stopped" >&2; exit 143' TERM INT
   wait "$child"
   status=$?
   trap - TERM INT
   set -e
   if [ "$status" != 0 ]; then
+    move_installed "$name" "$replaced" "$SYSROOT$PREFIX"
     echo "error: $name failed; the end of $LOGS/$name.log:" >&2
     tail -n 40 "$LOGS/$name.log" >&2
     exit 1
   fi
+  rm -rf "${WORK:?}/replaced-${name:?}"
+  case "$name" in
+    sysroot|wrappers|swift|package) ;;
+    *) (cd "$SYSROOT$PREFIX" && find . \( -type f -o -type l \) -cnewer "$WORK/step-start") > "$STATE/$name.files" ;;
+  esac
+  # With the time, so that the steps made from this one's result see it was
+  # done again.
+  { echo "$current"; date; } > "$STATE/$name"
+}
+
+# A hash of a source folder's files, as source_folder copies them. With
+# "interface", only of what the libraries built on it see of it: its headers
+# (those in Headers, if it has that folder), makefiles and version.
+tree_hash() {
+  python3 -I - "$1" "${2:-}" <<'PYTHON'
+import hashlib
+import os
+import sys
+
+root, interface = sys.argv[1:]
+public_headers = os.path.isdir(os.path.join(root, 'Headers'))
+total = hashlib.sha256()
+for folder, folders, files in os.walk(root):
+    inside = os.path.relpath(folder, root)
+    folders[:] = sorted(f for f in folders if f not in ('.git', 'obj') and not (inside == '.' and f == 'build'))
+    for name in sorted(files + [f for f in folders if os.path.islink(os.path.join(folder, f))]):
+        path = os.path.join(folder, name)
+        relative = os.path.normpath(os.path.join(inside, name))
+        if name in ('.DS_Store', '.git'):
+            continue
+        if interface:
+            header = name.endswith(('.h', '.h.in', '.modulemap'))
+            if header and public_headers and not relative.startswith('Headers' + os.sep):
+                continue
+            if not header and not name.endswith(('.make', '.make.in')) and relative not in ('Version', 'configure'):
+                continue
+        if os.path.islink(path):
+            content = os.readlink(path).encode()
+        elif os.path.isfile(path):
+            with open(path, 'rb') as stream:
+                content = stream.read()
+        else:
+            continue
+        total.update(f'{relative}\0{len(content)}\0'.encode('utf-8', 'surrogateescape') + content)
+print(total.hexdigest())
+PYTHON
+}
+
+# What a source is now: the hash of its folder, or the commit a clone gets.
+# Without a network, a clone counts as unchanged. A folder that can't be read
+# counts as changed.
+source_state() {
+  if [ -d "$1" ]; then tree_hash "$1" || date; return 0; fi
+  commit="$(git ls-remote "$2" HEAD 2>/dev/null | cut -f1)"
+  if [ -n "$commit" ]; then echo "$commit"; else cat "$STATE/$(basename "$1").commit" 2>/dev/null || true; fi
+}
+
+# The text of functions of this script: a step is done again when how it is
+# done changes.
+recipe() {
+  for part; do
+    awk -v start="$part() {" '$0 == start { on = 1 } on { print } on && $0 == "}" { exit }' "$HERE/$(basename "$0")"
+  done
+}
+
+# A hash of everything a step's result depends on: its source, its recipe,
+# the compiler wrappers, and the interface of the libraries before it (not
+# their implementation, which it only links).
+fingerprint() {
+  {
+    recipe "step_$(echo "$1" | tr - _)"
+    case "$1" in
+      sysroot) cat "$HERE/$DISTRIBUTION-sysroot.py" ;;
+      wrappers) ;;
+      package)
+        recipe "package_$DISTRIBUTION"
+        cat "$HERE/debian-depends.py" "$SYSROOT/packages.txt" 2>/dev/null || true
+        for made in $STEPS; do
+          case "$made" in
+            sysroot|wrappers|package) ;;
+            *) cat "$STATE/$made" 2>/dev/null || true ;;
+          esac
+        done
+        ;;
+      *)
+        recipe source_folder cross_configure install_into_sysroot gnustep_library
+        cat "$HERE/$DISTRIBUTION-sysroot.py" "$DEST/bin/clang" "$DEST/bin/clang++" "$DEST/bin/pkg-config" \
+          "$DEST/toolchain.cmake" 2>/dev/null || true
+        for before in libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui; do
+          [ "$before" != "$1" ] || break
+          recipe "step_$(echo "$before" | tr - _)"
+          cat "$STATE/$before.interface" 2>/dev/null || true
+        done
+        ;;
+    esac
+    case "$1" in
+      libdispatch) source_state "$SOURCES/$1" "$LIBDISPATCH_URL" ;;
+      libobjc2) source_state "$SOURCES/$1" "$LIBOBJC2_URL" ;;
+      tools-make) source_state "$SOURCES/$1" "$TOOLS_MAKE_URL" ;;
+      libs-base)
+        cat "$HERE/libs-base-cross.config"
+        source_state "$SOURCES/$1" "$LIBS_BASE_URL"
+        ;;
+      libs-corebase) source_state "$SOURCES/$1" "$LIBS_COREBASE_URL" ;;
+      libs-gui) source_state "$SOURCES/$1" "$LIBS_GUI_URL" ;;
+      libs-back) source_state "$SOURCES/$1" "$LIBS_BACK_URL" ;;
+      libs-opal) source_state "$SOURCES/$1" "$LIBS_OPAL_URL" ;;
+      theme)
+        recipe build_theme
+        if [ "$THEME" = 1 ]; then
+          theme="$(theme_folder)"
+          source_state "${theme:-$SOURCES/GTK4Native}" "$THEME_URL"
+        fi
+        printf '%s\n' "$THEME_SOURCES" | while read -r source; do
+          [ -n "$source" ] || continue
+          echo "$source"
+          source_state "$source" "$source"
+        done
+        ;;
+      swift)
+        # tools-make writes GNUstep.sh, which this adds to.
+        cat "$STATE/tools-make" 2>/dev/null || true
+        if swift_configured; then
+          compiler="$(swift_host_compiler)" || compiler=""
+          echo "$compiler $SWIFT_RESOURCES $SWIFT_OBJC_INTEROP"
+          [ -z "$compiler" ] || "$compiler" --version 2>/dev/null || true
+          if swift_bridge_wanted; then source_state "$SOURCES/$(swift_source_name)" "$LIBS_SWIFT_URL"; fi
+        fi
+        ;;
+    esac
+  } | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
 }
 
 # The theme's folder in --sources, if there is one.
@@ -439,11 +615,21 @@ source_folder() {
   else
     git clone --quiet --depth 1 "$url" "$WORK/$name"
     echo "$name: cloned from $url at $(git -C "$WORK/$name" log -1 --format='%h %s')"
+    git -C "$WORK/$name" rev-parse HEAD > "$STATE/$name.commit"
+  fi
+  # What the libraries built on this one see of it (see fingerprint); all of
+  # tools-make is makefiles.
+  if [ "$name" = tools-make ]; then
+    tree_hash "$WORK/$name" > "$STATE/$name.interface"
+  else
+    tree_hash "$WORK/$name" interface > "$STATE/$name.interface"
   fi
 }
 
 step_sysroot() {
-  python3 -I "$HERE/$DISTRIBUTION-sysroot.py" --arch "$ARCH" --release "$RELEASE" "$SYSROOT"
+  set -- --arch "$ARCH" --release "$RELEASE" "$SYSROOT"
+  if [ "$UNCHANGED" = yes ]; then set -- --changed "$@"; fi
+  python3 -I "$HERE/$DISTRIBUTION-sysroot.py" "$@"
 }
 
 # The wrappers: the target's compilers, with the sysroot and lld, which
@@ -559,7 +745,12 @@ step_libobjc2() {
 # and libs-base use it. It brings the blocks runtime (libBlocksRuntime),
 # which libobjc2 then uses instead of its own, so there is only one.
 step_libdispatch() {
-  rm -rf "$SYSROOT$PREFIX"
+  # Everything is made again, or for the first time: without what earlier
+  # runs installed.
+  if [ -z "$ONLY" ] && { [ "$FORCE" = 1 ] || [ ! -f "$STATE/libs-base" ]; }; then
+    rm -rf "${SYSROOT:?}${PREFIX:?}"
+    find "${STATE:?}" -type f ! -name sysroot ! -name wrappers -delete
+  fi
   source_folder libdispatch "$LIBDISPATCH_URL"
   cd "$WORK/libdispatch"
   cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$DEST/toolchain.cmake" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -648,6 +839,9 @@ gnustep_library() {
 }
 
 step_libs_base() {
+  # Not with libs-gui's flags (-DGNUSTEP), when it is there from an earlier
+  # run: its gui.make does nothing when it is loaded already.
+  export GUI_MAKE_LOADED=yes
   gnustep_library libs-base "$LIBS_BASE_URL" \
     --with-config-file="$PREFIX/etc/GNUstep/GNUstep.conf" \
     --with-default-config="$SYSROOT$PREFIX/etc/GNUstep/GNUstep.conf" \
@@ -728,10 +922,10 @@ step_theme() {
       git clone --quiet --depth 1 "$source" "$WORK/$name"
       echo "$name: cloned from $source at $(git -C "$WORK/$name" log -1 --format='%h %s')"
     fi
-    before="$(find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' | wc -l)"
+    touch "$WORK/theme-start"
     build_theme "$name"
-    [ "$(find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' | wc -l)" -gt "$before" ] \
-      || echo "warning: $source installed no new gnustep-theme-*.pc" >&2
+    find "$SYSROOT$PREFIX" -name 'gnustep-theme-*.pc' -cnewer "$WORK/theme-start" | grep -q . \
+      || echo "warning: $source installed no gnustep-theme-*.pc" >&2
   done
   # pc-xcode-build.py finds the themes in lib/pkgconfig.
   mkdir -p "$SYSROOT$PREFIX/lib/pkgconfig"

@@ -17,7 +17,8 @@ brew install llvm lld make cmake pkgconf dpkg rpm
    platform of the Linux target, for arm64 or amd64.
 2. Click **Make Toolchain…** next to **Toolchain**. After you confirm, the build log shows
    the steps of `make-toolchain.sh`, which takes about half an hour the first time. Stop
-   ends it. Clicking it again makes the toolchain again from up-to-date sources.
+   ends it. Clicking it again updates the sources and rebuilds what changed (see
+   *Rebuilding*).
 3. The toolchain goes to `~/gnustep-toolchains/debian-trixie-<arch>` (`arm64`, `amd64`)
    or, for RPMs, `~/gnustep-toolchains/fedora-45-<arch>` (`aarch64`, `x86_64`), the
    platform's default **Toolchain**. Once it's there, a platform whose **Build** is left
@@ -44,7 +45,24 @@ Framework/Resources/make-toolchain.sh --distribution fedora --sources ~/Code/gnu
 The default folder is `~/gnustep-toolchains/<distribution>-<release>-<arch>`, with the
 architecture in the distribution's words, and `--sources` defaults to `$GNUSTEP_SOURCES`. Each step logs to `logs/<step>.log`.
 
-`--from STEP` starts again at a step after one failed; `--only STEP` redoes one.
+### Rebuilding
+
+Running it again on a toolchain that is there only does the steps that changed; the log
+says `unchanged` for the others. A step is done again when:
+
+- its source changed: the contents of its folder, local edits included, or the commit of
+  a source that is cloned;
+- the public headers, makefiles or version of a library it builds on changed. Editing a
+  `.m` file in libs-base rebuilds libs-base, not libs-gui;
+- how the script builds it changed.
+
+The sysroot step always looks for newer packages of the distribution, and unpacks only those.
+The package is made again when anything in it was.
+
+`--only STEP` does a step even if nothing changed, and `--from STEP` does it and all
+after it. `--from sysroot` makes everything again. What a step installed before is removed
+first, and put back if the step fails or is stopped, so the toolchain stays usable. A
+toolchain from before this was added is built in full once.
 
 ## Swift
 

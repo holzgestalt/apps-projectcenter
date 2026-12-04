@@ -395,6 +395,8 @@ def main():
     parser.add_argument('--release', default='45')
     parser.add_argument('--mirror', default='https://dl.fedoraproject.org/pub/fedora/linux')
     parser.add_argument('--cache', type=Path, help='where to keep the downloaded .rpm files')
+    parser.add_argument('--changed', action='store_true',
+                        help='unpack only the packages whose version is not the one in the sysroot')
     args = parser.parse_args()
 
     root = args.sysroot.resolve()
@@ -420,6 +422,10 @@ def main():
     versions = {}
     if (root / 'packages.txt').exists():
         versions = dict(line.split(' ', 1) for line in (root / 'packages.txt').read_text().splitlines())
+    if args.changed:
+        names = [name for name in names if versions.get(name)
+                 != f"{index.packages[name]['version']}-{index.packages[name]['release']}"]
+        print(f'== {len(names)} changed', flush=True)
     for number, name in enumerate(names, 1):
         package = index.packages[name]
         print(f'   [{number}/{len(names)}] {name}', flush=True)
