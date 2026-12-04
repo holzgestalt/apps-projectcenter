@@ -548,7 +548,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
                          @[@"Stop", @"Stop the running build or application", @"toolbarStop:", @"NSTouchBarRecordStopTemplate"], PCToolbarStop,
                          @[@"Build", @"Build the project", @"toolbarBuild:", @"GSBuildTemplate"], PCToolbarBuild,
                          @[@"Clean", @"Clean the project", @"toolbarClean:", @"NSTouchBarDeleteTemplate"], PCToolbarClean,
-                         @[@"Find", @"Find in project", @"toolbarFind:", @"NSTouchBarSearchTemplate"], PCToolbarFind,
+                         @[@"Find", @"Find in the open file", @"toolbarFind:", @"NSTouchBarSearchTemplate"], PCToolbarFind,
                          @[@"Navigator", @"Hide or show the navigator", @"toggleNavigator:", @"NSTouchBarSidebarTemplate"], PCToolbarNavigator,
                          @[@"Debug Area", @"Hide or show build and run output", @"toggleBottomArea:", @"GSBottomPaneTemplate"], PCToolbarBottomArea,
                          @[@"Inspector", @"Show the project inspector", @"showProjectInspector:", @"GSInspectorPaneTemplate"], PCToolbarInspector,
@@ -613,6 +613,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   if ([identifier isEqual:PCToolbarStop]) return building || running;
   if ([identifier isEqual:PCToolbarBuild] || [identifier isEqual:PCToolbarClean])
     return !building;
+  if ([identifier isEqual:PCToolbarFind]) return [self _shownTextView] != nil;
   return YES;
 }
 
@@ -654,9 +655,30 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   else [[project projectLauncher] performStop];
 }
 
+/* The text of the file shown in this window, or nil. */
+- (NSTextView *)_shownTextView
+{
+  id<CodeEditor> editor = [[project projectEditor] activeEditor];
+  NSView         *view;
+
+  if (editor == nil || [editor isWindowed]) return nil;
+  view = [editor editorView];
+  if (![view isKindOfClass:[NSTextView class]] || [view window] != projectWindow) return nil;
+  return (NSTextView *)view;
+}
+
+/* Like Find > Find Panel..., also when the editor isn't the first responder. */
 - (void)toolbarFind:(id)sender
 {
-  [NSApp sendAction:@selector(findShowPanel:) to:nil from:self];
+  NSTextView *textView = [self _shownTextView];
+  NSMenuItem *action;
+
+  if (textView == nil) return;
+  /* The text view reads what to do from the sender's tag. */
+  action = [[[NSMenuItem alloc] init] autorelease];
+  [action setTag:NSFindPanelActionShowFindPanel];
+  [projectWindow makeFirstResponder:textView];
+  [textView performFindPanelAction:action];
 }
 
 - (void)awakeFromNib

@@ -83,9 +83,6 @@
                                         <behavior key="behavior" lightByContents="YES" lightByGray="YES"/>
                                         <font key="font" metaFont="system"/>
                                     </buttonCell>
-                                    <connections>
-                                        <action selector="showFindView:" target="-2" id="x16"/>
-                                    </connections>
                                 </button>
                                 <button id="g71" userLabel="Button4" customClass="PCButton">
                                     <rect key="frame" x="176" y="1" width="43" height="43"/>
