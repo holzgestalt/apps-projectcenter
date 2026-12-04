@@ -490,6 +490,17 @@ NSString *PCEditorDidResignActiveNotification =
   return NO;
 }
 
+- (void)reloadChangedFiles
+{
+  for (id<CodeEditor> editor in [self allEditors])
+  {
+    if ([editor respondsToSelector:@selector(reloadFileIfChanged)])
+    {
+      [editor reloadFileIfChanged];
+    }
+  }
+}
+
 // ===========================================================================
 // ==== Notifications
 // ===========================================================================

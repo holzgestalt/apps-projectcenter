@@ -65,6 +65,7 @@ extern NSString *PCActiveProjectDidChangeNotification;
   PCProject           *activeProject;
 
   NSTimer             *saveTimer;
+  NSTimer             *reloadTimer;
 
   NSBox	              *projectTypeAccessaryView;
   id                  projectTypePopup;
@@ -105,6 +106,7 @@ extern NSString *PCActiveProjectDidChangeNotification;
 - (BOOL)startSaveTimer;
 - (BOOL)resetSaveTimer:(NSNotification *)notif;
 - (BOOL)stopSaveTimer;
+- (void)reloadChangedFiles:(id)sender;
 
 // ============================================================================
 // ==== Accessory methods

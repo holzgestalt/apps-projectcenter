@@ -84,6 +84,12 @@
 - (void)fileStructureItemSelected:(NSString *)item;
 - (void)scrollToLineNumber:(NSUInteger)lineNumber;
 
+@optional
+
+// Shows the file's new contents if another application changed it. Unsaved
+// changes are kept: saving them asks what to do.
+- (void)reloadFileIfChanged;
+
 @end
 
 #endif

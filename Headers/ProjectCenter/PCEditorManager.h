@@ -85,6 +85,7 @@
 - (BOOL)saveFileAs:(NSString *)file;
 - (BOOL)saveFileTo:(NSString *)file;
 - (BOOL)revertFileToSaved;
+- (void)reloadChangedFiles;
 
 // ===========================================================================
 // ==== Delegate

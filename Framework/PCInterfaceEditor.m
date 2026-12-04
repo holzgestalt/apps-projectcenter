@@ -493,7 +493,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
 - (void)dealloc
 {
   [_path release]; [_categoryPath release]; [_model release];
-  [_gorm release];
+  [_gorm release]; [_fileDate release]; [_unreadableDate release];
   [_tree setDelegate:nil]; [_tree setDataSource:nil]; [_rootItem release];
   [_connectionTable setDataSource:nil]; [_connectionTable setDelegate:nil];
   [_connectionRows release]; [_inspectorBindings release]; [_inspectedAttributes release];
@@ -564,7 +564,8 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
 }
 - (void)rebuildTree
 {
-  [_rootItem release]; _rootItem = [PCInterfaceItem new];
+  /* The outline view has the old items until it is reloaded. */
+  [_rootItem autorelease]; _rootItem = [PCInterfaceItem new];
   _rootItem->filePath = [_path copy];
   [self addObjectsFromElement:[[_model XMLDocument] rootElement] toItem:_rootItem];
 }
@@ -574,35 +575,42 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
   [self rebuildTree];
   _selected = nil;
 }
+/* The file with the interface: for a .gorm, the archive in its folder. */
+- (NSString *)documentFile
+{
+  return [self isGorm] ? [_path stringByAppendingPathComponent:@"objects.gorm"] : _path;
+}
+- (NSDate *)modificationDate
+{
+  NSString *file = [[self documentFile] stringByResolvingSymlinksInPath];
+  return [[[NSFileManager defaultManager] attributesOfItemAtPath:file error:NULL] fileModificationDate];
+}
+- (PCInterfaceDocument *)readModelWithGorm:(PCGormArchive **)archive problem:(NSString **)problem
+{
+  if ([self isGorm])
+  {
+    *archive = [PCGormArchive archiveWithContentsOfFile:[self documentFile] error:problem];
+    return *archive ? [self modelFromGorm:*archive] : nil;
+  }
+  *archive = nil;
+  return [PCInterfaceDocument documentWithData:[NSData dataWithContentsOfFile:_path] error:problem];
+}
 - (BOOL)loadDocument
 {
   NSString *problem = nil;
-  PCInterfaceDocument *model;
+  PCGormArchive *archive = nil;
+  NSDate *date = [self modificationDate];
+  PCInterfaceDocument *model = [self readModelWithGorm:&archive problem:&problem];
 
-  if ([self isGorm])
+  if (model == nil)
   {
-    PCGormArchive *archive = [PCGormArchive archiveWithContentsOfFile:
-                              [_path stringByAppendingPathComponent:@"objects.gorm"]
-                                                                error:&problem];
-    model = archive ? [self modelFromGorm:archive] : nil;
-    if (model == nil)
-    {
-      NSRunAlertPanel(@"Interface Editor",@"Cannot open %@. %@",@"OK",nil,nil,
-                      [_path lastPathComponent], problem ?: @"");
-      return NO;
-    }
-    ASSIGN(_gorm, archive);
+    NSRunAlertPanel(@"Interface Editor",
+                    [self isGorm] ? @"Cannot open %@. %@" : @"Cannot open %@ as a modern Cocoa XIB. %@",
+                    @"OK",nil,nil,[_path lastPathComponent], problem ?: @"");
+    return NO;
   }
-  else
-  {
-    model = [PCInterfaceDocument documentWithData:[NSData dataWithContentsOfFile:_path] error:&problem];
-    if (model == nil)
-    {
-      NSRunAlertPanel(@"Interface Editor",@"Cannot open %@ as a modern Cocoa XIB. %@",@"OK",nil,nil,
-                      [_path lastPathComponent], problem ?: @"");
-      return NO;
-    }
-  }
+  ASSIGN(_gorm, archive);
+  ASSIGN(_fileDate, date);
   [self setModel:model];
   [_undoManager removeAllActions];
   return YES;
@@ -686,6 +694,48 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
   PCInterfaceItem *selection = [_rootItem itemWithKey:[snapshot objectForKey:@"Selection"]];
   _selected = selection && !selection->group ? selection->element : nil;
   [self didChangeStructure:YES];
+}
+/* Another application changed the file: shows it as it is now, which can be
+ * undone. Unsaved changes stay; -saveFile asks whether to overwrite the file. */
+- (void)reloadFileIfChanged
+{
+  NSDate *date = _edited ? nil : [self modificationDate];
+  NSResponder *responder = [[_component window] firstResponder];
+  PCGormArchive *archive = nil;
+  PCInterfaceDocument *model;
+
+  /* No date: the file was removed, or is just being replaced. */
+  if (date == nil || [date isEqual:_fileDate] || [date isEqual:_unreadableDate]) return;
+  model = [self readModelWithGorm:&archive problem:NULL];
+  if (model == nil)
+  {
+    ASSIGN(_unreadableDate, date);
+    return;
+  }
+  if ([[model data] isEqual:[_model data]]
+      && (archive == nil || [[archive data] isEqual:[(PCGormArchive *)_gorm data]]))
+  {
+    ASSIGN(_fileDate, date);
+    return;
+  }
+  /* What is being typed in the inspector is an unsaved change too. */
+  if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:_inspectorPanes])
+  {
+    [[_component window] makeFirstResponder:nil];
+    if (_edited) return;
+  }
+
+  [[NSNotificationCenter defaultCenter] postNotificationName:PCEditorWillRevertNotification object:self];
+  NSString *selected = [[Attribute(_selected,@"id") copy] autorelease];
+  [self registerUndo:[self snapshot] named:@"Reload"];
+  ASSIGN(_gorm, archive);
+  ASSIGN(_fileDate, date);
+  [self setModel:model];
+  PCInterfaceItem *selection = [_rootItem itemWithKey:selected];
+  _selected = selection && !selection->group ? selection->element : nil;
+  [self didChangeStructure:YES];
+  [self setIsEdited:NO];
+  [[NSNotificationCenter defaultCenter] postNotificationName:PCEditorDidRevertNotification object:self];
 }
 - (void)undo:(id)sender
 {
@@ -1002,18 +1052,32 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
 }
 - (BOOL)windowShouldClose:(id)sender { return [self close:sender]; }
 - (BOOL)saveFileIfNeeded { return !_edited || [self saveFile]; }
-- (BOOL)saveFile { return [self saveFileTo:_path]; }
+- (BOOL)saveFile
+{
+  NSDate *date = [self modificationDate];
+
+  if (date && ![date isEqual:_fileDate])
+  {
+    NSInteger choice = NSRunAlertPanel(@"Overwrite File?",
+                                       @"File %@ was modified externally. Overwrite?",
+                                       @"Cancel", @"Reload", @"Proceed", [_path lastPathComponent]);
+    if (choice == NSAlertAlternateReturn) [self revertFileToSaved];
+    if (choice != NSAlertOtherReturn) return NO;
+  }
+  return [self saveFileTo:_path];
+}
 - (BOOL)saveFileTo:(NSString *)path
 {
   if (!_editable) return NO;
   NSError *error = nil;
+  BOOL ownFile = [[path stringByStandardizingPath] isEqual:[_path stringByStandardizingPath]];
   NSData *data = _gorm ? [(PCGormArchive *)_gorm data] : [_model data];
   if (_gorm)
   {
     /* objects.gorm inside the .gorm; data.classes and data.info stay. A
      * new .gorm gets copies of them. */
     NSFileManager *fm = [NSFileManager defaultManager];
-    if (![[path stringByStandardizingPath] isEqual:[_path stringByStandardizingPath]])
+    if (!ownFile)
     {
       [fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL];
       for (NSString *file in [fm contentsOfDirectoryAtPath:_path error:NULL])
@@ -1028,6 +1092,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
   if (![data writeToFile:path options:NSDataWritingAtomic error:&error])
   { NSRunAlertPanel(@"Save Interface",@"%@",@"OK",nil,nil,[error localizedDescription]); return NO; }
   _edited = NO;
+  if (ownFile) ASSIGN(_fileDate, [self modificationDate]);
   [[NSNotificationCenter defaultCenter] postNotificationName:PCEditorDidSaveNotification object:self];
   return YES;
 }

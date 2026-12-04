@@ -156,6 +156,20 @@ PCNoteRecentProjectPath(NSString *projectPath)
      name:PCSavePeriodDidChangeNotification
      object:nil];
 
+    // Files that other applications change are reloaded: at once when the
+    // user comes back, and while ProjectCenter is only visible
+    [[NSNotificationCenter defaultCenter]
+     addObserver:self
+     selector:@selector(reloadChangedFiles:)
+     name:NSApplicationDidBecomeActiveNotification
+     object:nil];
+    reloadTimer = [NSTimer
+                   scheduledTimerWithTimeInterval:1.0
+                   target:self
+                   selector:@selector(reloadChangedFiles:)
+                   userInfo:nil
+                   repeats:YES];
+
     fileManager = [[PCFileManager alloc] initWithProjectManager:self];
   }
 
@@ -189,6 +203,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   {
     [saveTimer invalidate];
   }
+  [reloadTimer invalidate];
 
   RELEASE(loadedProjects);
   RELEASE(fileManager);
@@ -334,6 +349,15 @@ PCNoteRecentProjectPath(NSString *projectPath)
     return YES;
   }
   return NO;
+}
+
+- (void)reloadChangedFiles:(id)sender
+{
+  [editorManager reloadChangedFiles];
+  for (PCProject *project in [loadedProjects allValues])
+  {
+    [[project projectEditor] reloadChangedFiles];
+  }
 }
 
 // ============================================================================

@@ -10,6 +10,8 @@
   id _manager;
   PCInterfaceDocument *_model;  // the XIB being edited (generated for a .gorm)
   id _gorm;                 // PCGormArchive of a .gorm, which saves are written to
+  NSDate *_fileDate;        // modification date of the file as loaded or saved
+  NSDate *_unreadableDate;  // of a changed file that couldn't be read
   PCInterfaceItem *_rootItem;
   NSXMLElement *_selected;
   /* The views are in InterfaceEditor.xib; the inspector's forms are made

@@ -686,7 +686,7 @@ static NSData *PCEditorTextData(NSString *text,
   RELEASE(attributedString);
 
   fm = [NSFileManager defaultManager];
-  ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:NO] fileModificationDate]);
+  ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate]);
 
   //  [self _createInternalView];
   /*  if (categoryPath) // category == nil if we're non project editor
@@ -1030,7 +1030,7 @@ static NSData *PCEditorTextData(NSString *text,
 
   fm = [NSFileManager defaultManager];
 
-  fileModDate = [[fm fileAttributesAtPath:_path traverseLink:NO] fileModificationDate];
+  fileModDate = [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate];
   // Check if the file was ever written and its time is the same as the current file modification date
   if (!(_lastSaveDate && [fileModDate isEqualToDate:_lastSaveDate]))
   {
@@ -1065,7 +1065,7 @@ static NSData *PCEditorTextData(NSString *text,
     [self setIsEdited:NO];
 
     // re-read date just saved
-    ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:NO] fileModificationDate]);
+    ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate]);
     // Send the notification to Gorm...
     if([[_path pathExtension] isEqual: @"h"])
     {
@@ -1150,13 +1150,128 @@ static NSData *PCEditorTextData(NSString *text,
   [_extEditorView setNeedsDisplay:YES];
 
   fm = [NSFileManager defaultManager];
-  ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:NO] fileModificationDate]);
+  ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate]);
 
   [[NSNotificationCenter defaultCenter]
    postNotificationName:PCEditorDidRevertNotification
    object:self];
 
   return YES;
+}
+
+/* Only the part that differs is replaced, as an edit that can be undone: the
+ * selection, the scroll position and the earlier undo steps stay valid. */
+- (void)_replaceTextWithText:(NSString *)text
+{
+  NSString     *oldText = [_storage string];
+  NSUInteger   oldLength = [oldText length];
+  NSUInteger   newLength = [text length];
+  NSUInteger   shorter = MIN(oldLength, newLength);
+  NSUInteger   start = 0;
+  NSUInteger   end = 0;
+  NSRange      range;
+  NSString     *replacement;
+  PCEditorView *view = _intEditorView != nil ? _intEditorView : _extEditorView;
+
+  while (start < shorter
+         && [oldText characterAtIndex:start] == [text characterAtIndex:start])
+  {
+    start++;
+  }
+  // Don't split a surrogate pair
+  if (start > 0 && ([text characterAtIndex:start - 1] & 0xFC00) == 0xD800)
+  {
+    start--;
+  }
+  while (end < shorter - start
+         && [oldText characterAtIndex:oldLength - end - 1]
+         == [text characterAtIndex:newLength - end - 1])
+  {
+    end++;
+  }
+  if (end > 0 && ([text characterAtIndex:newLength - end] & 0xFC00) == 0xDC00)
+  {
+    end--;
+  }
+  range = NSMakeRange(start, oldLength - start - end);
+  replacement = [text substringWithRange:NSMakeRange(start, newLength - start - end)];
+
+  if (view != nil)
+  {
+    [self unhighlightCharacter:view];
+    [view breakUndoCoalescing];
+    // Registers the undo; a read-only view refuses, but shows the new text too
+    [view shouldChangeTextInRange:range replacementString:replacement];
+  }
+  if (oldLength == 0)
+  {
+    // There is no text to take the attributes from
+    NSDictionary       *attributes;
+    NSAttributedString *string;
+
+    attributes = [NSDictionary dictionaryWithObjectsAndKeys:
+                  view != nil ? [view editorFont] : defaultFont, NSFontAttributeName,
+                  textColor, NSForegroundColorAttributeName,
+                  [NSNumber numberWithInt:0], NSLigatureAttributeName,
+                  nil];
+    string = [[NSAttributedString alloc] initWithString:replacement attributes:attributes];
+    [_storage replaceCharactersInRange:range withAttributedString:string];
+    RELEASE(string);
+    [view updateEditorParagraphStyle];
+  }
+  else
+  {
+    [_storage replaceCharactersInRange:range withString:replacement];
+  }
+  [view breakUndoCoalescing];
+  [view didChangeText];
+}
+
+- (void)reloadFileIfChanged
+{
+  NSFileManager    *fm = [NSFileManager defaultManager];
+  NSDate           *date;
+  NSString         *text;
+  NSStringEncoding encoding;
+  BOOL             hasUTF8BOM;
+
+  // Unsaved changes stay; -saveFile asks whether to overwrite the file
+  if (_isEdited || _storage == nil)
+  {
+    return;
+  }
+  // No date: the file was removed, or is just being replaced
+  date = [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate];
+  if (date == nil || [date isEqualToDate:_lastSaveDate])
+  {
+    return;
+  }
+  text = PCEditorReadText(_path, [self _projectEncoding], &encoding, &hasUTF8BOM);
+  if (text == nil)
+  {
+    return;
+  }
+
+  _encoding = encoding;
+  _hasUTF8BOM = hasUTF8BOM;
+  ASSIGN(_lastSaveDate, date);
+  if ([text isEqualToString:[_storage string]])
+  {
+    return;
+  }
+
+  [[NSNotificationCenter defaultCenter]
+   postNotificationName:PCEditorWillRevertNotification
+   object:self];
+
+  // Keeps -textDidChange: from announcing this as the user's edit
+  _isEdited = YES;
+  [self _replaceTextWithText:text];
+  [self setIsEdited:NO];
+
+  [[NSNotificationCenter defaultCenter]
+   postNotificationName:PCEditorDidRevertNotification
+   object:self];
 }
 
 // FIXME: Do we really need this method?
@@ -1282,6 +1397,12 @@ static NSData *PCEditorTextData(NSString *text,
 
 
 - (NSUndoManager *)windowWillReturnUndoManager:(NSWindow *)window
+{
+  return undoManager;
+}
+
+// Also while the view isn't first responder or in a window
+- (NSUndoManager *)undoManagerForTextView:(NSTextView *)textView
 {
   return undoManager;
 }
