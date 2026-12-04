@@ -47,7 +47,7 @@ ARG BASE_URL=https://github.com/holzgestalt/libs-base.git
 ARG BASE_REF=
 ARG GUI_URL=https://github.com/holzgestalt/libs-gui.git
 ARG GUI_REF=
-ARG BACK_URL=https://github.com/gnustep/libs-back.git
+ARG BACK_URL=https://github.com/holzgestalt/libs-back.git
 ARG BACK_REF=
 ARG THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 ARG THEME_REF=
@@ -70,5 +70,5 @@ ENV GNUSTEP_MAKEFILES=/opt/gnustep/share/GNUstep/Makefiles \
     PKG_CONFIG_PATH=/opt/gnustep/lib/pkgconfig \
     PATH=/usr/local/bin:/opt/gnustep/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
     CC=clang CXX=clang++ OBJC=clang
-LABEL org.gnustep.projectcenter.image="5"
+LABEL org.gnustep.projectcenter.image="6"
 LABEL org.gnustep.projectcenter.themes="${THEMES}"
