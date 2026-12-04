@@ -187,8 +187,20 @@ step_gnustep() {
     echo "== Building $name"
     cd "$SOURCES/$name"
     ./configure
-    make -j "$JOBS"
-    make install
+    if [ "$name" = libs-back ]; then
+      # libs-gui only loads the backend bundle named after its own version,
+      # and libs-back's sources can be of another release: name it after the
+      # installed libs-gui.
+      version="$(awk '$2 == "GNUSTEP_GUI_MAJOR_VERSION" { major = $3 }
+        $2 == "GNUSTEP_GUI_MINOR_VERSION" { minor = $3 }
+        END { if (minor == "") exit 1; printf "%03d", major * 100 + minor }' \
+        "$PREFIX/include/GNUstepGUI/GSVersion.h")"
+      set -- INTERFACE_VERSION_NUMBER="$version"
+    else
+      set --
+    fi
+    make -j "$JOBS" "$@"
+    make "$@" install
   done
 
   # The theme, built as build-gnustep.sh builds it.

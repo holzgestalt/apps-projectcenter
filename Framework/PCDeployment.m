@@ -40,7 +40,7 @@ static NSString *const OwnImagePrefix = @"projectcenter-gnustep:";
 /* The org.gnustep.projectcenter.image label of GNUstep-image.Dockerfile:
  * archive.sh builds the image again when it has another one. Raise both
  * together when what the image holds changes. */
-static NSString *const ImageVersion = @"6";
+static NSString *const ImageVersion = @"7";
 
 static BOOL IsOwnImage(NSString *image)
 {

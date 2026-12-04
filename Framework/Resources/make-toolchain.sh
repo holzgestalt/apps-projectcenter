@@ -861,7 +861,24 @@ step_libs_gui() {
 }
 
 step_libs_back() {
+  # libs-gui only loads the backend bundle named after its own version, and
+  # libs-back's sources can be of another release: name it after the libs-gui
+  # in the sysroot.
+  version="$(awk '$2 == "GNUSTEP_GUI_MAJOR_VERSION" { major = $3 }
+    $2 == "GNUSTEP_GUI_MINOR_VERSION" { minor = $3 }
+    END { if (minor != "") printf "%03d", major * 100 + minor }' \
+    "$SYSROOT$PREFIX/include/GNUstepGUI/GSVersion.h")"
+  [ -n "$version" ] || { echo "error: no libs-gui version in $SYSROOT$PREFIX" >&2; exit 1; }
+  export MAKEFLAGS="INTERFACE_VERSION_NUMBER=$version"
   gnustep_library libs-back "$LIBS_BACK_URL"
+  unset MAKEFLAGS
+  # Backends of other versions, from earlier runs, would only be packaged.
+  for bundle in "$SYSROOT$PREFIX"/lib/GNUstep/Bundles/libgnustep-back-*.bundle; do
+    case "$bundle" in
+      */libgnustep-back-"$version".bundle) ;;
+      *) rm -rf "$bundle" ;;
+    esac
+  done
 }
 
 step_libs_opal() {
