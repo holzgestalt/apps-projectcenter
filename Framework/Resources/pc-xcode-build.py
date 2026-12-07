@@ -434,6 +434,15 @@ class Build:
         if self.sdk:
             headers += [Path(p) for p in self.sdk.build_inputs()]
         newest_header = max(p.stat().st_mtime_ns for p in headers)
+        # As Xcode does, the Swift sources' Objective-C interface goes into
+        # <Module>-Swift.h, which the target's own sources can import.
+        swift_header = None
+        if any(source.suffix == '.swift' for source, _ in entries):
+            module_name = project.expand(settings.get('PRODUCT_MODULE_NAME', self.name(project, ref)), ref, settings)
+            module_name = re.sub(r'[^A-Za-z0-9_]', '_', module_name)
+            if not module_name or module_name[0].isdigit():
+                module_name = '_' + module_name
+            swift_header = directory / 'SwiftHeader' / (module_name + '-Swift.h')
         objects = []
         swift_sources = []
         for source, file_settings in entries:
@@ -451,6 +460,8 @@ class Build:
             obj = directory / (hashlib.sha256(str(source).encode()).hexdigest()[:12] + '-' + source.name + '.o')
             cpp = source.suffix in ('.mm', '.cc', '.cpp')
             command = [os.environ.get('CXX', 'clang++') if cpp else os.environ.get('CC', 'clang'), *common, '-I' + str(source.parent)]
+            if swift_header:
+                command += ['-I' + str(swift_header.parent)]
             if cpp:
                 command += ['-std=' + settings.get('CLANG_CXX_LANGUAGE_STANDARD', 'gnu++17')]
             if source.suffix in ('.m', '.mm'):
@@ -464,7 +475,10 @@ class Build:
             command += words(file_settings.get('COMPILER_FLAGS', ''))
             command += ['-c', str(source), '-o', str(obj)]
             objects.append(obj)
-            self.commands.append((command, obj, max(newest_header, source.stat().st_mtime_ns)))
+            # The Swift header is written by this build, so its time is read when
+            # the file is compiled, after the Swift sources.
+            self.commands.append((command, obj, max(newest_header, source.stat().st_mtime_ns),
+                                  [swift_header] if swift_header else [], []))
         if swift_sources:
             swiftc = os.environ.get('SWIFTC')
             if not swiftc and not os.environ.get('GNUSTEP_TOOLCHAIN'):
@@ -479,10 +493,6 @@ class Build:
             if compiler_path is None:
                 raise FileNotFoundError(swiftc)
             newest_header = max(newest_header, Path(compiler_path).stat().st_mtime_ns)
-            module_name = project.expand(settings.get('PRODUCT_MODULE_NAME', self.name(project, ref)), ref, settings)
-            module_name = re.sub(r'[^A-Za-z0-9_]', '_', module_name)
-            if not module_name or module_name[0].isdigit():
-                module_name = '_' + module_name
             obj = directory / 'SwiftSources.o'
             command = [swiftc, '-whole-module-optimization', '-module-name', module_name,
                        '-module-cache-path', str(directory / 'SwiftModuleCache')]
@@ -504,17 +514,22 @@ class Build:
                 command += words(project.expand(swift_flags, ref, settings))
             else:
                 command += [project.expand(flag, ref, settings) for flag in words(swift_flags)]
+            swift_header.parent.mkdir(exist_ok=True)
+            command += ['-emit-objc-header', '-emit-objc-header-path', str(swift_header)]
             command += ['-c', *map(str, swift_sources), '-o', str(obj)]
             self.swift_objects.add(obj)
             objects.append(obj)
-            self.commands.append((command, obj, max(newest_header, *(p.stat().st_mtime_ns for p in swift_sources))))
+            self.commands.append((command, obj, max(newest_header, *(p.stat().st_mtime_ns for p in swift_sources)),
+                                  [], [swift_header]))
         return objects
 
     def compile_one(self, entry):
-        command, obj, newest = entry
+        command, obj, newest, inputs, outputs = entry
         signature = obj.with_suffix('.command')
         key = shlex.join(command)
-        if obj.exists() and signature.exists() and signature.read_text() == key and obj.stat().st_mtime_ns > newest:
+        newest = max([newest, *(p.stat().st_mtime_ns for p in inputs if p.exists())])
+        if (obj.exists() and signature.exists() and signature.read_text() == key and obj.stat().st_mtime_ns > newest
+                and all(p.exists() for p in outputs)):
             return
         print('Compile ' + command[command.index('-c') + 1], flush=True)
         subprocess.run(command, check=True)
@@ -583,7 +598,10 @@ class Build:
         include = self.prepare_headers()
         target_objects = {(p, r): self.compile_target(p, r, include) for p, r in self.ordered}
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(os.environ.get('JOBS', '4')))) as pool:
-            list(pool.map(self.compile_one, self.commands))
+            # Swift first: its headers are imported by the other sources.
+            swift = [entry for entry in self.commands if entry[1] in self.swift_objects]
+            list(pool.map(self.compile_one, swift))
+            list(pool.map(self.compile_one, [entry for entry in self.commands if entry not in swift]))
         archives = []
         for project, ref in self.ordered:
             if (project, ref) == self.selected:

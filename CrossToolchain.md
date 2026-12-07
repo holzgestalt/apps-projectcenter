@@ -108,7 +108,11 @@ the `libs-swift` checkout in `GNUstepSources` (or one named `Swift`, as before),
 is updated and listed with the other sources. Without one, the step clones libs-swift
 into `GNUstepSources`, so it stays there for later runs; without a `GNUstepSources`
 folder, it clones it for that build only.
-Archive uses the installed compiler for Swift files in Xcode source phases.
+Archive uses the installed compiler for Swift files in Xcode source phases. As in Xcode,
+it compiles them first and writes their Objective-C interface to `<Module>-Swift.h`,
+which the target's Objective-C files can import. With stock Swift that header holds only
+`@_cdecl` functions; Swift classes and their `@objc` members appear in it only with the
+interop compiler below.
 An existing GNUmakefile can use `$SWIFTC` from the toolchain's `GNUstep.sh`.
 
 For native syntax such as `class MyView: NSView`, set the compiler and resources
