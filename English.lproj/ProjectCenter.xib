@@ -214,6 +214,12 @@
                                     </items>
                                 </menu>
                             </menuItem>
+                            <menuItem isSeparatorItem="YES" id="pci-nv-003"/>
+                            <menuItem title="Show Invisibles" id="pci-nv-001">
+                                <connections>
+                                    <action selector="toggleInvisibles:" target="-1" id="pci-nv-002"/>
+                                </connections>
+                            </menuItem>
                         </items>
                     </menu>
                 </menuItem>

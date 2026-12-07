@@ -76,12 +76,29 @@
   }
 }
 
+- (BOOL)_showsInvisibles
+{
+  id <PCPreferences> prefs = [[_editorManager projectManager] prefController];
+
+  return [prefs boolForKey:EditorShowInvisibles defaultValue:NO] == YES;
+}
+
 - (void)_rulerPreferencesChanged:(NSNotification *)notification
 {
   [self _applyRulerPreferencesToScrollView:
    [_extEditorView enclosingScrollView]];
   [self _applyRulerPreferencesToScrollView:
    [_intEditorView enclosingScrollView]];
+  [_extEditorView setShowsInvisibles:[self _showsInvisibles]];
+  [_intEditorView setShowsInvisibles:[self _showsInvisibles]];
+}
+
+/* Edit → Show Invisibles: a preference, so every editor follows it. */
+- (void)setShowsInvisibles:(BOOL)flag
+{
+  id <PCPreferences> prefs = [[_editorManager projectManager] prefController];
+
+  [prefs setBool:flag forKey:EditorShowInvisibles notify:YES];
 }
 
 - (void)_installLineNumberRulerForScrollView:(NSScrollView *)scrollView
@@ -373,6 +390,7 @@
   [ev updateEditorParagraphStyle];
 
   [ev setEditable:_isEditable];
+  [ev setShowsInvisibles:[self _showsInvisibles]];
 
   prefs = [[_editorManager projectManager] prefController];
   bSelCol = [prefs colorForKey:EditorSelectionColor defaultValue:[NSColor blackColor]];

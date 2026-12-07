@@ -41,6 +41,7 @@
   NSUInteger         editorTabWidth;
   BOOL               editorUsesTabs;
   BOOL               editorIndentSettingsLoaded;
+  BOOL               showsInvisibles;
 }
 
 + (NSFont *)defaultEditorFont;
@@ -54,6 +55,11 @@
 - (NSFont *)editorBoldItalicFont;
 
 - (void)updateEditorParagraphStyle;
+
+/* Spaces, tabs and line ends drawn faintly over the text. */
+- (BOOL)showsInvisibles;
+- (void)setShowsInvisibles:(BOOL)flag;
+- (void)toggleInvisibles:(id)sender;
 
 - (void)setEditor:(NSObject <CodeEditor> *)anEditor;
 

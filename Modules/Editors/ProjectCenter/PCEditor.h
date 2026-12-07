@@ -143,6 +143,8 @@
 - (void)_createWindow;
 - (void)_createInternalView;
 - (PCEditorView *)_createEditorViewWithFrame:(NSRect)fr;
+// Edit → Show Invisibles (the EditorShowInvisibles preference)
+- (void)setShowsInvisibles:(BOOL)flag;
 
 @end
 

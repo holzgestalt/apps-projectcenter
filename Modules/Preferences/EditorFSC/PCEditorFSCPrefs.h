@@ -34,8 +34,8 @@
 
 #define EditorLines             @"EditorLines"
 #define EditorColumns           @"EditorColumns"
-#define EditorShowTopRuler      @"EditorShowTopRuler"
 #define EditorShowSideRuler     @"EditorShowSideRuler"
+#define EditorShowInvisibles    @"EditorShowInvisibles"
 
 #define EditorForegroundColor   @"EditorForegroundColor"
 #define EditorBackgroundColor   @"EditorBackgroundColor"
@@ -60,7 +60,7 @@
   IBOutlet NSColorWell *backgroundColorWell;
   IBOutlet NSColorWell *selectionColorWell;
   
-  NSButton             *showTopRulerButton;
+  NSButton             *showInvisiblesButton;
   NSButton             *showSideRulerButton;
   
   NSFont               *currentEditorFont;
@@ -76,5 +76,6 @@
 - (void)setEditorSize:(id)sender;
 - (void)setEditorColor:(id)sender;
 - (void)setRulerVisibility:(id)sender;
+- (void)setShowInvisibles:(id)sender;
 
 @end

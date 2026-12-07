@@ -164,6 +164,10 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   return 0;
 }
 
+@interface PCEditorView ()
+- (void)_drawInvisiblesInRect:(NSRect)rect;
+@end
+
 @interface PCEditorView (Private)
 
 - (void)insertSpaceFillAlignedAtTabsOfSize:(unsigned int)tabSize;
@@ -1448,6 +1452,10 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   }
 
   [super drawRect:r];
+  if (showsInvisibles)
+  {
+    [self _drawInvisiblesInRect:r];
+  }
 }
 
 - (void)invalidateVisibleText:(NSNotification *)notification
@@ -1698,6 +1706,117 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   }
   [self setSelectedRange:range];
   [self scrollRangeToVisible:range];
+}
+
+// ===========================================================================
+// ==== Invisibles
+// ===========================================================================
+
+- (BOOL)showsInvisibles
+{
+  return showsInvisibles;
+}
+
+- (void)setShowsInvisibles:(BOOL)flag
+{
+  if (showsInvisibles != flag)
+  {
+    showsInvisibles = flag;
+    [self setNeedsDisplay:YES];
+  }
+}
+
+/* Edit → Show Invisibles: the preference, for every editor. */
+- (void)toggleInvisibles:(id)sender
+{
+  [editor setShowsInvisibles:!showsInvisibles];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)menuItem
+{
+  if ([menuItem action] == @selector(toggleInvisibles:))
+  {
+    [menuItem setState:(showsInvisibles ? NSOnState : NSOffState)];
+    return YES;
+  }
+  if ([NSTextView instancesRespondToSelector:@selector(validateMenuItem:)])
+  {
+    return [super validateMenuItem:menuItem];
+  }
+  return YES;
+}
+
+/* A middle dot for each space, an arrow for each tab and a not sign at each
+ * line end of the text in rect, in the text color, faint. */
+- (void)_drawInvisiblesInRect:(NSRect)rect
+{
+  NSLayoutManager *layoutManager = [self layoutManager];
+  NSTextContainer *container = [self textContainer];
+  NSString        *string = [[self textStorage] string];
+  NSPoint         origin = [self textContainerOrigin];
+  NSColor         *color = [self textColor] ? [self textColor] : [NSColor textColor];
+  NSDictionary    *attributes;
+  NSString        *space = [NSString stringWithFormat:@"%C", (unichar)0x00B7];
+  NSString        *tab = [NSString stringWithFormat:@"%C", (unichar)0x2192];
+  NSString        *lineEnd = [NSString stringWithFormat:@"%C", (unichar)0x00AC];
+  NSRange         glyphs, characters;
+  NSUInteger      i;
+
+  if (layoutManager == nil || container == nil || [string length] == 0)
+  {
+    return;
+  }
+  attributes = [NSDictionary dictionaryWithObjectsAndKeys:
+                [self editorFont], NSFontAttributeName,
+                [color colorWithAlphaComponent:0.35], NSForegroundColorAttributeName,
+                nil];
+  glyphs = [layoutManager glyphRangeForBoundingRect:NSOffsetRect(rect, -origin.x, -origin.y)
+                                    inTextContainer:container];
+  characters = [layoutManager characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];
+  for (i = characters.location; i < NSMaxRange(characters) && i < [string length]; i++)
+  {
+    unichar  c = [string characterAtIndex:i];
+    NSString *marker;
+    NSRect   box;
+    NSSize   size;
+
+    if (c == ' ') marker = space;
+    else if (c == '\t') marker = tab;
+    else if (c == '\n' || c == '\r') marker = lineEnd;
+    else continue;
+
+    if (marker == lineEnd)
+    {
+      /* After the line's last character: a line end's own glyph may be laid
+       * out at the start of the line. */
+      NSUInteger glyph = [layoutManager glyphIndexForCharacterAtIndex:i];
+      NSRect     line = [layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+      unichar    previous = i > 0 ? [string characterAtIndex:i - 1] : '\n';
+
+      box = NSMakeRect(NSMinX(line) + [container lineFragmentPadding], NSMinY(line), 0, NSHeight(line));
+      if (previous != '\n' && previous != '\r')
+      {
+        NSRect last = [layoutManager boundingRectForGlyphRange:
+                       NSMakeRange([layoutManager glyphIndexForCharacterAtIndex:i - 1], 1)
+                                               inTextContainer:container];
+
+        box.origin.x = NSMaxX(last);
+      }
+    }
+    else
+    {
+      box = [layoutManager boundingRectForGlyphRange:
+             NSMakeRange([layoutManager glyphIndexForCharacterAtIndex:i], 1)
+                                     inTextContainer:container];
+    }
+    box = NSOffsetRect(box, origin.x, origin.y);
+    size = [marker sizeWithAttributes:attributes];
+    if (marker != lineEnd && NSWidth(box) > size.width)
+    {
+      box.origin.x += (NSWidth(box) - size.width) / 2;  // centered in the space or tab
+    }
+    [marker drawAtPoint:NSMakePoint(NSMinX(box), NSMinY(box)) withAttributes:attributes];
+  }
 }
 
 // ===========================================================================

@@ -17,7 +17,7 @@
                 <outlet property="consoleFixedFontField" destination="g74" id="x8"/>
                 <outlet property="consoleFixedFontButton" destination="g77" id="x9"/>
                 <outlet property="editorFontButton" destination="g91" id="x10"/>
-                <outlet property="showTopRulerButton" destination="g101" id="x11"/>
+                <outlet property="showInvisiblesButton" destination="g101" id="x11"/>
                 <outlet property="showSideRulerButton" destination="g109" id="x12"/>
             </connections>
         </customObject>
@@ -220,7 +220,7 @@
                                     </view>
                                     <font key="titleFont" metaFont="system"/>
                                 </box>
-                                <box title="Rulers" titlePosition="atTop" id="g98">
+                                <box title="Show" titlePosition="atTop" id="g98">
                                     <rect key="frame" x="10" y="10" width="143" height="63"/>
                                     <autoresizingMask key="autoresizingMask"/>
                                     <view key="contentView" id="g99">
@@ -230,19 +230,19 @@
                                             <button id="g101">
                                                 <rect key="frame" x="4" y="21" width="120" height="16"/>
                                                 <autoresizingMask key="autoresizingMask"/>
-                                                <buttonCell key="cell" type="check" title="Show Top Ruler" imagePosition="left" alignment="left" inset="2" id="g103">
+                                                <buttonCell key="cell" type="check" title="Invisibles" imagePosition="left" alignment="left" inset="2" id="g103">
                                                     <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                     <font key="font" metaFont="system"/>
                                                     <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                                                 </buttonCell>
                                                 <connections>
-                                                    <action selector="setRulerVisibility:" target="-2" id="x20"/>
+                                                    <action selector="setShowInvisibles:" target="-2" id="x20"/>
                                                 </connections>
                                             </button>
                                             <button id="g109">
                                                 <rect key="frame" x="4" y="0" width="120" height="16"/>
                                                 <autoresizingMask key="autoresizingMask"/>
-                                                <buttonCell key="cell" type="check" title="Show Side Ruler" imagePosition="left" alignment="left" inset="2" id="g111">
+                                                <buttonCell key="cell" type="check" title="Line Numbers" imagePosition="left" alignment="left" inset="2" id="g111">
                                                     <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                                     <font key="font" metaFont="system"/>
                                                     <modifierMask key="keyEquivalentModifierMask" command="YES"/>

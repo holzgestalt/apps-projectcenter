@@ -201,8 +201,9 @@
   val = [prefs stringForKey:EditorColumns defaultValue:@"80"];
   [editorColumnsField setStringValue:val];
   
-  /* Code editors have no top (tab-stop) ruler any more. */
-  [showTopRulerButton setHidden:YES];
+  [showInvisiblesButton setState:
+   ([prefs boolForKey:EditorShowInvisibles defaultValue:NO] == YES
+    ? NSOnState : NSOffState)];
   [showSideRulerButton setState:
    ([prefs boolForKey:EditorShowSideRuler defaultValue:YES]
     ? NSOnState : NSOffState)];
@@ -284,11 +285,14 @@
 
 - (void)setRulerVisibility:(id)sender
 {
-  NSString *key;
-  
-  key = (sender == showTopRulerButton
-         ? EditorShowTopRuler : EditorShowSideRuler);
-  [prefs setBool:([sender state] == NSOnState) forKey:key notify:YES];
+  [prefs setBool:([sender state] == NSOnState) forKey:EditorShowSideRuler notify:YES];
+}
+
+/* Spaces, tabs and line ends drawn in the code editor (Edit → Show
+ * Invisibles too). */
+- (void)setShowInvisibles:(id)sender
+{
+  [prefs setBool:([sender state] == NSOnState) forKey:EditorShowInvisibles notify:YES];
 }
 
 @end
