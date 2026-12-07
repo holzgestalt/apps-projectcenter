@@ -274,12 +274,15 @@
                            [parts subarrayWithRange:NSMakeRange(0, i + 1)]];
       [list addObject:[NSDictionary dictionaryWithObjectsAndKeys:
                        [parts objectAtIndex:i], @"Title",
-                       [[NSWorkspace sharedWorkspace] iconForFile:partial], @"Icon", nil]];
+                       [[NSWorkspace sharedWorkspace] iconForFile:partial], @"Icon",
+                       partial, @"File", nil]];
     }
     components = list;
   }
-  for (NSDictionary *component in components)
+  for (NSUInteger index = 0; index < [components count]; index++)
   {
+    NSDictionary *component = [components objectAtIndex:index];
+    NSDictionary *previous = index > 0 ? [components objectAtIndex:index - 1] : nil;
     NSPathControlItem *item = [[[NSPathControlItem alloc] init] autorelease];
     NSImage *icon = [[[component objectForKey:@"Icon"] copy] autorelease];
 
@@ -287,30 +290,179 @@
     [item setTitle:[component objectForKey:@"Title"]];
     [item setImage:icon];
     [pathItems addObject:item];
-    /* The navigator path of each item, by index. Cocoa's NSPathControlItem
-     * has no URL setter to carry it. */
-    [paths addObject:[component objectForKey:@"Path"]
-                     ? [component objectForKey:@"Path"] : (id)[NSNull null]];
+    /* Where each item's siblings come from, by index (Cocoa's
+     * NSPathControlItem has no URL setter to carry it): the navigator row
+     * above it (none for the top rows), or the folder above it. */
+    if ([component objectForKey:@"Path"])
+    {
+      [paths addObject:previous
+             ? [NSDictionary dictionaryWithObjectsAndKeys:
+                [previous objectForKey:@"Path"], @"Path",
+                [component objectForKey:@"Path"], @"Current", nil]
+             : [NSDictionary dictionaryWithObject:[component objectForKey:@"Path"]
+                                           forKey:@"Current"]];
+    }
+    else
+    {
+      [paths addObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                        [[component objectForKey:@"File"] stringByDeletingLastPathComponent], @"Directory",
+                        [component objectForKey:@"File"], @"Current", nil]];
+    }
   }
   [_jumpBar setPathItems:pathItems];
   ASSIGN(_jumpBarPaths, paths);
 }
 
-/* Reveal the clicked group or file in the project navigator. */
+/* The items of a jump bar menu: the rows inside the navigator row at
+ * source's Path (the top rows when it has none), or the files in the folder
+ * at its Directory. */
+- (NSArray *)_jumpBarEntriesForSource:(NSDictionary *)source
+{
+  NSString       *directory = [source objectForKey:@"Directory"];
+  NSMutableArray *entries;
+  NSFileManager  *manager;
+  NSArray        *names;
+  PCProject      *project = nil;
+
+  if (directory == nil)
+  {
+    if ([_editorManager respondsToSelector:@selector(project)])
+    {
+      project = [_editorManager project];
+    }
+    return [[project projectBrowser] navigatorChildrenOfPath:[source objectForKey:@"Path"]];
+  }
+  entries = [NSMutableArray array];
+  manager = [NSFileManager defaultManager];
+  names = [[manager contentsOfDirectoryAtPath:directory error:NULL]
+           sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+  for (NSString *name in names)
+  {
+    NSString *file = [directory stringByAppendingPathComponent:name];
+    BOOL     isDirectory = NO;
+
+    if ([name hasPrefix:@"."]
+        || ![manager fileExistsAtPath:file isDirectory:&isDirectory])
+    {
+      continue;
+    }
+    [entries addObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                        name, @"Title",
+                        [[NSWorkspace sharedWorkspace] iconForFile:file], @"Icon",
+                        file, isDirectory ? @"Directory" : @"File",
+                        [NSNumber numberWithBool:isDirectory], @"Group", nil]];
+  }
+  return entries;
+}
+
+/* The navigator paths and folders of the jump bar's items, and this file:
+ * the menu entries to check. */
+- (NSSet *)_jumpBarCurrentKeys
+{
+  NSMutableSet *keys = [NSMutableSet set];
+
+  for (NSDictionary *source in _jumpBarPaths)
+  {
+    if ([source objectForKey:@"Current"])
+    {
+      [keys addObject:[source objectForKey:@"Current"]];
+    }
+  }
+  if (_path)
+  {
+    [keys addObject:[_path stringByStandardizingPath]];
+  }
+  return keys;
+}
+
+/* Fills menu with entries: files open in the editor, groups and folders get
+ * a submenu that is filled when it opens. The entries on the way to this file
+ * are checked. */
+- (void)_fillJumpBarMenu:(NSMenu *)menu
+             withEntries:(NSArray *)entries
+{
+  NSSet *current = [self _jumpBarCurrentKeys];
+
+  for (NSDictionary *entry in entries)
+  {
+    NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:[entry objectForKey:@"Title"]
+                                                   action:NULL
+                                            keyEquivalent:@""] autorelease];
+    NSImage    *icon = [[[entry objectForKey:@"Icon"] copy] autorelease];
+
+    [icon setSize:NSMakeSize(16, 16)];
+    [item setImage:icon];
+    [item setRepresentedObject:entry];
+    if (([entry objectForKey:@"Path"] && [current containsObject:[entry objectForKey:@"Path"]])
+        || ([entry objectForKey:@"Directory"] && [current containsObject:[entry objectForKey:@"Directory"]])
+        || ([entry objectForKey:@"File"] && [current containsObject:[entry objectForKey:@"File"]]))
+    {
+      [item setState:NSOnState];
+    }
+    if ([[entry objectForKey:@"Group"] boolValue])
+    {
+      NSMenu *submenu = [[[NSMenu alloc] initWithTitle:[entry objectForKey:@"Title"]] autorelease];
+
+      [submenu setDelegate:(id)self];
+      [item setSubmenu:submenu];
+    }
+    else if ([entry objectForKey:@"File"])
+    {
+      [item setTarget:self];
+      [item setAction:@selector(_jumpBarOpenItem:)];
+    }
+    else
+    {
+      [item setEnabled:NO];
+    }
+    [menu addItem:item];
+  }
+}
+
+/* A group's submenu, filled when it first opens. */
+- (void)menuNeedsUpdate:(NSMenu *)menu
+{
+  NSMenu       *supermenu = [menu supermenu];
+  NSInteger    index = supermenu ? [supermenu indexOfItemWithSubmenu:menu] : -1;
+  NSDictionary *entry;
+  NSDictionary *source;
+
+  if (index < 0 || [menu numberOfItems] > 0)
+  {
+    return;
+  }
+  entry = [[supermenu itemAtIndex:index] representedObject];
+  if (![entry isKindOfClass:[NSDictionary class]])
+  {
+    return;
+  }
+  source = [entry objectForKey:@"Path"]
+           ? [NSDictionary dictionaryWithObject:[entry objectForKey:@"Path"] forKey:@"Path"]
+           : [NSDictionary dictionaryWithObject:[entry objectForKey:@"Directory"] forKey:@"Directory"];
+  [self _fillJumpBarMenu:menu
+             withEntries:[self _jumpBarEntriesForSource:source]];
+}
+
+/* A menu of the clicked item's siblings, as in Xcode's jump bar. */
 - (void)_jumpBarClicked:(id)sender
 {
-  NSPathControlItem *item = [_jumpBar clickedPathItem];
-  NSArray *items = [_jumpBar pathItems];
-  NSUInteger index = [items indexOfObjectIdenticalTo:item];
-  NSString *navigatorPath = nil;
-  PCProject *project = nil;
+  NSPathCell          *cell = [_jumpBar cell];
+  NSPathComponentCell *clicked = [cell clickedPathComponentCell];
+  NSUInteger          index = clicked ? [[cell pathComponentCells] indexOfObjectIdenticalTo:clicked]
+                                      : NSNotFound;
+  NSDictionary        *source;
+  NSMenu              *menu;
+  NSMenuItem          *checked = nil;
+  NSRect              rect = NSZeroRect;
+  NSInteger           i;
 
   if (index == NSNotFound)
   {
     /* Cocoa may hand out other item objects than the ones that were set. */
-    NSUInteger i;
+    NSPathControlItem *item = [_jumpBar clickedPathItem];
+    NSArray           *items = [_jumpBar pathItems];
 
-    for (i = 0; i < [items count]; i++)
+    for (i = 0; i < (NSInteger)[items count]; i++)
     {
       if ([[[items objectAtIndex:i] title] isEqualToString:[item title]])
       {
@@ -319,23 +471,69 @@
       }
     }
   }
-
-  if (index != NSNotFound && index < [_jumpBarPaths count]
-      && [_jumpBarPaths objectAtIndex:index] != [NSNull null])
-  {
-    navigatorPath = [_jumpBarPaths objectAtIndex:index];
-  }
-
-  if ([_editorManager respondsToSelector:@selector(project)])
-  {
-    project = [_editorManager project];
-  }
-  if (navigatorPath == nil || project == nil)
+  if (index == NSNotFound || index >= [_jumpBarPaths count])
   {
     return;
   }
-  [[project projectWindow] selectNavigatorAtIndex:0];
-  [[project projectBrowser] setPath:navigatorPath];
+  source = [_jumpBarPaths objectAtIndex:index];
+  menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  [self _fillJumpBarMenu:menu
+             withEntries:[self _jumpBarEntriesForSource:source]];
+  if ([menu numberOfItems] == 0)
+  {
+    return;
+  }
+  for (i = 0; i < [menu numberOfItems]; i++)
+  {
+    if ([[menu itemAtIndex:i] state] == NSOnState)
+    {
+      checked = [menu itemAtIndex:i];
+      break;
+    }
+  }
+  if (clicked)
+  {
+    rect = [cell rectOfPathComponentCell:clicked withFrame:[_jumpBar bounds] inView:_jumpBar];
+  }
+  if (NSIsEmptyRect(rect))
+  {
+    NSPoint point = [_jumpBar convertPoint:[[NSApp currentEvent] locationInWindow] fromView:nil];
+
+    rect = NSMakeRect(point.x, 0, 0, NSHeight([_jumpBar bounds]));
+  }
+  /* The checked item over the clicked one, as a pop-up button does. */
+  [menu popUpMenuPositioningItem:checked
+                      atLocation:NSMakePoint(NSMinX(rect), [_jumpBar isFlipped] ? NSMinY(rect) : NSMaxY(rect))
+                          inView:_jumpBar];
+}
+
+- (void)_jumpBarOpenItem:(id)sender
+{
+  NSString *file = [[sender representedObject] objectForKey:@"File"];
+
+  if (file == nil || [file isEqual:[_path stringByStandardizingPath]])
+  {
+    return;
+  }
+  [self _editorForFile:file];
+}
+
+/* The editor of file, opened in the project window as from the navigator. */
+- (id<CodeEditor>)_editorForFile:(NSString *)file
+{
+  id<CodeEditor> editor;
+
+  if ([file isEqual:[_path stringByStandardizingPath]])
+  {
+    return (id<CodeEditor>)self;
+  }
+  if ([_editorManager respondsToSelector:@selector(openEditorForFilePath:windowed:)])
+  {
+    return [_editorManager openEditorForFilePath:file windowed:NO];
+  }
+  editor = [_editorManager openEditorForFile:file editable:YES windowed:NO];
+  [_editorManager orderFrontEditorForFile:file];
+  return editor;
 }
 
 - (NSPathControl *)jumpBar
@@ -1896,21 +2094,8 @@ willChangeSelectionFromCharacterRange:(NSRange)oldSelectedCharRange
 {
   NSString       *file = [definition objectForKey:PCDefinitionFile];
   NSRange        range = NSRangeFromString([definition objectForKey:PCDefinitionRange]);
-  id<CodeEditor> editor = nil;
+  id<CodeEditor> editor = [self _editorForFile:file];
 
-  if ([file isEqual:[_path stringByStandardizingPath]])
-  {
-    editor = (id<CodeEditor>)self;
-  }
-  else if ([_editorManager respondsToSelector:@selector(openEditorForFilePath:windowed:)])
-  {
-    editor = [_editorManager openEditorForFilePath:file windowed:NO];
-  }
-  else
-  {
-    editor = [_editorManager openEditorForFile:file editable:YES windowed:NO];
-    [_editorManager orderFrontEditorForFile:file];
-  }
   if ([(NSObject *)editor respondsToSelector:@selector(selectCharacterRange:)])
   {
     [(PCEditor *)editor selectCharacterRange:range];

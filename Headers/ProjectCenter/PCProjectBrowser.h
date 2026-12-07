@@ -62,6 +62,10 @@ extern NSString *PCBrowserDidSetPathNotification;
 /* The navigator rows from the project down to the file, as dictionaries
  * {Title, Path, Icon}; nil when the file is not in the navigator. */
 - (NSArray *)navigatorItemsForFilePath:(NSString *)filePath;
+/* The rows inside the navigator row at path (the top rows for nil), as
+ * dictionaries {Title, Path, Icon, File (absolute, for a file), Group (YES
+ * for a row with rows inside)}; nil when there is no row at path. */
+- (NSArray *)navigatorChildrenOfPath:(NSString *)path;
 - (NSString *)pathToSelectedFile;
 
 // Returns nil if multiple categories selected

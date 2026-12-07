@@ -438,6 +438,35 @@ static NSTableCellView *SourceCell(void)
   return [items count] ? items : nil;
 }
 
+- (NSArray *)navigatorChildrenOfPath:(NSString *)path
+{
+  PCSourceItem *item = path ? [self itemForCategoryPath:path] : nil;
+  NSMutableArray *items = [NSMutableArray array];
+  NSArray *children;
+
+  if (path && !item) return nil;
+  if (item) [self loadChildrenOfItem:item];
+  children = item ? item->children : sourceRoots;
+  for (PCSourceItem *child in children)
+  {
+    NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithObjectsAndKeys:
+                                  child->title, @"Title", child->path, @"Path", nil];
+    NSImage *icon = [child icon];
+
+    if (icon) [entry setObject:icon forKey:@"Icon"];
+    if (child->file)
+    {
+      NSString *file = [child->owner pathForFile:child->file
+                                          forKey:[child->owner keyForCategory:child->category]];
+      if (file) [entry setObject:[file stringByStandardizingPath] forKey:@"File"];
+    }
+    if ([child->children count] || child->subprojectName)
+      [entry setObject:[NSNumber numberWithBool:YES] forKey:@"Group"];
+    [items addObject:entry];
+  }
+  return items;
+}
+
 - (NSString *)nameOfSelectedFile { PCSourceItem *item = [self selectedItem]; return item ? item->file : nil; }
 - (NSString *)pathToSelectedFile { return [self nameOfSelectedFile] ? [self path] : nil; }
 - (NSString *)nameOfSelectedCategory
