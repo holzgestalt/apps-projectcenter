@@ -45,6 +45,10 @@ Framework/Resources/make-toolchain.sh --distribution fedora --sources ~/Code/gnu
 The default folder is `~/gnustep-toolchains/<distribution>-<release>-<arch>`, with the
 architecture in the distribution's words, and `--sources` defaults to `$GNUSTEP_SOURCES`. Each step logs to `logs/<step>.log`.
 
+Each step compiles with `--jobs` jobs, by default one per core. Steps that don't build on
+each other run at the same time, as much of a step is configure and linking, which use one
+core: libs-corebase next to libs-gui, and libs-opal next to libs-back.
+
 ### Rebuilding
 
 Running it again on a toolchain that is there only does the steps that changed; the log

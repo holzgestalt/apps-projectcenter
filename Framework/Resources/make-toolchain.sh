@@ -45,7 +45,9 @@
 #                       package (the earlier ones must have been done);
 #                       --from sysroot makes everything again
 #     --only STEP       do only that step
-#     --jobs N          parallel jobs
+#     --jobs N          parallel jobs of each step (libs-corebase is built
+#                       at the same time as libs-gui, and libs-opal as
+#                       libs-back)
 #
 # Without --from or --only, only the steps are done whose sources (or recipe
 # here) changed since the last run, and those that build on them if their
@@ -223,14 +225,43 @@ with open(listing) as lines:
 PYTHON
 }
 
+# Whether a step is looked at: not before --from, and only --only's.
+started=0
+step_wanted() {
+  if [ "$started" = 0 ] && [ "$1" != "$FROM" ]; then echo "== $1: done before"; return 1; fi
+  if [ -n "$ONLY" ] && [ "$1" != "$ONLY" ]; then return 1; fi
+  started=1
+}
+
 # Runs a step with its output in its log, unless it comes before --from or
 # nothing it is made from changed since it was last done.
-started=0
 step() {
+  step_wanted "$1" || return 0
+  run_step "$@"
+}
+
+# Runs steps that don't build on each other at the same time, each given as
+# NAME:FUNCTION: much of a step is configure and linking, which use one core.
+# It returns when all of them have ended, and fails if one of them failed.
+steps() {
+  pids=""
+  for pair; do
+    step_wanted "${pair%%:*}" || continue
+    ( PARALLEL_STEP=yes; run_step "${pair%%:*}" "${pair#*:}" ) &
+    pids="$pids $!"
+  done
+  # A stopped step puts back what it replaced (run_step's trap).
+  trap 'for pid in $pids; do kill "$pid" 2>/dev/null || true; done; wait; exit 143' TERM INT
+  failed=0
+  for pid in $pids; do
+    wait "$pid" || failed=1
+  done
+  trap - TERM INT
+  [ "$failed" = 0 ] || exit 1
+}
+
+run_step() {
   name="$1"; shift
-  if [ "$started" = 0 ] && [ "$name" != "$FROM" ]; then echo "== $name: done before"; return 0; fi
-  if [ -n "$ONLY" ] && [ "$name" != "$ONLY" ]; then return 0; fi
-  started=1
   current="$(fingerprint "$name")"
   UNCHANGED=no
   if [ "$FORCE" = 0 ] && [ "$(head -n 1 "$STATE/$name" 2>/dev/null)" = "$current" ]; then UNCHANGED=yes; fi
@@ -248,7 +279,8 @@ step() {
   replaced="$WORK/replaced-$name"
   rm -rf "${WORK:?}/replaced-${name:?}"
   move_installed "$name" "$SYSROOT$PREFIX" "$replaced"
-  touch "$WORK/step-start"
+  rm -f "$WORK/installed-$name"
+  touch "$WORK/step-start-$name"
   # Not in an if: set -e is off in a condition, also in its subshells. The
   # step runs in the background so that a TERM (Stop in ProjectCenter)
   # can end it and everything it started.
@@ -269,8 +301,17 @@ step() {
   rm -rf "${WORK:?}/replaced-${name:?}"
   case "$name" in
     sysroot|wrappers|swift|package) ;;
-    *) (cd "$SYSROOT$PREFIX" && find . \( -type f -o -type l \) -cnewer "$WORK/step-start") > "$STATE/$name.files" ;;
+    *)
+      # Steps done at the same time can't tell their files apart by their
+      # times: they have the list install_into_sysroot made.
+      if [ "${PARALLEL_STEP:-}" = yes ]; then
+        sort -u "$WORK/installed-$name" > "$STATE/$name.files" 2>/dev/null || : > "$STATE/$name.files"
+      else
+        (cd "$SYSROOT$PREFIX" && find . \( -type f -o -type l \) -cnewer "$WORK/step-start-$name") > "$STATE/$name.files"
+      fi
+      ;;
   esac
+  rm -f "$WORK/step-start-$name" "$WORK/installed-$name"
   # With the time, so that the steps made from this one's result see it was
   # done again.
   { echo "$current"; date; } > "$STATE/$name"
@@ -356,6 +397,9 @@ fingerprint() {
           "$DEST/toolchain.cmake" 2>/dev/null || true
         for before in libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui; do
           [ "$before" != "$1" ] || break
+          # libs-gui doesn't build on libs-corebase; they are built at the
+          # same time.
+          [ "$1:$before" != libs-gui:libs-corebase ] || continue
           recipe "step_$(echo "$before" | tr - _)"
           cat "$STATE/$before.interface" 2>/dev/null || true
         done
@@ -810,19 +854,28 @@ unset PKG_CONFIG_PATH
 EOF
 }
 
-# make install with DESTDIR: what goes to GNUSTEP_MAKEFILES, which is in the
-# sysroot here, lands in the sysroot twice; it is moved where it belongs.
+# make install for step NAME, through a folder of its own into the sysroot,
+# adding what it installed to $WORK/installed-NAME (see run_step). What goes
+# to GNUSTEP_MAKEFILES, which is in the sysroot here, lands in that folder
+# under the sysroot's path; it is moved where it belongs.
 install_into_sysroot() {
-  make install DESTDIR="$SYSROOT"
-  doubled="$SYSROOT$SYSROOT"
+  stage="$WORK/install-$1"
+  rm -rf "${stage:?}"
+  make install DESTDIR="$stage"
+  doubled="$stage$SYSROOT"
   if [ -d "$doubled" ]; then
-    (cd "$doubled" && tar -cf - .) | (cd "$SYSROOT" && tar -xf -)
+    (cd "$doubled" && tar -cf - .) | (cd "$stage" && tar -xf -)
     rm -rf "$doubled"
     parent="$(dirname "$doubled")"
-    while [ "$parent" != "$SYSROOT" ] && rmdir "$parent" 2>/dev/null; do
+    while [ "$parent" != "$stage" ] && rmdir "$parent" 2>/dev/null; do
       parent="$(dirname "$parent")"
     done
   fi
+  if [ -d "$stage$PREFIX" ]; then
+    (cd "$stage$PREFIX" && find . \( -type f -o -type l \)) >> "$WORK/installed-$1"
+  fi
+  (cd "$stage" && tar -cf - .) | (cd "$SYSROOT" && tar -xf -)
+  rm -rf "$stage"
 }
 
 # Builds a GNUstep library in the toolchain's environment.
@@ -835,7 +888,7 @@ gnustep_library() {
   set -u
   cross_configure "$@"
   make -j "$JOBS" messages=yes
-  install_into_sysroot
+  install_into_sysroot "$name"
 }
 
 step_libs_base() {
@@ -889,7 +942,7 @@ step_libs_opal() {
   set -u
   # Build the library and install its headers without linking the demo tools.
   make -j "$JOBS" messages=yes
-  install_into_sysroot
+  install_into_sysroot libs-opal
 }
 
 # The name of a theme source: a folder's name, or a git URL's last part
@@ -906,7 +959,7 @@ build_theme() {
   . "$DEST/GNUstep.sh"
   set -u
   make -j "$JOBS" messages=yes
-  install_into_sysroot
+  install_into_sysroot theme
 }
 
 step_theme() {
@@ -1275,10 +1328,10 @@ step libdispatch step_libdispatch
 step libobjc2 step_libobjc2
 step tools-make step_tools_make
 step libs-base step_libs_base
-step libs-corebase step_libs_corebase
-step libs-gui step_libs_gui
-step libs-back step_libs_back
-step libs-opal step_libs_opal
+# libs-corebase and libs-gui build on libs-base only; libs-opal on libs-base
+# and libs-corebase, and libs-back on libs-gui.
+steps libs-corebase:step_libs_corebase libs-gui:step_libs_gui
+steps libs-back:step_libs_back libs-opal:step_libs_opal
 step theme step_theme
 step swift step_swift
 step package step_package
