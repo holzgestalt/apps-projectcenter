@@ -95,6 +95,8 @@ void PCMakeSourceList(NSTableView *table, NSScrollView *scrollView);
 {
   id        builder;             // not retained
   NSButton  *logButton;
+  CGFloat   issueTextWidth;      // of an issue row's text, as laid out
+  BOOL      heightsNeedUpdate;
 }
 - (void)showBuildLog:(id)sender;
 @end

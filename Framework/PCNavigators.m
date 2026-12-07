@@ -639,6 +639,88 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
 // ==== Issues
 // ============================================================================
 
+/* An issue's message takes up to this many lines; its row grows to fit. */
+#define IssueMaxLines 3
+
+static NSFont *IssueFont(void)
+{
+  return [NSFont systemFontOfSize:12];
+}
+
+static BOOL IsIssue(PCNavigatorItem *item)
+{
+  return [item->info objectForKey:@"Message"] != nil;
+}
+
+/* An issue's cell tells the navigator its width, which the heights of
+ * the issue rows depend on. */
+@interface PCIssueCellView : NSTableCellView
+{
+  @public
+  PCIssueNavigator *navigator;  // not retained
+}
+@end
+
+@interface PCIssueNavigator (IssueRows)
+- (void)_issueCellWidthChanged:(CGFloat)width;
+@end
+
+@implementation PCIssueCellView
+- (void)setFrameSize:(NSSize)size
+{
+  [super setFrameSize:size];
+  [navigator _issueCellWidthChanged:size.width];
+}
+@end
+
+/* Like NavigatorCell, but the label wraps, and the icon stays beside its
+ * first line. */
+static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
+{
+  PCIssueCellView *cell = [[[PCIssueCellView alloc] initWithFrame:NSMakeRect(0,0,230,24)] autorelease];
+  NSImageView *image = [[[NSImageView alloc] initWithFrame:NSMakeRect(2,4,16,16)] autorelease];
+  NSTextField *label = [[[NSTextField alloc] initWithFrame:NSMakeRect(24,4,204,16)] autorelease];
+  NSTextFieldCell *labelCell = [label cell];
+
+  cell->navigator = navigator;
+  [cell setIdentifier:@"IssueItem"];
+  [label setEditable:NO]; [label setSelectable:NO];
+  [label setBezeled:NO]; [label setBordered:NO]; [label setDrawsBackground:NO];
+  [label setFont:IssueFont()];
+  [labelCell setUsesSingleLineMode:NO];
+  [labelCell setWraps:YES];
+  [labelCell setLineBreakMode:NSLineBreakByWordWrapping];
+#ifndef GNUSTEP
+  [labelCell setTruncatesLastVisibleLine:YES];
+  [label setMaximumNumberOfLines:IssueMaxLines];
+#endif
+  [cell addSubview:image]; [cell addSubview:label];
+  [cell setImageView:image]; [cell setTextField:label];
+
+  /* The row's height decides the label's. */
+  [image setTranslatesAutoresizingMaskIntoConstraints:NO];
+  [label setTranslatesAutoresizingMaskIntoConstraints:NO];
+  [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                  forOrientation:NSLayoutConstraintOrientationVertical];
+  [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
+  [label setContentHuggingPriority:NSLayoutPriorityDefaultLow
+                    forOrientation:NSLayoutConstraintOrientationVertical];
+  [cell addConstraints:@[
+    [[image leadingAnchor] constraintEqualToAnchor:[cell leadingAnchor] constant:2],
+    [[image topAnchor] constraintEqualToAnchor:[cell topAnchor] constant:4],
+    [[image widthAnchor] constraintEqualToConstant:16],
+    [[image heightAnchor] constraintEqualToConstant:16],
+    [[label leadingAnchor] constraintEqualToAnchor:[image trailingAnchor] constant:6],
+    [[label trailingAnchor] constraintEqualToAnchor:[cell trailingAnchor] constant:-2],
+    [[label topAnchor] constraintEqualToAnchor:[cell topAnchor] constant:4],
+    [[label bottomAnchor] constraintEqualToAnchor:[cell bottomAnchor] constant:-4]
+  ]];
+  [label bind:NSValueBinding toObject:cell withKeyPath:@"objectValue.title" options:nil];
+  [image bind:NSValueBinding toObject:cell withKeyPath:@"objectValue.icon" options:nil];
+  return cell;
+}
+
 @implementation PCIssueNavigator
 
 - (id)initWithProject:(PCProject *)aProject
@@ -774,6 +856,85 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
     [group->children addObject:item];
   }
   [self _reloadOutlineExpandingAll];
+}
+
+- (NSView *)outlineView:(NSOutlineView *)v viewForTableColumn:(NSTableColumn *)column item:(id)item
+{
+  PCIssueCellView *cell;
+
+  if (!IsIssue(item))
+  {
+    return [super outlineView:v viewForTableColumn:column item:item];
+  }
+  cell = IssueCell(self);
+  [cell setObjectValue:item];
+  [cell setToolTip:((PCNavigatorItem *)item)->toolTip];
+  return cell;
+}
+
+/* The width of an issue's text, before any issue row has been laid out:
+ * the column, less the outline's indentation and the icon. */
+- (CGFloat)_estimatedIssueTextWidth
+{
+  NSTableColumn *column = [outline outlineTableColumn];
+
+  return [column width] - 2 * [outline indentationPerLevel] - 26 - 6;
+}
+
+/* The message's height in up to IssueMaxLines lines, with the cell's
+ * margins; NSTextField's text has 2 points of padding on each side. */
+- (CGFloat)outlineView:(NSOutlineView *)v heightOfRowByItem:(id)item
+{
+  NSDictionary *attributes;
+  CGFloat      width, lineHeight, height;
+  NSStringDrawingOptions options = NSStringDrawingUsesLineFragmentOrigin;
+
+  if (!IsIssue(item))
+  {
+    return [outline rowHeight];
+  }
+  attributes = [NSDictionary dictionaryWithObject:IssueFont() forKey:NSFontAttributeName];
+  width = (issueTextWidth > 0 ? issueTextWidth : [self _estimatedIssueTextWidth]) - 4;
+  if (width < 20)
+  {
+    width = 20;
+  }
+  lineHeight = [@"Xg" boundingRectWithSize:NSMakeSize(1e6, 1e6)
+                                   options:options
+                                attributes:attributes].size.height;
+  height = [((PCNavigatorItem *)item)->title boundingRectWithSize:NSMakeSize(width, 1e6)
+                                                          options:options
+                                                       attributes:attributes].size.height;
+  height = MIN(ceil(height), ceil(lineHeight * IssueMaxLines));
+  return MAX([outline rowHeight], height + 8);
+}
+
+- (void)_issueCellWidthChanged:(CGFloat)width
+{
+  width -= 26;                  // the icon and the margins
+  if (width <= 0 || fabs(width - issueTextWidth) < 0.5)
+  {
+    return;
+  }
+  issueTextWidth = width;
+  /* Not while the outline lays out its rows. */
+  if (!heightsNeedUpdate)
+  {
+    heightsNeedUpdate = YES;
+    [self performSelector:@selector(_updateRowHeights) withObject:nil afterDelay:0];
+  }
+}
+
+- (void)_updateRowHeights
+{
+  NSInteger rows = [outline numberOfRows];
+
+  heightsNeedUpdate = NO;
+  if (rows > 0)
+  {
+    [outline noteHeightOfRowsWithIndexesChanged:
+      [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, rows)]];
+  }
 }
 
 - (void)selectionDidChange:(PCNavigatorItem *)item
