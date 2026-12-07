@@ -1746,8 +1746,9 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   return YES;
 }
 
-/* A middle dot for each space, an arrow for each tab and a not sign at each
- * line end of the text in rect, in the text color, faint. */
+/* A middle dot for each space, an arrow head at the start of each tab's
+ * column and a not sign at each line end of the text in rect, in the text
+ * color, faint. */
 - (void)_drawInvisiblesInRect:(NSRect)rect
 {
   NSLayoutManager *layoutManager = [self layoutManager];
@@ -1756,8 +1757,10 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   NSPoint         origin = [self textContainerOrigin];
   NSColor         *color = [self textColor] ? [self textColor] : [NSColor textColor];
   NSDictionary    *attributes;
+  NSFont          *font = [self editorFont];
+  NSColor         *faint = [color colorWithAlphaComponent:0.35];
   NSString        *space = [NSString stringWithFormat:@"%C", (unichar)0x00B7];
-  NSString        *tab = [NSString stringWithFormat:@"%C", (unichar)0x2192];
+  NSString        *tab = @"\t";  // drawn as a path
   NSString        *lineEnd = [NSString stringWithFormat:@"%C", (unichar)0x00AC];
   NSRange         glyphs, characters;
   NSUInteger      i;
@@ -1767,8 +1770,8 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
     return;
   }
   attributes = [NSDictionary dictionaryWithObjectsAndKeys:
-                [self editorFont], NSFontAttributeName,
-                [color colorWithAlphaComponent:0.35], NSForegroundColorAttributeName,
+                font, NSFontAttributeName,
+                faint, NSForegroundColorAttributeName,
                 nil];
   glyphs = [layoutManager glyphRangeForBoundingRect:NSOffsetRect(rect, -origin.x, -origin.y)
                                     inTextContainer:container];
@@ -1810,10 +1813,33 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
                                      inTextContainer:container];
     }
     box = NSOffsetRect(box, origin.x, origin.y);
+    if (marker == tab)
+    {
+      /* A ">" at the left of the tab's column, centred on the x-height. */
+      NSUInteger   glyph = [layoutManager glyphIndexForCharacterAtIndex:i];
+      NSRect       line = [layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+      CGFloat      baseline = NSMinY(line) + [layoutManager locationForGlyphAtIndex:glyph].y + origin.y;
+      CGFloat      pointSize = [font pointSize];
+      CGFloat      height = pointSize * 0.5;
+      CGFloat      width = pointSize * 0.3;
+      CGFloat      middle = baseline - [font xHeight] / 2;
+      CGFloat      left = NSMinX(box) + pointSize * 0.15;
+      NSBezierPath *head = [NSBezierPath bezierPath];
+
+      [head moveToPoint:NSMakePoint(left, middle - height / 2)];
+      [head lineToPoint:NSMakePoint(left + width, middle)];
+      [head lineToPoint:NSMakePoint(left, middle + height / 2)];
+      [head setLineWidth:MAX(1.0, pointSize / 10)];
+      [head setLineCapStyle:NSRoundLineCapStyle];
+      [head setLineJoinStyle:NSRoundLineJoinStyle];
+      [faint set];
+      [head stroke];
+      continue;
+    }
     size = [marker sizeWithAttributes:attributes];
     if (marker != lineEnd && NSWidth(box) > size.width)
     {
-      box.origin.x += (NSWidth(box) - size.width) / 2;  // centered in the space or tab
+      box.origin.x += (NSWidth(box) - size.width) / 2;  // centered in the space
     }
     [marker drawAtPoint:NSMakePoint(NSMinX(box), NSMinY(box)) withAttributes:attributes];
   }
