@@ -1036,9 +1036,16 @@ class Build:
                     print(f'note: {stem}: {self.replacements[stem]}', file=sys.stderr)
                 elif self.dependency(p, fileid) or stem in ('Cocoa', 'Foundation', 'AppKit'):
                     continue
-                elif stem == 'CoreGraphics':
-                    if '-lopal' not in libs:
-                        libs.append('-lopal')
+                elif stem in ('CoreGraphics', 'QuartzCore', 'OpenGL', 'libGL', 'libEGL'):
+                    library = {
+                        'CoreGraphics': '-lopal',
+                        'QuartzCore': '-lQuartzCore',
+                        'OpenGL': '-lGL',
+                        'libGL': '-lGL',
+                        'libEGL': '-lEGL',
+                    }[stem]
+                    if library not in libs:
+                        libs.append(library)
                 else:
                     raise ValueError(f'Unsupported external library: {file.get("path")}')
             for phaseid in p.objects[r].get('buildPhases', []):

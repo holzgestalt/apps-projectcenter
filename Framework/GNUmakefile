@@ -121,6 +121,7 @@ ProjectCenter_RESOURCE_FILES = \
   Resources/GNUstep-image.Dockerfile \
   Resources/gnustep-image.sh \
   Resources/make-toolchain.sh \
+  Resources/quartzcore-linux.patch \
   Resources/debian-sysroot.py \
   Resources/debian-depends.py \
   Resources/fedora-sysroot.py \

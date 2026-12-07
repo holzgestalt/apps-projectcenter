@@ -45,6 +45,7 @@ from pathlib import Path, PurePosixPath
 # against: the -devel packages of gnustep-image.sh, without the optional
 # ones, and gcc for its start files and libgcc (its programs are left out).
 DEFAULT_PACKAGES = '''
+libglvnd-devel
 glibc-devel kernel-headers gcc libstdc++-devel robin-map-devel
 libffi-devel libicu-devel gnutls-devel openssl-devel libxml2-devel libxslt-devel
 zlib-devel gmp-devel libcurl-devel

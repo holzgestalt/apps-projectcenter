@@ -11,6 +11,7 @@
 		C091F110000000000000000D /* PCProfile.m in Sources */ = {isa = PBXBuildFile; fileRef = C091F1100000000000000003 /* PCProfile.m */; };
 		C091F110000000000000000F /* PCProfileRecorder.m in Sources */ = {isa = PBXBuildFile; fileRef = C091F1100000000000000005 /* PCProfileRecorder.m */; };
 		C091F1100000000000000011 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C06C1EFACBCE4A89D337D674 /* AppKit.framework */; };
+		CCDE0000000000000000CA01 /* quartzcore-linux.patch in Resources */ = {isa = PBXBuildFile; fileRef = CCDE0000000000000000CA00 /* quartzcore-linux.patch */; };
 		2892B898DF110317B5DD4A87 /* PCDeploymentEditor.m in Sources */ = {isa = PBXBuildFile; fileRef = 9C982D2DD325327422F1A648 /* PCDeploymentEditor.m */; };
 		EB942323927AB26AE95E1BF7 /* PCDeploymentEditor.h in Headers */ = {isa = PBXBuildFile; fileRef = 2232729BF9A214FF063C4DB9 /* PCDeploymentEditor.h */; };
 		915BFF59AD979DC666EB142C /* PCDeploymentTypes.h in Headers */ = {isa = PBXBuildFile; fileRef = 1269904A7B74CBE62877D137 /* PCDeploymentTypes.h */; };
@@ -616,6 +617,7 @@
 		C091F1100000000000000005 /* PCProfileRecorder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProfileRecorder.m; sourceTree = "<group>"; };
 		C091F1100000000000000006 /* GNUmakefile */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.make; path = GNUmakefile; sourceTree = "<group>"; };
 		C091F1100000000000000007 /* CPUProfiler.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CPUProfiler.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CCDE0000000000000000CA00 /* quartzcore-linux.patch */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Framework/Resources/quartzcore-linux.patch"; sourceTree = SOURCE_ROOT; };
 		9C982D2DD325327422F1A648 /* PCDeploymentEditor.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCDeploymentEditor.m; sourceTree = "<group>"; };
 		2232729BF9A214FF063C4DB9 /* PCDeploymentEditor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCDeploymentEditor.h; sourceTree = "<group>"; };
 		1269904A7B74CBE62877D137 /* PCDeploymentTypes.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCDeploymentTypes.h; sourceTree = "<group>"; };
@@ -1265,6 +1267,7 @@
 				CCDE00000000000000000004 /* GNUstep-image.Dockerfile */,
 				CCDE00000000000000000006 /* gnustep-image.sh */,
 				CCDE00000000000000000008 /* make-toolchain.sh */,
+				CCDE0000000000000000CA00 /* quartzcore-linux.patch */,
 				CCDE0000000000000000000A /* debian-sysroot.py */,
 				CCDE0000000000000000000C /* debian-depends.py */,
 				CCDE00000000000000000012 /* fedora-sysroot.py */,
@@ -2409,6 +2412,7 @@
 				CCDE00000000000000000003 /* GNUstep-image.Dockerfile in Resources */,
 				CCDE00000000000000000005 /* gnustep-image.sh in Resources */,
 				CCDE00000000000000000007 /* make-toolchain.sh in Resources */,
+				CCDE0000000000000000CA01 /* quartzcore-linux.patch in Resources */,
 				CCDE00000000000000000009 /* debian-sysroot.py in Resources */,
 				CCDE0000000000000000000B /* debian-depends.py in Resources */,
 				CCDE00000000000000000011 /* fedora-sysroot.py in Resources */,

@@ -225,7 +225,7 @@ gets the distribution's current packages, downloading only the ones that changed
 3. **libdispatch**: swift-corelibs-libdispatch, which Debian doesn't package and
    GTK4Native's Xcode SDK needs. Its `libBlocksRuntime` is the only blocks runtime:
    libobjc2 is built with `EMBEDDED_BLOCKS_RUNTIME=OFF`.
-4. **libobjc2, tools-make, libs-base, libs-corebase, libs-gui, libs-back, libs-opal, theme**:
+4. **libobjc2, tools-make, libs-base, libs-corebase, libs-gui, libs-opal, libs-back, libs-quartzcore, theme**:
    built with clang, library combo `ng-gnu-gnu`, and the fhs layout in
    `/opt/gnustep`, then installed into the sysroot with `DESTDIR`.
    - Opal installs its Core Graphics headers and `libopal` alongside GNUstep's
@@ -238,6 +238,17 @@ gets the distribution's current packages, downloading only the ones that changed
      `CGContextDrawConicGradient`.
    - To add Opal to an existing cross toolchain, run `--only sysroot`,
      `--only libs-corebase`, `--only libs-opal`, and `--only package` in order
+     with the same destination, distribution and architecture options.
+   - QuartzCore is built at the revision pinned in `make-toolchain.sh`. The
+     toolchain applies its bundled Linux patch and installs the headers and
+     `libQuartzCore`. ProjectCenter maps `QuartzCore.framework` and
+     `OpenGL.framework` to `-lQuartzCore` and `-lGL`. On GNUstep,
+     `CAOffscreenContext` owns a resizable Mesa EGL surface for offscreen use
+     with `CARenderer`.
+     Delegate-drawn layers use Opal's native Cairo bitmap layout for texture
+     uploads, avoiding a full RGBA conversion on redraw.
+   - To add QuartzCore to a cross toolchain that already has CoreBase, GUI and Opal,
+     run `--only sysroot`, `--only libs-quartzcore`, then `--only package`
      with the same destination, distribution and architecture options.
    - The theme step builds GTK4Native (`--no-theme` leaves it out), then each
      `--theme SOURCE`: a folder, built as it is, or a git URL, cloned. ProjectCenter

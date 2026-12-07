@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 # What GNUstep (libobjc2, base, gui, back) and the GTK4Native theme link
 # against: the -dev packages of gnustep-image.sh, without the optional ones.
 DEFAULT_PACKAGES = '''
+libgl-dev libegl-dev
 libc6-dev linux-libc-dev libgcc-14-dev libstdc++-14-dev robin-map-dev
 libffi-dev libicu-dev libgnutls28-dev libssl-dev libxml2-dev libxslt1-dev
 zlib1g-dev libgmp-dev libcurl4-gnutls-dev

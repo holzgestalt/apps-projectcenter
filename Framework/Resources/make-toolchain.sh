@@ -15,7 +15,7 @@
 #     --release NAME    the release, default trixie for Debian, 45 for Fedora
 #     --sources DIR     GNUstep sources to build (libdispatch, libobjc2,
 #                       tools-make, libs-base, libs-corebase, libs-gui,
-#                       libs-back, libs-opal and a gtk4native* theme),
+#                       libs-back, libs-opal, libs-quartzcore and a gtk4native* theme),
 #                       default $GNUSTEP_SOURCES; the
 #                       missing ones (all, without a folder) are cloned,
 #                       from holzgestalt where it has a fork; with Swift,
@@ -51,8 +51,8 @@
 #     --swift-objc-interop  same as --swift (the default kind of Swift)
 #     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
-#                       libs-gui, libs-opal, libs-back, theme, swift,
-#                       package (the earlier ones must have been done);
+#                       libs-gui, libs-opal, libs-back, libs-quartzcore, theme,
+#                       swift, package (the earlier ones must have been done);
 #                       --from sysroot makes everything again
 #     --only STEP       do only that step
 #     --jobs N          parallel jobs of each step (libs-opal is built at
@@ -211,7 +211,7 @@ fi
 
 # --- Steps ------------------------------------------------------------------
 
-STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back theme swift package"
+STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back libs-quartzcore theme swift package"
 case " $STEPS " in *" $FROM "*) ;; *) echo "error: no step $FROM ($STEPS)" >&2; exit 2 ;; esac
 
 # A process and everything it started.
@@ -450,6 +450,11 @@ fingerprint() {
       libs-gui) source_state "$SOURCES/$1" "$LIBS_GUI_URL" ;;
       libs-back) source_state "$SOURCES/$1" "$LIBS_BACK_URL" ;;
       libs-opal) source_state "$SOURCES/$1" "$LIBS_OPAL_URL" ;;
+      libs-quartzcore)
+        printf '%s\n' "$QUARTZCORE_REVISION"
+        cat "$HERE/quartzcore-linux.patch"
+        cat "$STATE/libs-opal.interface" 2>/dev/null || true
+        ;;
       theme)
         recipe build_theme
         if [ "$THEME" = 1 ]; then
@@ -495,6 +500,8 @@ LIBS_COREBASE_URL=https://github.com/gnustep/libs-corebase.git
 LIBS_GUI_URL=https://github.com/holzgestalt/libs-gui.git
 LIBS_BACK_URL=https://github.com/holzgestalt/libs-back.git
 LIBS_OPAL_URL=https://github.com/holzgestalt/libs-opal.git
+LIBS_QUARTZCORE_URL=https://github.com/gnustep/libs-quartzcore.git
+QUARTZCORE_REVISION=5c5917fcb370bac30b6101fcf99c8ff6caf3af4e
 LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 
@@ -809,6 +816,10 @@ update_sources() {
       [ "$THEME" = 1 ] || continue
       if [ -n "$theme" ]; then name="$(basename "$theme")"; else name=GTK4Native; fi
     fi
+    if [ "$name" = libs-quartzcore ]; then
+      echo "   $name: pinned at $QUARTZCORE_REVISION"
+      continue
+    fi
     folder="$SOURCES/$name"
     if [ -z "$SOURCES" ] || [ ! -d "$folder" ]; then
       head="$(git ls-remote "$url" HEAD 2>/dev/null | cut -c1-9)"
@@ -841,6 +852,7 @@ libs-corebase $LIBS_COREBASE_URL
 libs-gui $LIBS_GUI_URL
 libs-back $LIBS_BACK_URL
 libs-opal $LIBS_OPAL_URL
+libs-quartzcore $LIBS_QUARTZCORE_URL
 theme $THEME_URL
 swift $LIBS_SWIFT_URL
 SOURCES
@@ -1160,6 +1172,25 @@ step_libs_opal() {
   install_into_sysroot libs-opal
 }
 
+step_libs_quartzcore() {
+  local checkout="$WORK/libs-quartzcore"
+  local source_url="$LIBS_QUARTZCORE_URL"
+  rm -rf "${WORK:?}/libs-quartzcore"
+  if [ -n "$SOURCES" ] && [ -e "$SOURCES/libs-quartzcore/.git" ] \
+      && git -C "$SOURCES/libs-quartzcore" cat-file -e "$QUARTZCORE_REVISION^{commit}" 2>/dev/null; then
+    source_url="$SOURCES/libs-quartzcore"
+  fi
+  git clone --quiet --no-checkout "$source_url" "$checkout"
+  git -C "$checkout" checkout --quiet --detach "$QUARTZCORE_REVISION"
+  git -C "$checkout" apply "$HERE/quartzcore-linux.patch"
+  cd "$checkout/Source"
+  set +u
+  . "$DEST/GNUstep.sh"
+  set -u
+  make -j "$JOBS" messages=yes
+  install_into_sysroot libs-quartzcore
+}
+
 # The name of a theme source: a folder's name, or a git URL's last part
 # without .git.
 theme_source_name() {
@@ -1472,7 +1503,7 @@ EOF
     echo "Priority: optional"
     echo "Installed-Size: $(du -sk "$stage" | cut -f1)"
     if [ -n "$depends" ]; then echo "Depends: $depends"; fi
-    echo "Description: GNUstep (libobjc2, base, corebase, gui, back, Opal, GTK4Native) for applications archived by ProjectCenter"
+    echo "Description: GNUstep (libobjc2, base, corebase, gui, back, Opal, QuartzCore, GTK4Native) for applications archived by ProjectCenter"
   } > "$stage/DEBIAN/control"
   printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postinst"
   printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postrm"
@@ -1543,7 +1574,7 @@ EOF
     echo "Name: $name"
     echo "Version: $version"
     echo "Release: 1"
-    echo "Summary: GNUstep (libobjc2, base, corebase, gui, back, Opal, GTK4Native) for applications archived by ProjectCenter"
+    echo "Summary: GNUstep (libobjc2, base, corebase, gui, back, Opal, QuartzCore, GTK4Native) for applications archived by ProjectCenter"
     echo "License: LGPL-2.1-or-later AND GPL-3.0-or-later"
     echo "AutoReqProv: no"
     if [ -n "$requires" ]; then echo "Requires: $requires"; fi
@@ -1618,6 +1649,7 @@ step libs-base step_libs_base
 step libs-corebase step_libs_corebase
 steps libs-gui:step_libs_gui libs-opal:step_libs_opal
 step libs-back step_libs_back
+step libs-quartzcore step_libs_quartzcore
 step theme step_theme
 step swift step_swift
 step package step_package

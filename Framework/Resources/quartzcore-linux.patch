@@ -1,0 +1,450 @@
+diff --git a/Headers/QuartzCore/CAOffscreenContext.h b/Headers/QuartzCore/CAOffscreenContext.h
+new file mode 100644
+index 0000000..a9abeb1
+--- /dev/null
++++ b/Headers/QuartzCore/CAOffscreenContext.h
+@@ -0,0 +1,17 @@
++/* GNUstep QuartzCore's offscreen desktop OpenGL context. */
++#ifndef QUARTZCORE_CAOFFSCREENCONTEXT_H
++#define QUARTZCORE_CAOFFSCREENCONTEXT_H
++
++#import <Foundation/NSObject.h>
++
++#if GNUSTEP
++@interface CAOffscreenContext : NSObject
++
++/* Makes a pbuffer current on the calling thread, replacing it on resize. */
++- (BOOL) makeCurrentWithWidth: (int)width height: (int)height;
++- (BOOL) makeCurrent;
++
++@end
++#endif
++
++#endif
+diff --git a/Source/CABackingStore.h b/Source/CABackingStore.h
+index cc7a3af..d446fc4 100644
+--- a/Source/CABackingStore.h
++++ b/Source/CABackingStore.h
+@@ -45,7 +45,6 @@
+ #import <OpenGL/glu.h>
+ #else
+ #import <GL/gl.h>
+-#import <GL/glu.h>
+ #endif
+ 
+ @class CAGLTexture;
+diff --git a/Source/CABackingStore.m b/Source/CABackingStore.m
+index 1aaf496..400a74a 100644
+--- a/Source/CABackingStore.m
++++ b/Source/CABackingStore.m
+@@ -52,12 +52,10 @@ static CGContextRef createCGBitmapContext (int pixelsWide,
+                                    8,      // bits per component
+                                    bitmapBytesPerRow,
+                                    colorSpace,
+-#if !GNUSTEP
+-                                   kCGImageAlphaPremultipliedLast);
++#if GNUSTEP
++                                   kCGBitmapByteOrder32Host | kCGImageAlphaPremultipliedFirst);
+ #else
+-  // Opal only supports kCGImageAlphaPremultipliedFirst.
+-  // However, this is incorrect since it implies ARGB.
+-                                  kCGImageAlphaPremultipliedFirst);
++                                   kCGImageAlphaPremultipliedLast);
+ #endif
+ 
+   // Note: our use of premultiplied alpha means that we need to
+@@ -159,20 +157,21 @@ static CGContextRef createCGBitmapContext (int pixelsWide,
+   if (!_context)
+     return;
+ 
++  void *pixels = CGBitmapContextGetData(_context);
++  GLuint width = (GLuint)CGBitmapContextGetWidth(_context);
++  GLuint height = (GLuint)CGBitmapContextGetHeight(_context);
++#if GNUSTEP
++  // Opal and Cairo share the native ARGB buffer. Upload the packed pixels as-is.
++  [_contentsTexture loadNativeARGBTexImage: pixels width: width height: height];
++#else
+ #if __APPLE__
+-  /* Since we retain contents in the CGContext, we can use the
+-     client storage extension to avoid a copy. */
+   glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_TRUE);
+ #endif
+-
+-  [_contentsTexture loadRGBATexImage: CGBitmapContextGetData(_context)
+-                               width: (GLuint)CGBitmapContextGetWidth(_context)
+-                              height: (GLuint)CGBitmapContextGetHeight(_context)];
+-
++  [_contentsTexture loadRGBATexImage: pixels width: width height: height];
+ #if __APPLE__
+   glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
+ #endif
+-
++#endif
+ }
+ 
+ @end
+diff --git a/Source/CALayer.m b/Source/CALayer.m
+index 2ea9616..2a8f72c 100644
+--- a/Source/CALayer.m
++++ b/Source/CALayer.m
+@@ -113,7 +113,9 @@ CALayerApplyAbout(CGAffineTransform t, CGPoint p, CGPoint pivot)
+ @synthesize geometryFlipped=_geometryFlipped;
+ @synthesize backgroundColor=_backgroundColor;
+ @synthesize masksToBounds=_masksToBounds;
++#if !GNUSTEP
+ @synthesize contentsRect=_contentsRect;
++#endif
+ @synthesize hidden=_hidden;
+ @synthesize contentsGravity=_contentsGravity;
+ @synthesize needsDisplayOnBoundsChange=_needsDisplayOnBoundsChange;
+@@ -214,6 +216,7 @@ CALayerApplyAbout(CGAffineTransform t, CGPoint p, CGPoint pivot)
+     }
+ #if GNUSTEP
+   if ([key isEqualToString: @"bounds"]
++      || [key isEqualToString: @"contentsRect"]
+       || [key isEqualToString: @"position"]
+       || [key isEqualToString: @"anchorPoint"]
+       || [key isEqualToString: @"transform"]
+@@ -531,6 +534,11 @@ CALayerApplyAbout(CGAffineTransform t, CGPoint p, CGPoint pivot)
+ 
+ GSCA_OBSERVABLE_SETTER(setPosition, CGPoint, position, CGPointEqualToPoint)
+ GSCA_OBSERVABLE_SETTER(setAnchorPoint, CGPoint, anchorPoint, CGPointEqualToPoint)
++GSCA_OBSERVABLE_SETTER(setContentsRect, CGRect, contentsRect, CGRectEqualToRect)
++- (CGRect) contentsRect
++{
++  return _contentsRect;
++}
+ GSCA_OBSERVABLE_SETTER(setTransform, CATransform3D, transform, CATransform3DEqualToTransform)
+ GSCA_OBSERVABLE_SETTER(setSublayerTransform, CATransform3D, sublayerTransform, CATransform3DEqualToTransform)
+ GSCA_OBSERVABLE_SETTER(setShadowOffset, CGSize, shadowOffset, CGSizeEqualToSize)
+diff --git a/Source/CAOffscreenContext.m b/Source/CAOffscreenContext.m
+new file mode 100644
+index 0000000..5ec6e7e
+--- /dev/null
++++ b/Source/CAOffscreenContext.m
+@@ -0,0 +1,127 @@
++#import "QuartzCore/CAOffscreenContext.h"
++
++#if GNUSTEP
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++
++static EGLDisplay sharedDisplay = EGL_NO_DISPLAY;
++static unsigned int displayUsers;
++
++static EGLDisplay acquireDisplay(void)
++{
++  @synchronized ([CAOffscreenContext class])
++    {
++      if (displayUsers == 0)
++        {
++          EGLDisplay display = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA,
++                                                     EGL_DEFAULT_DISPLAY, NULL);
++          if (display == EGL_NO_DISPLAY || !eglInitialize(display, NULL, NULL))
++            return EGL_NO_DISPLAY;
++          sharedDisplay = display;
++        }
++      ++displayUsers;
++      return sharedDisplay;
++    }
++}
++
++static void releaseDisplay(void)
++{
++  @synchronized ([CAOffscreenContext class])
++    {
++      if (--displayUsers == 0)
++        {
++          eglTerminate(sharedDisplay);
++          sharedDisplay = EGL_NO_DISPLAY;
++        }
++    }
++}
++
++@implementation CAOffscreenContext
++{
++  EGLDisplay _display;
++  EGLConfig _config;
++  EGLContext _context;
++  EGLSurface _surface;
++  int _width;
++  int _height;
++}
++
++- (instancetype) init
++{
++  self = [super init];
++  if (self)
++    {
++      const EGLint attributes[] = {
++        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
++        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
++        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
++        EGL_NONE
++      };
++      EGLint count = 0;
++      _display = acquireDisplay();
++      _context = EGL_NO_CONTEXT;
++      _surface = EGL_NO_SURFACE;
++      if (_display == EGL_NO_DISPLAY || !eglBindAPI(EGL_OPENGL_API)
++          || !eglChooseConfig(_display, attributes, &_config, 1, &count)
++          || count == 0)
++        {
++          [self release];
++          return nil;
++        }
++      _context = eglCreateContext(_display, _config, EGL_NO_CONTEXT, NULL);
++      if (_context == EGL_NO_CONTEXT)
++        {
++          [self release];
++          return nil;
++        }
++    }
++  return self;
++}
++
++- (void) dealloc
++{
++  if (_display != EGL_NO_DISPLAY)
++    {
++      if (_context != EGL_NO_CONTEXT && eglGetCurrentContext() == _context)
++        eglMakeCurrent(_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++      if (_surface != EGL_NO_SURFACE)
++        eglDestroySurface(_display, _surface);
++      if (_context != EGL_NO_CONTEXT)
++        eglDestroyContext(_display, _context);
++      releaseDisplay();
++    }
++  [super dealloc];
++}
++
++- (BOOL) makeCurrent
++{
++  return _surface != EGL_NO_SURFACE && eglBindAPI(EGL_OPENGL_API)
++    && eglMakeCurrent(_display, _surface, _surface, _context);
++}
++
++- (BOOL) makeCurrentWithWidth: (int)width height: (int)height
++{
++  if (width <= 0 || height <= 0)
++    return NO;
++  if (width == _width && height == _height)
++    return [self makeCurrent];
++
++  const EGLint attributes[] = { EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE };
++  EGLSurface surface = eglCreatePbufferSurface(_display, _config, attributes);
++  if (surface == EGL_NO_SURFACE)
++    return NO;
++  if (!eglBindAPI(EGL_OPENGL_API) || !eglMakeCurrent(_display, surface, surface, _context))
++    {
++      eglDestroySurface(_display, surface);
++      return NO;
++    }
++
++  if (_surface != EGL_NO_SURFACE)
++    eglDestroySurface(_display, _surface);
++  _surface = surface;
++  _width = width;
++  _height = height;
++  return YES;
++}
++@end
++#endif
+diff --git a/Source/CARenderer.m b/Source/CARenderer.m
+index b7d9f40..aba3f17 100644
+--- a/Source/CARenderer.m
++++ b/Source/CARenderer.m
+@@ -36,7 +36,6 @@
+ #if !(__APPLE__)
+ #define GL_GLEXT_PROTOTYPES 1
+ #import <GL/gl.h>
+-#import <GL/glu.h>
+ #import <GL/glext.h>
+ #else
+ #import <OpenGL/OpenGL.h>
+diff --git a/Source/GLHelpers/CAGLProgram.h b/Source/GLHelpers/CAGLProgram.h
+index 7cc89d3..eec72cc 100644
+--- a/Source/GLHelpers/CAGLProgram.h
++++ b/Source/GLHelpers/CAGLProgram.h
+@@ -32,7 +32,6 @@
+ #else
+ #define GL_GLEXT_PROTOTYPES 1
+ #import <GL/gl.h>
+-#import <GL/glu.h>
+ #import <GL/glext.h>
+ #endif
+ 
+diff --git a/Source/GLHelpers/CAGLShader.h b/Source/GLHelpers/CAGLShader.h
+index 3a1934b..fd0b270 100644
+--- a/Source/GLHelpers/CAGLShader.h
++++ b/Source/GLHelpers/CAGLShader.h
+@@ -32,7 +32,6 @@
+ #else
+ #define GL_GLEXT_PROTOTYPES 1
+ #import <GL/gl.h>
+-#import <GL/glu.h>
+ #import <GL/glext.h>
+ #endif
+ 
+diff --git a/Source/GLHelpers/CAGLSimpleFramebuffer.h b/Source/GLHelpers/CAGLSimpleFramebuffer.h
+index 0d7462b..c757cad 100644
+--- a/Source/GLHelpers/CAGLSimpleFramebuffer.h
++++ b/Source/GLHelpers/CAGLSimpleFramebuffer.h
+@@ -38,7 +38,6 @@
+ #if !(__APPLE__)
+ #define GL_GLEXT_PROTOTYPES 1
+ #import <GL/gl.h>
+-#import <GL/glu.h>
+ #import <GL/glext.h>
+ #else
+ #import <OpenGL/OpenGL.h>
+diff --git a/Source/GLHelpers/CAGLTexture.h b/Source/GLHelpers/CAGLTexture.h
+index 72eb8b1..cbe175d 100644
+--- a/Source/GLHelpers/CAGLTexture.h
++++ b/Source/GLHelpers/CAGLTexture.h
+@@ -32,7 +32,6 @@
+ #else
+ #define GL_GLEXT_PROTOTYPES 1
+ #import <GL/gl.h>
+-#import <GL/glu.h>
+ #import <GL/glext.h>
+ #endif
+ #import <CoreGraphics/CGImage.h>
+@@ -56,6 +55,11 @@
+ - (void) loadRGBATexImage: (void *)data
+                     width: (GLuint)width
+                    height: (GLuint)height;
++#if GNUSTEP
++- (void) loadNativeARGBTexImage: (const void *)data
++                          width: (GLuint)width
++                         height: (GLuint)height;
++#endif
+ 
+ - (void) bind;
+ - (void) unbind;
+diff --git a/Source/GLHelpers/CAGLTexture.m b/Source/GLHelpers/CAGLTexture.m
+index 9af62cb..013823c 100644
+--- a/Source/GLHelpers/CAGLTexture.m
++++ b/Source/GLHelpers/CAGLTexture.m
+@@ -36,6 +36,9 @@
+                      data)
+ 
+ #elif USE_BUILDMIPMAPS
++#if !__APPLE__
++#import <GL/glu.h>
++#endif
+ #define TEXTURE_TARGET GL_TEXTURE_2D
+ #define qcLoadTexImage(channels, width, height, format, type, data) \
+         gluBuild2DMipmaps(GL_TEXTURE_2D, channels, width, height, format, type, data)
+@@ -108,55 +111,50 @@
+   _width = width;
+   _height = height;
+ }
+-- (void) loadRGBATexImage: (void *)data
+-                    width: (GLuint)width
+-                   height: (GLuint)height
++- (void) loadTexImage: (const void *)data
++                width: (GLuint)width
++               height: (GLuint)height
++               format: (GLenum)format
++                 type: (GLenum)type
+ {
+   _width = width;
+   _height = height;
+-
+   glBindTexture(TEXTURE_TARGET, _textureID);
++  qcLoadTexImage(GL_RGBA, width, height, format, type, data);
+ 
+-#if !(__APPLE__)
+-  qcLoadTexImage(GL_RGBA,
+-    width,
+-    height,
+-    GL_RGBA,
+-    GL_UNSIGNED_BYTE,
+-    data);
+-#else
++#if !(USE_RECT || USE_BUILDMIPMAPS)
++  /* Use of non-power-of-two textures seems to require GL_NEAREST filter. */
++  glTexParameteri(TEXTURE_TARGET, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++  glTexParameteri(TEXTURE_TARGET, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++#endif
++}
+ 
+-  #if !USE_RECT
+-  /* On Apple, and not using rectangular textures?
+-     Client extension can't be used due to use of gluBuild2DMipmaps(), so
+-     ensure it's off. */
++- (void) loadRGBATexImage: (void *)data
++                    width: (GLuint)width
++                   height: (GLuint)height
++{
++#if __APPLE__
++#if !USE_RECT
+   glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
+-  #endif
+-
+-/* TODO: This Apple-specific section of code refers "Best practices for
+-   working with texture data" in Apple docs, except that the 'format'
+-   argument (the second argument specifying GL_RGBA) should be, according
+-   to their docs, BGRA.
+-   Explore if we should use this everywhere, and if we can somehow make
+-   use of BGRA (probably not due to CGImageRefs and other uses that may
+-   presume RGBA ordering). */
+-
+-  qcLoadTexImage(GL_RGBA,
+-    width,
+-    height,
+-    GL_RGBA,
+-    GL_UNSIGNED_INT_8_8_8_8_REV,
+-    data);
+ #endif
+-
+-
+-#if !(USE_RECT) && !(USE_BUILDMIPMAPS)
+-  /* Use of non-power-of-two textures seems to require GL_NEAREST filter */
+-  glTexParameteri(TEXTURE_TARGET, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+-  glTexParameteri(TEXTURE_TARGET, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++  GLenum type = GL_UNSIGNED_INT_8_8_8_8_REV;
++#else
++  GLenum type = GL_UNSIGNED_BYTE;
+ #endif
++  [self loadTexImage: data width: width height: height format: GL_RGBA type: type];
+ }
+ 
++#if GNUSTEP
++- (void) loadNativeARGBTexImage: (const void *)data
++                          width: (GLuint)width
++                         height: (GLuint)height
++{
++  // Read each native 0xAARRGGBB word as B, G, R, A from low to high bits.
++  [self loadTexImage: data width: width height: height
++              format: GL_BGRA type: GL_UNSIGNED_INT_8_8_8_8_REV];
++}
++#endif
++
+ - (void)loadImage: (CGImageRef) image
+ {
+   CGFloat width = CGImageGetWidth(image);
+diff --git a/Source/GNUmakefile b/Source/GNUmakefile
+index 84e18df..52a1582 100644
+--- a/Source/GNUmakefile
++++ b/Source/GNUmakefile
+@@ -31,6 +31,7 @@ QuartzCore_HEADER_FILES = \
+ 	CALayer.h \
+ 	CAMediaTimingFunction.h \
+ 	CAMediaTiming.h \
++	CAOffscreenContext.h \
+ 	CAOpenGLLayer.h \
+ 	CARenderer.h \
+ 	CAReplicatorLayer.h \
+@@ -50,6 +51,10 @@ QuartzCore_RESOURCE_FILES = \
+ 
+ QuartzCore_OBJC_FILES = $(wildcard *.m) $(wildcard GLHelpers/*.m)
+ 
++ifneq ($(GNUSTEP_TARGET_OS),darwin)
++LIBRARIES_DEPEND_UPON += -lopal -lgnustep-corebase -lgnustep-gui -lgnustep-base -lobjc -lEGL -lGL
++endif
++
+ QuartzCore_OBJCFLAGS += $(WARN_FLAGS)
+ # Treat warnings as errors unless someone chooses to ignore them.
+ #ifneq ($(nonstrict), yes)
