@@ -41,13 +41,12 @@
 #     --swift-objc-interop  use a compiler and runtime with native GNUstep interop
 #     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
-#                       libs-gui, libs-back, libs-opal, theme, swift,
+#                       libs-gui, libs-opal, libs-back, theme, swift,
 #                       package (the earlier ones must have been done);
 #                       --from sysroot makes everything again
 #     --only STEP       do only that step
-#     --jobs N          parallel jobs of each step (libs-corebase is built
-#                       at the same time as libs-gui, and libs-opal as
-#                       libs-back)
+#     --jobs N          parallel jobs of each step (libs-opal is built at
+#                       the same time as libs-gui)
 #
 # Without --from or --only, only the steps are done whose sources (or recipe
 # here) changed since the last run, and those that build on them if their
@@ -200,7 +199,7 @@ fi
 
 # --- Steps ------------------------------------------------------------------
 
-STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-back libs-opal theme swift package"
+STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back theme swift package"
 case " $STEPS " in *" $FROM "*) ;; *) echo "error: no step $FROM ($STEPS)" >&2; exit 2 ;; esac
 
 # A process and everything it started.
@@ -260,6 +259,11 @@ steps() {
   [ "$failed" = 0 ] || exit 1
 }
 
+# SECONDS as minutes and seconds.
+duration() {
+  if [ "$1" -ge 60 ]; then echo "$(($1 / 60)) min $(($1 % 60)) s"; else echo "$1 s"; fi
+}
+
 run_step() {
   name="$1"; shift
   current="$(fingerprint "$name")"
@@ -287,7 +291,20 @@ run_step() {
   set +e
   ( set -e; "$@" ) > "$LOGS/$name.log" 2>&1 &
   child=$!
-  trap 'kill_tree "$child"; move_installed "$name" "$replaced" "$SYSROOT$PREFIX"; echo "== stopped" >&2; exit 143' TERM INT
+  trap 'kill_tree "$child"; move_installed "$name" "$replaced" "$SYSROOT$PREFIX"; echo "== $name: stopped" >&2; exit 143' TERM INT
+  # A line a minute while it runs, as the log shows nothing else until it
+  # ends. The trap runs as soon as a wait is interrupted, not after a sleep.
+  began="$(date +%s)"
+  reported="$began"
+  while kill -0 "$child" 2>/dev/null; do
+    sleep 1 &
+    wait "$!"
+    now="$(date +%s)"
+    if [ $((now - reported)) -ge 60 ] && kill -0 "$child" 2>/dev/null; then
+      echo "   $name: $(duration $((now - began)))"
+      reported="$now"
+    fi
+  done
   wait "$child"
   status=$?
   trap - TERM INT
@@ -298,6 +315,7 @@ run_step() {
     tail -n 40 "$LOGS/$name.log" >&2
     exit 1
   fi
+  echo "== $name: done in $(duration $(($(date +%s) - began)))"
   rm -rf "${WORK:?}/replaced-${name:?}"
   case "$name" in
     sysroot|wrappers|swift|package) ;;
@@ -397,9 +415,9 @@ fingerprint() {
           "$DEST/toolchain.cmake" 2>/dev/null || true
         for before in libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui; do
           [ "$before" != "$1" ] || break
-          # libs-gui doesn't build on libs-corebase; they are built at the
-          # same time.
-          [ "$1:$before" != libs-gui:libs-corebase ] || continue
+          # libs-opal doesn't build on libs-gui; they are built at the same
+          # time.
+          [ "$1:$before" != libs-opal:libs-gui ] || continue
           recipe "step_$(echo "$before" | tr - _)"
           cat "$STATE/$before.interface" 2>/dev/null || true
         done
@@ -1328,10 +1346,12 @@ step libdispatch step_libdispatch
 step libobjc2 step_libobjc2
 step tools-make step_tools_make
 step libs-base step_libs_base
-# libs-corebase and libs-gui build on libs-base only; libs-opal on libs-base
-# and libs-corebase, and libs-back on libs-gui.
-steps libs-corebase:step_libs_corebase libs-gui:step_libs_gui
-steps libs-back:step_libs_back libs-opal:step_libs_opal
+# Everything after libs-corebase builds on it: libs-base's Foundation.h
+# includes CoreFoundation's headers when they are there. libs-gui and
+# libs-opal don't build on each other, and libs-back (cairo) on libs-gui only.
+step libs-corebase step_libs_corebase
+steps libs-gui:step_libs_gui libs-opal:step_libs_opal
+step libs-back step_libs_back
 step theme step_theme
 step swift step_swift
 step package step_package
