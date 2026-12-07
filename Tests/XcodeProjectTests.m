@@ -454,6 +454,59 @@ static void TestGNUstepSettings(void)
   [fm removeItemAtPath:root error:NULL];
 }
 
+/* A project inside the open one (a framework's or a plug-in's): the
+ * navigator shows its own groups under it, and its files are the open
+ * project's to edit. */
+static void TestNestedProjects(void)
+{
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSString      *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                         [[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString      *error = nil;
+  NSDictionary  *dict, *nested = nil, *sources = nil;
+
+  Write(root, @"Sample.xcodeproj/project.pbxproj", @"{objectVersion=77; rootObject=PROJ; objects={"
+        "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(APP);};"
+        "APP={isa=PBXNativeTarget;name=Sample;productType=\"com.apple.product-type.application\";};"
+        "ROOT={isa=PBXGroup;children=(MAIN,KIT,SELF);sourceTree=\"<group>\";};"
+        "MAIN={isa=PBXFileReference;path=main.m;sourceTree=\"<group>\";};"
+        "KIT={isa=PBXFileReference;lastKnownFileType=\"wrapper.pb-project\";name=Kit.xcodeproj;"
+        "path=Frameworks/Kit/Kit.xcodeproj;sourceTree=\"<group>\";};"
+        "SELF={isa=PBXFileReference;path=Sample.xcodeproj;sourceTree=\"<group>\";};};}");
+  Write(root, @"main.m", @"");
+  /* The same identifiers as the outer project's, as they are its own. */
+  Write(root, @"Frameworks/Kit/Kit.xcodeproj/project.pbxproj", @"{objectVersion=77; rootObject=PROJ; objects={"
+        "PROJ={isa=PBXProject;mainGroup=ROOT;targets=();};"
+        "ROOT={isa=PBXGroup;children=(SRC,PRODUCTS,OUTER);sourceTree=\"<group>\";};"
+        "SRC={isa=PBXGroup;name=Sources;path=Source;children=(MAIN,HEAD);sourceTree=\"<group>\";};"
+        "MAIN={isa=PBXFileReference;path=Kit.m;sourceTree=\"<group>\";};"
+        "HEAD={isa=PBXFileReference;path=Kit.h;sourceTree=\"<group>\";};"
+        "PRODUCTS={isa=PBXGroup;name=Products;children=(LIB);sourceTree=\"<group>\";};"
+        "LIB={isa=PBXFileReference;path=Kit.framework;sourceTree=BUILT_PRODUCTS_DIR;};"
+        "OUTER={isa=PBXFileReference;path=../../Sample.xcodeproj;sourceTree=\"<group>\";};};}");
+  Write(root, @"Frameworks/Kit/Source/Kit.m", @"");
+  Write(root, @"Frameworks/Kit/Source/Kit.h", @"");
+  dict = [PCXcodeProject projectAtPath:[root stringByAppendingPathComponent:@"Sample.xcodeproj"] error:&error];
+  Check(dict != nil, error);
+  for (NSDictionary *node in [dict objectForKey:@"XCODE_GROUPS"])
+    if ([[node objectForKey:@"Name"] isEqual:@"Kit"]) nested = node;
+  for (NSDictionary *node in [nested objectForKey:@"Children"])
+    if ([[node objectForKey:@"Name"] isEqual:@"Sources"]) sources = node;
+  Check([nested objectForKey:@"Children"] && [[nested objectForKey:@"Children"] count] == 2,
+        [NSString stringWithFormat:@"the nested project's groups, without its products: %@",
+         [dict objectForKey:@"XCODE_GROUPS"]]);
+  Check([[[sources objectForKey:@"Children"] valueForKey:@"File"]
+         isEqual:(@[@"Frameworks/Kit/Source/Kit.m", @"Frameworks/Kit/Source/Kit.h"])],
+        [NSString stringWithFormat:@"its files in Xcode's order, relative to the open project: %@", sources]);
+  Check([[dict objectForKey:@"CLASS_FILES"] isEqual:(@[@"Frameworks/Kit/Source/Kit.m", @"main.m"])]
+        && [[dict objectForKey:@"HEADER_FILES"] isEqual:(@[@"Frameworks/Kit/Source/Kit.h"])],
+        [NSString stringWithFormat:@"its files are the project's, though their identifiers are the same: %@ %@",
+         [dict objectForKey:@"CLASS_FILES"], [dict objectForKey:@"HEADER_FILES"]]);
+  Check(![[dict objectForKey:@"OTHER_RESOURCES"] containsObject:@"Frameworks/Kit/Kit.xcodeproj"],
+        @"the nested project is a group, not a file");
+  [fm removeItemAtPath:root error:NULL];
+}
+
 /* "My Mac (GNUstep)": finding GNUstep and the environment of GNUstep.sh. */
 static void TestGNUstepOnMac(void)
 {
@@ -1822,6 +1875,7 @@ int main(int argc, char **argv)
     TestTargetSDK();
     TestConvertToXIB();
     TestGNUstepSettings();
+    TestNestedProjects();
     TestDeployment();
     TestCrossToolchain();
     TestProjectEditing();

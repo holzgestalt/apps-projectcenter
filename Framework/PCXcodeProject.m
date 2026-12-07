@@ -60,14 +60,23 @@ static void SortGroup(NSMutableDictionary *group)
     if ([child objectForKey:@"Children"]) SortGroup(child);
 }
 
+static NSDictionary *ReadNestedProject(NSString *path, NSString *name, NSString *display,
+                                       NSMutableDictionary *paths, NSMutableDictionary *encodings,
+                                       NSMutableSet *projects);
+
 /* Returns the navigator node for a reference: a group {Name, Children} or a
- * file {Name, File}, or nil when nothing below it exists locally. The flat
- * identifier-to-path map still feeds ProjectCenter's file categories, and
- * encodings gets the text encoding Xcode keeps for a file (fileEncoding, an
- * NSStringEncoding) by its path. */
+ * file {Name, File}, or nil when nothing below it exists locally. File paths
+ * are relative to display, the folder of the project that is open; root is
+ * the folder of the project the reference is in. The flat identifier-to-path
+ * map still feeds ProjectCenter's file categories, and encodings gets the
+ * text encoding Xcode keeps for a file (fileEncoding, an NSStringEncoding) by
+ * its path. With projects, the paths of the projects being read, a project
+ * inside this one is read as a group of its own groups; without, it is a
+ * file. */
 static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString *root,
-                               NSDictionary *objects, NSMutableDictionary *paths,
-                               NSMutableDictionary *encodings, NSMutableSet *visited)
+                               NSString *display, NSDictionary *objects, NSMutableDictionary *paths,
+                               NSMutableDictionary *encodings, NSMutableSet *visited,
+                               NSMutableSet *projects)
 {
   if (![identifier isKindOfClass:[NSString class]] || [visited containsObject:identifier]) return nil;
   [visited addObject:identifier];
@@ -116,7 +125,7 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
         }
         container = folder;
       }
-      NSDictionary *leaf = Leaf([parts lastObject], fullPath, root);
+      NSDictionary *leaf = Leaf([parts lastObject], fullPath, display);
       if (leaf) [[container objectForKey:@"Children"] addObject:leaf];
     }
     SortGroup(group);
@@ -126,20 +135,61 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
   {
     id encoding = [object objectForKey:@"fileEncoding"];
 
+    if (projects && [[[path pathExtension] lowercaseString] isEqual:@"xcodeproj"])
+    {
+      NSDictionary *nested = ReadNestedProject(path, name, display, paths, encodings, projects);
+
+      if (nested) return nested;
+    }
     [paths setObject:path forKey:identifier];
     if ([encoding respondsToSelector:@selector(integerValue)] && [encoding integerValue] > 0)
       [encodings setObject:[NSNumber numberWithInteger:[encoding integerValue]] forKey:path];
-    return Leaf((name ? name : [path lastPathComponent]), path, root);
+    return Leaf((name ? name : [path lastPathComponent]), path, display);
   }
   NSMutableDictionary *group = Group(name);
   id children = [object objectForKey:@"children"];
   if ([children isKindOfClass:[NSArray class]])
     for (NSString *child in children)
     {
-      NSDictionary *node = ReadGroup(child, path, root, objects, paths, encodings, visited);
+      NSDictionary *node = ReadGroup(child, path, root, display, objects, paths, encodings, visited,
+                                     projects);
       if (node) [[group objectForKey:@"Children"] addObject:node];
     }
   return [[group objectForKey:@"Children"] count] ? group : nil;
+}
+
+/* A project inside this one, such as a framework's or a plug-in's: a group
+ * named after it with its own groups, as Xcode's navigator shows it. Its
+ * files join the open project's (their identifiers, which are the nested
+ * project's own, after its path). Nil if it can't be read, or is one of the
+ * projects being read. */
+static NSDictionary *ReadNestedProject(NSString *path, NSString *name, NSString *display,
+                                       NSMutableDictionary *paths, NSMutableDictionary *encodings,
+                                       NSMutableSet *projects)
+{
+  NSDictionary *plist, *objects, *project, *main;
+  NSMutableDictionary *nestedPaths, *group;
+  NSString *root;
+
+  if ([projects containsObject:path]) return nil;
+  plist = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"project.pbxproj"]];
+  objects = [plist objectForKey:@"objects"];
+  if (![objects isKindOfClass:[NSDictionary class]]) return nil;
+  project = [objects objectForKey:[plist objectForKey:@"rootObject"]];
+  if (![project isKindOfClass:[NSDictionary class]] || ![[project objectForKey:@"isa"] isEqual:@"PBXProject"]) return nil;
+  root = [path stringByDeletingLastPathComponent];
+  nestedPaths = [NSMutableDictionary dictionary];
+  [projects addObject:path];
+  main = ReadGroup([project objectForKey:@"mainGroup"], root, root, display, objects, nestedPaths, encodings,
+                   [NSMutableSet set], projects);
+  [projects removeObject:path];
+  if (![[main objectForKey:@"Children"] count]) return nil;
+  for (NSString *identifier in nestedPaths)
+    [paths setObject:[nestedPaths objectForKey:identifier]
+              forKey:[NSString stringWithFormat:@"%@:%@", path, identifier]];
+  group = Group([(name ? name : [path lastPathComponent]) stringByDeletingPathExtension]);
+  [[group objectForKey:@"Children"] addObjectsFromArray:[main objectForKey:@"Children"]];
+  return group;
 }
 
 static NSString *ObjectName(NSDictionary *objects, NSString *identifier)
@@ -311,8 +361,8 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
       [NSException raise:@"XcodeImport" format:@"The application target has no name."];
     NSMutableDictionary *paths = [NSMutableDictionary dictionary];
     NSMutableDictionary *encodings = [NSMutableDictionary dictionary];
-    NSDictionary *mainGroup = ReadGroup([project objectForKey:@"mainGroup"], root, root, objects, paths,
-                                        encodings, [NSMutableSet set]);
+    NSDictionary *mainGroup = ReadGroup([project objectForKey:@"mainGroup"], root, root, root, objects, paths,
+                                        encodings, [NSMutableSet set], [NSMutableSet setWithObject:path]);
     NSMutableDictionary *result = [NSMutableDictionary dictionaryWithObjectsAndKeys:
                                    path, PCXcodeProjectMarker, @"Application", @"PROJECT_TYPE",
                                    (SupportsGNUstep(target, objects) ? [target objectForKey:@"productName"] ?: [target objectForKey:@"name"] : [target objectForKey:@"name"]), @"PROJECT_NAME",
@@ -382,8 +432,8 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
   [overview setObject:[[path lastPathComponent] stringByDeletingPathExtension] forKey:@"Name"];
   [overview setObject:[plist objectForKey:@"rootObject"] forKey:@"Identifier"];
   ReadGroup([project objectForKey:@"mainGroup"], [path stringByDeletingLastPathComponent],
-            [path stringByDeletingLastPathComponent], objects, paths, [NSMutableDictionary dictionary],
-            [NSMutableSet set]);
+            [path stringByDeletingLastPathComponent], [path stringByDeletingLastPathComponent], objects,
+            paths, [NSMutableDictionary dictionary], [NSMutableSet set], nil);
   if ([plist objectForKey:@"objectVersion"])
     [overview setObject:[plist objectForKey:@"objectVersion"] forKey:@"Format"];
   if ([project objectForKey:@"developmentRegion"])
