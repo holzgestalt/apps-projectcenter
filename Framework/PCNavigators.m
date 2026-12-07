@@ -227,6 +227,11 @@ static NSImage *SmallIcon(NSString *name)
     [outline setDelegate:(id)self];
     PCMakeSourceList(outline, scrollView);
     [scrollView setDocumentView:outline];
+#ifndef GNUSTEP
+    /* The source list style insets the rows. The column must fit between
+     * the insets, or it doesn't grow with the table. */
+    [outline sizeLastColumnToFit];
+#endif
     [view addSubview:scrollView];
   }
   return self;

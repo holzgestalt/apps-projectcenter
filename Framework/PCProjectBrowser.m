@@ -183,6 +183,11 @@ static NSTableCellView *SourceCell(void)
     [outline setDoubleAction:@selector(doubleClick:)];
     PCMakeSourceList(outline, sourceScroll);
     [sourceScroll setDocumentView:outline];
+#ifndef GNUSTEP
+    /* The source list style insets the rows. The column must fit between
+     * the insets, or it doesn't grow with the table. */
+    [outline sizeLastColumnToFit];
+#endif
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(projectDictDidChange:) name:PCProjectDictDidChangeNotification object:nil];
   }
