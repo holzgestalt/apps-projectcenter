@@ -90,8 +90,13 @@ static const CGFloat FieldSpacing = 8;
   owner = anOwner;
 }
 
+/* The project the owner (the project editor) shows. */
 - (NSString *)_projectPath
 {
+  if ([owner respondsToSelector:@selector(projectPath)])
+  {
+    return [owner projectPath];
+  }
   return [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
 }
 

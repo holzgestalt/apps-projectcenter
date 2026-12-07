@@ -269,6 +269,7 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
   [NSObject cancelPreviousPerformRequestsWithTarget:self];
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   [targetList release];
+  [nestedProject release];
   /* Detach the deployment controller while its outlet views are alive. */
   [deploymentEditor release];
   /* The nib's top-level objects. */
@@ -314,9 +315,25 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
 - (NSOutlineView *)targetOutlineView { return [targetList outlineView]; }
 - (PCDeploymentEditor *)deploymentEditor { return deploymentEditor; }
 
+- (void)setProjectPath:(NSString *)path
+{
+  if (path == nestedProject || [path isEqual:nestedProject])
+  {
+    return;
+  }
+  ASSIGNCOPY(nestedProject, path);
+  /* Another project's targets: it opens on the project. */
+  DESTROY(selection);
+}
+
+- (NSString *)projectPath
+{
+  return nestedProject ? nestedProject : [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+}
+
 - (void)reload
 {
-  NSString *path = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString *path = [self projectPath];
   NSDictionary *fresh = path ? [PCXcodeProject overviewOfProjectAtPath:path error:NULL] : nil;
   NSString *selectedName = [selection objectForKey:@"Name"];
   NSInteger index = 0, i = 1;
@@ -328,8 +345,14 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
   targetList->overview = overview;
   [targetList reloadItems];
 
-  /* Keep the selection; initially the target ProjectCenter builds. */
-  if (selectedName == nil || selection == nil)
+  /* Keep the selection; initially the target ProjectCenter builds, or a
+   * nested project itself. */
+  if (nestedProject && (selectedName == nil || selection == nil))
+  {
+    selectedName = nil;
+    index = 0;
+  }
+  else if (selectedName == nil || selection == nil)
   {
     selectedName = [[[PCXcodeProject buildSelectionForProject:[project projectDict]] objectForKey:@"Scheme"] objectForKey:@"RunTarget"]
       ?: [[project projectDict] objectForKey:@"XCODE_TARGET"]
@@ -467,7 +490,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
 - (void)_buildGeneralRows
 {
   NSMutableArray      *rows = [NSMutableArray array];
-  NSString            *projectPath = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString            *projectPath = [self projectPath];
   __block NSUInteger  sectionStart = 0;
   void (^section)(NSString *) = ^(NSString *title) {
     /* A section without rows is left out. */
@@ -537,8 +560,9 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
      * target ProjectCenter builds. */
     PCXcodeTarget       *GNUstepTarget = [PCXcodeTarget GNUstepTargetOfOverview:overview];
     BOOL                built = GNUstepTarget ? [[GNUstepTarget identifier] isEqual:[selection objectForKey:@"Identifier"]]
-                                      : [name isEqual:([[project projectDict] objectForKey:@"XCODE_TARGET"]
-                                                       ?: [[project projectDict] objectForKey:@"PROJECT_NAME"])];
+                                      : (nestedProject == nil
+                                         && [name isEqual:([[project projectDict] objectForKey:@"XCODE_TARGET"]
+                                                           ?: [[project projectDict] objectForKey:@"PROJECT_NAME"])]);
 
     if (![settings objectForKey:@"TARGET_NAME"]) [settings setObject:name forKey:@"TARGET_NAME"];
     productName = Expanded([settings objectForKey:@"PRODUCT_NAME"] ? [settings objectForKey:@"PRODUCT_NAME"]
@@ -806,7 +830,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   NSView       *form = projectShown ? projectForm : targetForm;
   NSDictionary *controls = projectShown ? projectControls : targetControls;
   NSPoint      scrolled = [[generalScroll contentView] bounds].origin;
-  NSString     *projectPath = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString     *projectPath = [self projectPath];
 
   for (NSString *name in controls)
   {
@@ -902,7 +926,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
 
 - (BOOL)setGNUstepSetting:(NSString *)value forKey:(NSString *)key
 {
-  NSString            *path = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString            *path = [self projectPath];
   NSString            *error = nil;
   NSDictionary        *fresh;
   NSMutableDictionary *projectDict = (NSMutableDictionary *)[project projectDict];
@@ -922,7 +946,12 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
     NSRunAlertPanel(@"GNUstep Settings", @"%@", @"OK", nil, nil, error);
     return NO;
   }
-  /* Build and Run read the settings from the project dictionary. */
+  /* Build and Run read the settings from the project dictionary; a nested
+   * project's aren't the window's project's. */
+  if (nestedProject)
+  {
+    return YES;
+  }
   fresh = [PCXcodeProject projectAtPath:path error:&error];
   for (NSString *name in @[@"BuildScript", @"Executable"])
   {
@@ -941,7 +970,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
 
 - (BOOL)setGeneralValue:(NSString *)value atRow:(NSUInteger)index
 {
-  NSString     *path = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString     *path = [self projectPath];
   NSArray      *row = index < [generalRows count] ? [generalRows objectAtIndex:index] : nil;
   NSDictionary *how = [row count] > 2 ? [row objectAtIndex:2] : nil;
   NSString     *kind = [how objectForKey:@"Kind"];
@@ -1224,7 +1253,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
                on:(BOOL)on
   inConfiguration:(NSUInteger)index
 {
-  NSString *path = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString *path = [self projectPath];
   id       identifier = index < [configurationIdentifiers count] ? [configurationIdentifiers objectAtIndex:index] : nil;
   NSString *value = on ? @"YES" : nil;
   NSString *error = nil;

@@ -159,7 +159,8 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
 }
 
 /* A project inside this one, such as a framework's or a plug-in's: a group
- * named after it with its own groups, as Xcode's navigator shows it. Its
+ * named after it with its own groups, as Xcode's navigator shows it, and its
+ * path as Project (the navigator shows its project editor). Its
  * files join the open project's (their identifiers, which are the nested
  * project's own, after its path). Nil if it can't be read, or is one of the
  * projects being read. */
@@ -188,6 +189,7 @@ static NSDictionary *ReadNestedProject(NSString *path, NSString *name, NSString 
     [paths setObject:[nestedPaths objectForKey:identifier]
               forKey:[NSString stringWithFormat:@"%@:%@", path, identifier]];
   group = Group([(name ? name : [path lastPathComponent]) stringByDeletingPathExtension]);
+  [group setObject:path forKey:@"Project"];
   [[group objectForKey:@"Children"] addObjectsFromArray:[main objectForKey:@"Children"]];
   return group;
 }

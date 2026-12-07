@@ -24,6 +24,7 @@
 @interface PCXcodeProjectEditor : NSObject
 {
   PCProject     *project;          // not retained
+  NSString      *nestedProject;    // shown instead of project's, or nil
   NSDictionary  *overview;
   NSDictionary  *selection;        // the project or one target
   PCTargetList  *targetList;
@@ -83,6 +84,11 @@
 
 - (id)initWithProject:(PCProject *)aProject;
 - (NSView *)view;
+/* The .xcodeproj shown: a project inside the window's Xcode project (a
+ * framework's or a plug-in's), or the window's own (nil). It takes effect
+ * with -reload. */
+- (void)setProjectPath:(NSString *)path;
+- (NSString *)projectPath;
 /* Read the project again and show it. */
 - (void)reload;
 - (NSDictionary *)overview;

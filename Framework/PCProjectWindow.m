@@ -315,6 +315,11 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 
 - (void)showProjectOverview
 {
+  [self showProjectOverviewOfProjectAtPath:nil];
+}
+
+- (void)showProjectOverviewOfProjectAtPath:(NSString *)path
+{
   if (![[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"])
   {
     return;
@@ -323,6 +328,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   {
     xcodeProjectEditor = [[PCXcodeProjectEditor alloc] initWithProject:project];
   }
+  [xcodeProjectEditor setProjectPath:path];
   [xcodeProjectEditor reload];
   [self setCustomContentView:[xcodeProjectEditor view]];
 }

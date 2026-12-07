@@ -73,6 +73,7 @@ NSString *PCBrowserDidSetPathNotification = @"PCBrowserDidSetPathNotification";
   NSString *categoryPath;
   NSString *file;
   NSString *subprojectName;
+  NSString *xcodeProject;       // a project inside an Xcode project
   BOOL loadedSubproject;
   BOOL projectRoot;
   NSImage *icon;
@@ -85,7 +86,7 @@ NSString *PCBrowserDidSetPathNotification = @"PCBrowserDidSetPathNotification";
 - (id)init { if ((self = [super init])) children = [NSMutableArray new]; return self; }
 - (NSString *)symbolicIconName
 {
-  if (projectRoot || subprojectName) return @"folder-documents-symbolic";
+  if (projectRoot || subprojectName || xcodeProject) return @"folder-documents-symbolic";
   if (!file && [[[title pathExtension] lowercaseString] isEqual:@"xib"]) return nil;
   if (!file) return @"folder-symbolic";
   if ([@[@"m",@"h",@"c",@"xib",@"gorm",@"plist"] containsObject:[[file pathExtension] lowercaseString]]) return nil;
@@ -98,6 +99,7 @@ NSString *PCBrowserDidSetPathNotification = @"PCBrowserDidSetPathNotification";
   if (icon) return icon;
   NSImage *image = nil;
   if (projectRoot || subprojectName) image = [NSImage imageNamed:@"FileProject"];
+  else if (xcodeProject) image = [[NSWorkspace sharedWorkspace] iconForFile:xcodeProject];
   else if (!file && [[[title pathExtension] lowercaseString] isEqual:@"xib"])
     image = PCFileTypeIcon(@"xib");
   else if (file)
@@ -110,7 +112,8 @@ NSString *PCBrowserDidSetPathNotification = @"PCBrowserDidSetPathNotification";
 - (void)dealloc
 {
   [title release]; [path release]; [category release];
-  [categoryPath release]; [file release]; [subprojectName release]; [children release]; [icon release];
+  [categoryPath release]; [file release]; [subprojectName release]; [xcodeProject release];
+  [children release]; [icon release];
   [super dealloc];
 }
 @end
@@ -320,6 +323,7 @@ static NSTableCellView *SourceCell(void)
     for (NSUInteger copy = 2; [sourceItems objectForKey:path]; copy++)
       path = [parent->path stringByAppendingPathComponent:[NSString stringWithFormat:@"%@ %lu", name, (unsigned long)copy]];
     PCSourceItem *group = [self newItem:name path:path parent:parent owner:owner category:nil categoryPath:nil];
+    group->xcodeProject = [[node objectForKey:@"Project"] copy];
     [self addXcodeNodes:[node objectForKey:@"Children"] toItem:group owner:owner categories:categories prefix:prefix placed:placed];
     if ([group->children count]) [parent->children addObject:group];
     else [sourceItems removeObjectForKey:path];
@@ -554,6 +558,8 @@ static NSTableCellView *SourceCell(void)
     [[item->owner projectEditor] openEditorForCategoryPath:sourcePath windowed:NO];
   else if (item && item->projectRoot)
     [[project projectWindow] showProjectOverview];
+  else if (item && item->xcodeProject)
+    [[project projectWindow] showProjectOverviewOfProjectAtPath:item->xcodeProject];
   [[NSNotificationCenter defaultCenter] postNotificationName:PCBrowserDidSetPathNotification object:self];
 }
 - (void)doubleClick:(id)sender

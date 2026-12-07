@@ -102,6 +102,9 @@
 - (void)showDebugArea:(NSView *)view;
 /* Xcode projects: targets, build settings and phases in the editor area. */
 - (void)showProjectOverview;
+/* The project editor for a project inside the Xcode project (a framework's
+ * or a plug-in's .xcodeproj), or for the project itself (nil). */
+- (void)showProjectOverviewOfProjectAtPath:(NSString *)path;
 - (id)xcodeProjectEditor;
 /* Sidebar tabs, as in Xcode: project, breakpoints, debug (call stack). */
 - (void)selectNavigatorAtIndex:(NSInteger)index;
