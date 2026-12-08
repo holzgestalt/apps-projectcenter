@@ -1346,6 +1346,53 @@ PYTHON
     [ -f "$library" ] || continue
     cp -L "$library" "$stage/lib/"
   done
+  # swift-backtrace, which prints the backtrace of a crashed Swift program.
+  # The runtime looks for it next to libswiftCore.so: with that in lib, in
+  # lib/libexec/swift/linux.  Its run path then names lib.
+  backtracer="$SWIFT_RESOURCES/../../libexec/swift/linux/swift-backtrace"
+  if [ -f "$backtracer" ]; then
+    mkdir -p "$stage/lib/libexec/swift/linux"
+    cp -L "$backtracer" "$stage/lib/libexec/swift/linux/"
+    python3 -I - "$stage/lib/libexec/swift/linux/swift-backtrace" '$ORIGIN/../../..' <<'PYTHON'
+# Replaces the DT_RUNPATH (or DT_RPATH) of a 64-bit little-endian ELF file
+# in place, with a path no longer than the old one.
+import struct
+import sys
+
+path, new = sys.argv[1], sys.argv[2].encode()
+with open(path, 'r+b') as elf:
+    data = bytearray(elf.read())
+    if data[:6] != b'\x7fELF\x02\x01':
+        sys.exit(f'error: {path} is no 64-bit little-endian ELF file')
+    phoff, = struct.unpack_from('<Q', data, 32)
+    phentsize, phnum = struct.unpack_from('<HH', data, 54)
+    segments = [struct.unpack_from('<IIQQQQQQ', data, phoff + i * phentsize) for i in range(phnum)]
+    def offset(address):
+        for kind, _, start, vaddr, _, size, _, _ in segments:
+            if kind == 1 and vaddr <= address < vaddr + size:
+                return address - vaddr + start
+        sys.exit(f'error: {path}: address {address:#x} is in no segment')
+    dynamic = next((s for s in segments if s[0] == 2), None)
+    if dynamic is None:
+        sys.exit(f'error: {path} has no dynamic section')
+    tags = {}
+    for i in range(dynamic[5] // 16):
+        tag, value = struct.unpack_from('<qQ', data, dynamic[2] + i * 16)
+        if tag == 0:
+            break
+        tags.setdefault(tag, value)
+    run_path = tags.get(29, tags.get(15))
+    if run_path is None or 5 not in tags:
+        sys.exit(f'error: {path} has no run path')
+    start = offset(tags[5]) + run_path
+    end = data.index(0, start)
+    if len(new) > end - start:
+        sys.exit(f'error: {path}: {new.decode()} is longer than its run path')
+    data[start:end] = new.ljust(end - start, b'\0')
+    elf.seek(0)
+    elf.write(data)
+PYTHON
+  fi
   if [ "$SWIFT_OBJC_INTEROP" = yes ]; then
     cat > "$stage/hello.swift" <<'SWIFT'
 import AppKit
@@ -1373,6 +1420,7 @@ SWIFT
     rm -rf "$prefix/include/GNUstepSwift/CGNUstepObjC"
   fi
   cp -R "$stage/include/." "$prefix/include/GNUstepSwift/"
+  rm -rf "$prefix/lib/libexec/swift"
   cp -R "$stage/lib/." "$prefix/lib/"
   mv -f "$stage/swiftc" "$DEST/bin/swiftc"
   if [ -f "$DEST/GNUstep.sh" ] && ! grep -q '^# ProjectCenter Swift compiler$' "$DEST/GNUstep.sh"; then

@@ -508,6 +508,8 @@ platform can't be added to a target yet.
     the libraries' resources. ThemeSDK, headers, makefiles and static
     libraries are left out;
   - the tools the libraries start: `gpbs`, `gdnc`, `gdomap`, `make_services`;
+  - with Swift, its runtime libraries and `lib/libexec/swift`, the crash
+    backtracer;
   - a `GNUstep.conf` whose folders are relative to it.
 
   `GNUstep/run` starts the application with `GNUSTEP_CONFIG_FILE` and

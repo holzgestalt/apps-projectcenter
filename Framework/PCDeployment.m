@@ -1301,8 +1301,9 @@ static void AppendGNUstepBuild(NSMutableString *s, PCDeployment *deployment, NSD
 
 /* GNUstep inside the bundle $BUNDLE, in $BUNDLE/GNUstep: the shared
  * libraries, the Library folder (the back end, fonts, images, the
- * libraries' resources) and the tools the libraries start (gpbs, gdnc), of
- * the GNUstep the application was built with: a cross toolchain's in its
+ * libraries' resources), the tools the libraries start (gpbs, gdnc) and
+ * Swift's crash backtracer (lib/libexec/swift, which the Swift runtime
+ * looks for next to it), of the GNUstep the application was built with: a cross toolchain's in its
  * sysroot. Its GNUstep.conf names them relative to itself, and
  * GNUstep/run starts the application with it and its libraries. */
 static void AppendIncludeGNUstep(NSMutableString *s)
@@ -1321,7 +1322,10 @@ static void AppendIncludeGNUstep(NSMutableString *s)
    @"    [ -d \"$folder\" ] || continue\n"
    @"    case $kind in\n"
    @"      LIBRARIES)\n"
-   @"        find \"$folder/\" -maxdepth 1 -name 'lib*.so*' \\( -type f -o -type l \\) -exec cp -P {} \"$RUNTIME/lib/\" \\; ;;\n"
+   @"        find \"$folder/\" -maxdepth 1 -name 'lib*.so*' \\( -type f -o -type l \\) -exec cp -P {} \"$RUNTIME/lib/\" \\;\n"
+   @"        if [ -d \"$folder/libexec/swift\" ]; then\n"
+   @"          mkdir -p \"$RUNTIME/lib/libexec\" && cp -R \"$folder/libexec/swift\" \"$RUNTIME/lib/libexec/\"\n"
+   @"        fi ;;\n"
    @"      LIBRARY)\n"
    @"        (cd \"$folder\" && tar -cf - --exclude ThemeSDK --exclude Headers --exclude Makefiles \\\n"
    @"          --exclude Documentation --exclude Applications --exclude WebApplications --exclude '*.a' \\\n"

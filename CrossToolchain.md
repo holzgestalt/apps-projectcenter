@@ -102,7 +102,10 @@ swift.org's Foundation, set `GNUstepSwiftCompiler` to the `swiftc` of swift.org'
 toolchain of the same release as the runtime.
 
 The step installs `bin/swiftc` in the deployment toolchain and the target Swift
-runtime in its sysroot. For stock Swift it also installs the `GNUstepSwift`
+runtime in its sysroot's `/opt/gnustep/lib`. Where the runtime comes with
+`swift-backtrace`, which prints the backtrace of a crashed Swift program, it goes into
+`lib/libexec/swift/linux`, where the runtime looks for it, and **Include GNUstep** takes
+it into the bundle. For stock Swift it also installs the `GNUstepSwift`
 subclass bridge from [holzgestalt/libs-swift](https://github.com/holzgestalt/libs-swift):
 the `libs-swift` checkout in `GNUstepSources` (or one named `Swift`, as before), which
 is updated and listed with the other sources. Without one, the step clones libs-swift
@@ -155,11 +158,11 @@ and make the toolchain again (`make-toolchain.sh --swift-objc-interop`). Then:
 `file://` folder of archives built by `build.sh` and not yet published. It needs
 `GNUSTEP_SWIFT_TOOLCHAIN_RELEASE`, the release they are of.
 
-So far the only release, `gnustep-swift-76206b3aa1`, holds only the Mac compiler
-(`macos-arm64`). Interop needs a Linux runtime as well, so it works once that release
-also has a `linux-aarch64` or `linux-x86_64` archive, built with `build.sh` on Linux
-and added with `release.sh`. Until then the Swift step stops with an error naming
-the missing archive.
+A release needs the compiler for this computer and the Linux runtime for the
+target. `gnustep-swift-ab816b0393` has the `linux-aarch64` archive so far; on the Mac,
+interop works once its `macos-arm64` compiler is added (`build.sh --release latest` and
+`release.sh` on a Mac). Until then the Swift step stops with an error naming the
+missing archive.
 
 To add Swift to an existing toolchain and regenerate its runtime package:
 
