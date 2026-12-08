@@ -127,12 +127,325 @@ TARGET_CONDITIONALS = """\
 """
 
 
+# Apple's sys/xattr.h calls, getxattr(path, name, value, size, position,
+# options) and the like, on Linux, whose calls have no position or options.
+SYS_XATTR = """\
+/* sys/xattr.h for GNUstep: written by ProjectCenter's compiler.
+ * Xcode projects call extended attributes the way macOS has them, with a
+ * position and options (getxattr(path, name, value, size, 0, 0)).  On
+ * Linux this wraps the C library's calls so that those calls work:
+ * XATTR_NOFOLLOW uses the l... call, XATTR_CREATE and XATTR_REPLACE have
+ * macOS's values, and a name without a Linux namespace (user., trusted.,
+ * security., system.) is kept in user., the one a program may write.
+ * listxattr gives those names back without user.  Calls with Linux's
+ * arguments still work.
+ */
+#ifndef PC_SYS_XATTR_H
+#define PC_SYS_XATTR_H
+#include_next <sys/xattr.h>
+#if defined(__linux__)
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+
+#ifndef ENOATTR
+#define ENOATTR ENODATA
+#endif
+#undef XATTR_CREATE
+#undef XATTR_REPLACE
+#define XATTR_NOFOLLOW 0x0001
+#define XATTR_CREATE 0x0002
+#define XATTR_REPLACE 0x0004
+#define XATTR_NOSECURITY 0x0008
+#define XATTR_NODEFAULT 0x0010
+#define XATTR_SHOWCOMPRESSION 0x0020
+#define XATTR_MAXNAMELEN 127
+#define XATTR_FINDERINFO_NAME "com.apple.FinderInfo"
+#define XATTR_RESOURCEFORK_NAME "com.apple.ResourceFork"
+
+/* The Linux name of name in buffer, which holds 262 bytes, or NULL with
+ * errno set when name is too long.
+ */
+static inline const char *
+pc_xattr_name(const char *name, char *buffer)
+{
+  size_t length;
+
+  if (name == NULL
+    || strncmp(name, "user.", 5) == 0 || strncmp(name, "trusted.", 8) == 0
+    || strncmp(name, "security.", 9) == 0 || strncmp(name, "system.", 7) == 0)
+    {
+      return name;
+    }
+  length = strlen(name);
+  if (length > 256)
+    {
+      errno = ERANGE;
+      return NULL;
+    }
+  memcpy(buffer, "user.", 5);
+  memcpy(buffer + 5, name, length + 1);
+  return buffer;
+}
+
+/* macOS's options for setxattr as Linux's flags. */
+static inline int
+pc_xattr_flags(int options)
+{
+  return ((options & 0x0002) ? 1 : 0) | ((options & 0x0004) ? 2 : 0);
+}
+
+/* Only a resource fork has a position, and Linux files have none. */
+static inline int
+pc_xattr_position(u_int32_t position)
+{
+  if (position != 0)
+    {
+      errno = EINVAL;
+      return 0;
+    }
+  return 1;
+}
+
+static inline ssize_t
+pc_getxattr6(const char *path, const char *name, void *value, size_t size,
+  u_int32_t position, int options)
+{
+  char buffer[262];
+
+  if (!pc_xattr_position(position)
+    || (name = pc_xattr_name(name, buffer)) == NULL)
+    return -1;
+  return (options & XATTR_NOFOLLOW) ? (lgetxattr)(path, name, value, size)
+    : (getxattr)(path, name, value, size);
+}
+
+static inline ssize_t
+pc_getxattr4(const char *path, const char *name, void *value, size_t size)
+{
+  return (getxattr)(path, name, value, size);
+}
+
+static inline ssize_t
+pc_fgetxattr6(int fd, const char *name, void *value, size_t size,
+  u_int32_t position, int options)
+{
+  char buffer[262];
+
+  (void)options;
+  if (!pc_xattr_position(position)
+    || (name = pc_xattr_name(name, buffer)) == NULL)
+    return -1;
+  return (fgetxattr)(fd, name, value, size);
+}
+
+static inline ssize_t
+pc_fgetxattr4(int fd, const char *name, void *value, size_t size)
+{
+  return (fgetxattr)(fd, name, value, size);
+}
+
+static inline int
+pc_setxattr6(const char *path, const char *name, const void *value,
+  size_t size, u_int32_t position, int options)
+{
+  char buffer[262];
+
+  if (!pc_xattr_position(position)
+    || (name = pc_xattr_name(name, buffer)) == NULL)
+    return -1;
+  return (options & XATTR_NOFOLLOW)
+    ? (lsetxattr)(path, name, value, size, pc_xattr_flags(options))
+    : (setxattr)(path, name, value, size, pc_xattr_flags(options));
+}
+
+static inline int
+pc_setxattr5(const char *path, const char *name, const void *value,
+  size_t size, int flags)
+{
+  return (setxattr)(path, name, value, size, flags);
+}
+
+static inline int
+pc_fsetxattr6(int fd, const char *name, const void *value, size_t size,
+  u_int32_t position, int options)
+{
+  char buffer[262];
+
+  if (!pc_xattr_position(position)
+    || (name = pc_xattr_name(name, buffer)) == NULL)
+    return -1;
+  return (fsetxattr)(fd, name, value, size, pc_xattr_flags(options));
+}
+
+static inline int
+pc_fsetxattr5(int fd, const char *name, const void *value, size_t size,
+  int flags)
+{
+  return (fsetxattr)(fd, name, value, size, flags);
+}
+
+static inline int
+pc_removexattr3(const char *path, const char *name, int options)
+{
+  char buffer[262];
+
+  if ((name = pc_xattr_name(name, buffer)) == NULL)
+    return -1;
+  return (options & XATTR_NOFOLLOW) ? (lremovexattr)(path, name)
+    : (removexattr)(path, name);
+}
+
+static inline int
+pc_removexattr2(const char *path, const char *name)
+{
+  return (removexattr)(path, name);
+}
+
+static inline int
+pc_fremovexattr3(int fd, const char *name, int options)
+{
+  char buffer[262];
+
+  (void)options;
+  if ((name = pc_xattr_name(name, buffer)) == NULL)
+    return -1;
+  return (fremovexattr)(fd, name);
+}
+
+static inline int
+pc_fremovexattr2(int fd, const char *name)
+{
+  return (fremovexattr)(fd, name);
+}
+
+/* Copies the names in raw, which is length bytes, to list, which holds
+ * size bytes, without user. in front of them; a NULL list only counts.
+ */
+static inline ssize_t
+pc_xattr_list(char *raw, ssize_t length, char *list, size_t size)
+{
+  ssize_t used = 0;
+  ssize_t i = 0;
+
+  while (i < length)
+    {
+      const char *name = raw + i;
+      size_t n = strlen(name) + 1;
+
+      i += n;
+      if (strncmp(name, "user.", 5) == 0)
+	{
+	  name += 5;
+	  n -= 5;
+	}
+      if (list != NULL)
+	{
+	  if ((size_t)used + n > size)
+	    {
+	      errno = ERANGE;
+	      return -1;
+	    }
+	  memcpy(list + used, name, n);
+	}
+      used += n;
+    }
+  return used;
+}
+
+static inline ssize_t
+pc_listxattr4(const char *path, char *list, size_t size, int options)
+{
+  int nofollow = (options & XATTR_NOFOLLOW) != 0;
+  ssize_t length;
+  ssize_t used;
+  char *raw;
+
+  length = nofollow ? (llistxattr)(path, NULL, 0) : (listxattr)(path, NULL, 0);
+  if (length <= 0)
+    return length;
+  if ((raw = (char *)malloc(length)) == NULL)
+    return -1;
+  length = nofollow ? (llistxattr)(path, raw, length)
+    : (listxattr)(path, raw, length);
+  used = (length < 0) ? -1 : pc_xattr_list(raw, length, list, size);
+  free(raw);
+  return used;
+}
+
+static inline ssize_t
+pc_listxattr3(const char *path, char *list, size_t size)
+{
+  return (listxattr)(path, list, size);
+}
+
+static inline ssize_t
+pc_flistxattr4(int fd, char *list, size_t size, int options)
+{
+  ssize_t length;
+  ssize_t used;
+  char *raw;
+
+  (void)options;
+  length = (flistxattr)(fd, NULL, 0);
+  if (length <= 0)
+    return length;
+  if ((raw = (char *)malloc(length)) == NULL)
+    return -1;
+  length = (flistxattr)(fd, raw, length);
+  used = (length < 0) ? -1 : pc_xattr_list(raw, length, list, size);
+  free(raw);
+  return used;
+}
+
+static inline ssize_t
+pc_flistxattr3(int fd, char *list, size_t size)
+{
+  return (flistxattr)(fd, list, size);
+}
+
+/* Each call takes macOS's arguments or Linux's: the number of arguments
+ * picks the function.
+ */
+#define PC_XATTR_PICK(_1, _2, _3, _4, _5, _6, NAME, ...) NAME
+#define getxattr(...) PC_XATTR_PICK(__VA_ARGS__, pc_getxattr6, , pc_getxattr4, , , )(__VA_ARGS__)
+#define fgetxattr(...) PC_XATTR_PICK(__VA_ARGS__, pc_fgetxattr6, , pc_fgetxattr4, , , )(__VA_ARGS__)
+#define setxattr(...) PC_XATTR_PICK(__VA_ARGS__, pc_setxattr6, pc_setxattr5, , , , )(__VA_ARGS__)
+#define fsetxattr(...) PC_XATTR_PICK(__VA_ARGS__, pc_fsetxattr6, pc_fsetxattr5, , , , )(__VA_ARGS__)
+#define listxattr(...) PC_XATTR_PICK(__VA_ARGS__, , , pc_listxattr4, pc_listxattr3, , )(__VA_ARGS__)
+#define flistxattr(...) PC_XATTR_PICK(__VA_ARGS__, , , pc_flistxattr4, pc_flistxattr3, , )(__VA_ARGS__)
+#define removexattr(...) PC_XATTR_PICK(__VA_ARGS__, , , , pc_removexattr3, pc_removexattr2, )(__VA_ARGS__)
+#define fremovexattr(...) PC_XATTR_PICK(__VA_ARGS__, , , , pc_fremovexattr3, pc_fremovexattr2, )(__VA_ARGS__)
+
+#endif /* __linux__ */
+#endif /* PC_SYS_XATTR_H */
+"""
+
+
 def compatibility_headers(folder):
     """The folder of TargetConditionals.h, written there when it changed."""
     folder.mkdir(parents=True, exist_ok=True)
     header = folder / 'TargetConditionals.h'
     if not header.is_file() or header.read_text() != TARGET_CONDITIONALS:
         header.write_text(TARGET_CONDITIONALS)
+    return folder
+
+
+# Headers that replace a system header whose calls differ from macOS's. They
+# come before the system's (-I) and include it with #include_next.
+OVERRIDE_HEADERS = {
+    'sys/xattr.h': SYS_XATTR,
+}
+
+
+def override_headers(folder):
+    """The folder of OVERRIDE_HEADERS, written there when they changed."""
+    for name, text in OVERRIDE_HEADERS.items():
+        header = folder / name
+        header.parent.mkdir(parents=True, exist_ok=True)
+        if not header.is_file() or header.read_text() != text:
+            header.write_text(text)
     return folder
 
 
@@ -423,6 +736,7 @@ class Build:
             common += ['-DNS_BLOCK_ASSERTIONS']
         sdk_flags = self.sdk.compiler_flags() if self.sdk else []
         common += sdk_flags
+        common += ['-I' + str(override_headers(self.build_dir / 'Compatibility' / 'Overrides'))]
         common += ['-idirafter', str(compatibility_headers(self.build_dir / 'Compatibility'))]
         common += self.option_flags
         common += ['-O' + str(settings.get('GCC_OPTIMIZATION_LEVEL', '0'))]
