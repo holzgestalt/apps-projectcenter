@@ -38,7 +38,15 @@
 #     --swift-compiler PATH  install Swift using this host swiftc
 #     --swift-resources DIR  matching target Linux usr/lib/swift directory
 #                       (instead of the download)
-#     --swift-objc-interop  use a compiler and runtime with native GNUstep interop
+#     --swift-objc-interop  install Swift with Objective-C interop for
+#                       GNUstep (class MyView: NSView, @objc): the compiler
+#                       and Linux runtime of the GNUstep Swift toolchain
+#                       (holzgestalt/gnustep-swift-toolchain), its latest
+#                       release (or GNUSTEP_SWIFT_TOOLCHAIN_RELEASE),
+#                       downloaded once into the toolchains' folder, and
+#                       GNUstep built on the libobjc2 its runtime was built
+#                       with.
+#                       --swift-compiler and --swift-resources replace them
 #     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
 #                       libs-gui, libs-opal, libs-back, theme, swift,
@@ -425,7 +433,10 @@ fingerprint() {
     esac
     case "$1" in
       libdispatch) source_state "$SOURCES/$1" "$LIBDISPATCH_URL" ;;
-      libobjc2) source_state "$SOURCES/$1" "$LIBOBJC2_URL" ;;
+      libobjc2)
+        if [ -n "$LIBOBJC2_COMMIT" ]; then echo "$LIBOBJC2_URL $LIBOBJC2_COMMIT"
+        else source_state "$SOURCES/$1" "$LIBOBJC2_URL"; fi
+        ;;
       tools-make) source_state "$SOURCES/$1" "$TOOLS_MAKE_URL" ;;
       libs-base)
         cat "$HERE/libs-base-cross.config"
@@ -471,6 +482,9 @@ theme_folder() {
 # Where the sources that aren't in --sources are cloned from.
 LIBDISPATCH_URL=https://github.com/swiftlang/swift-corelibs-libdispatch.git
 LIBOBJC2_URL=https://github.com/gnustep/libobjc2.git
+# The commit of LIBOBJC2_URL to build instead of --sources' libobjc2: with
+# --swift-objc-interop, the one the GNUstep Swift toolchain's runtime needs.
+LIBOBJC2_COMMIT=""
 TOOLS_MAKE_URL=https://github.com/gnustep/tools-make.git
 LIBS_BASE_URL=https://github.com/holzgestalt/libs-base.git
 LIBS_COREBASE_URL=https://github.com/gnustep/libs-corebase.git
@@ -566,6 +580,171 @@ swift_runtime() {
   echo "Swift $version runtime: $folder"
 }
 
+# The GNUstep Swift toolchain, for --swift-objc-interop: Swift built with
+# Objective-C interop for libobjc2 from danjboyd's gnustep-swift branches.
+# Building it takes hours, so it comes from the releases of
+# holzgestalt/gnustep-swift-toolchain, which build.sh and release.sh there
+# make: one archive per platform, a compiler for this computer and the Linux
+# runtime for the target processor (a Linux archive holds both), each with a
+# .sha256 file.  It uses the latest release (drafts aren't), or
+# GNUSTEP_SWIFT_TOOLCHAIN_RELEASE (gnustep-swift-<id>).  Offline, with
+# --no-fetch, or when the latest release lacks an archive this run needs, it
+# uses the newest one already downloaded that has them.
+# GNUSTEP_SWIFT_TOOLCHAIN_URL replaces where the archives are downloaded from,
+# for example a file:// URL of a folder with archives built for testing; it
+# needs GNUSTEP_SWIFT_TOOLCHAIN_RELEASE.
+INTEROP_REPOSITORY=https://github.com/holzgestalt/gnustep-swift-toolchain
+INTEROP_RELEASE="${GNUSTEP_SWIFT_TOOLCHAIN_RELEASE:-}"
+INTEROP_URL=""
+
+# The latest release's name, from the address GitHub's releases/latest
+# redirects to (.../releases/tag/<name>), which needs no API access.
+latest_interop_release() {
+  location="$(curl -fsSI --retry 2 --max-time 30 -o /dev/null -w '%{redirect_url}' "$INTEROP_REPOSITORY/releases/latest" 2>/dev/null)" || return 1
+  name="${location##*/tag/}"
+  case "$name" in
+    gnustep-swift-*) ;;
+    *) return 1 ;;
+  esac
+  case "$name" in
+    *[!A-Za-z0-9._-]*) return 1 ;;
+  esac
+  echo "$name"
+}
+
+# The newest release already downloaded with archives for all the platforms
+# given, other than $1 (empty for none).
+cached_interop_release() {
+  skip="$1"; shift
+  [ -d "$SWIFT_CACHE" ] || return 1
+  ls -dt "$SWIFT_CACHE"/gnustep-swift-*-"$1" 2>/dev/null | while read -r folder; do
+    release="$(basename "$folder")"
+    release="${release%-"$1"}"
+    [ "$release" != "$skip" ] || continue
+    complete=yes
+    for platform; do
+      [ -x "$SWIFT_CACHE/$release-$platform/usr/bin/swift-frontend" ] || complete=no
+    done
+    if [ "$complete" = yes ]; then echo "$release"; break; fi
+  done | grep .
+}
+
+# The GNUstep Swift toolchain's archive for a platform (macos-arm64,
+# linux-aarch64, linux-x86_64) from INTEROP_RELEASE, downloaded once into the
+# toolchains' folder: prints its folder, which holds usr/.
+interop_archive() {
+  platform="$1"
+  name="$INTEROP_RELEASE-$platform"
+  folder="$SWIFT_CACHE/$name"
+  if [ -x "$folder/usr/bin/swift-frontend" ]; then echo "$folder"; return 0; fi
+  if [ "$FETCH" != 1 ] && [ -z "${GNUSTEP_SWIFT_TOOLCHAIN_URL:-}" ]; then
+    echo "error: $name isn't downloaded, and --no-fetch downloads nothing" >&2
+    return 1
+  fi
+  archive="$SWIFT_CACHE/$name.tar.xz"
+  part="$folder.part"
+  mkdir -p "$SWIFT_CACHE"
+  rm -rf "$part"
+  mkdir -p "$part"
+  echo "Downloading $INTEROP_URL/$name.tar.xz (once)..." >&2
+  if ! curl -fL --retry 3 -C - --progress-bar -o "$archive" "$INTEROP_URL/$name.tar.xz" && [ ! -s "$archive" ]; then
+    rm -rf "$archive" "$part"
+    echo "error: $INTEROP_RELEASE has no $platform archive, or it couldn't be downloaded." >&2
+    echo "  A release holds the archives of the platforms it was built on: build this one with" >&2
+    echo "  build.sh of holzgestalt/gnustep-swift-toolchain on $platform and add it with release.sh." >&2
+    return 1
+  fi
+  if ! curl -fsSL --retry 3 -o "$part/$name.tar.xz.sha256" "$INTEROP_URL/$name.tar.xz.sha256"; then
+    echo "error: $INTEROP_RELEASE has no $name.tar.xz.sha256" >&2
+    rm -rf "$archive" "$part"
+    return 1
+  fi
+  expected="$(cut -d' ' -f1 "$part/$name.tar.xz.sha256")"
+  actual="$({ sha256sum "$archive" 2>/dev/null || shasum -a 256 "$archive"; } | cut -d' ' -f1)"
+  if [ "$actual" != "$expected" ]; then
+    echo "error: $archive doesn't match its checksum; removed" >&2
+    rm -rf "$archive" "$part"
+    return 1
+  fi
+  echo "Unpacking $name..." >&2
+  tar -xJf "$archive" -C "$part"
+  [ -x "$part/$name/usr/bin/swift-frontend" ] || { echo "error: $archive holds no $name/usr/bin/swift-frontend" >&2; return 1; }
+  rm -rf "$folder"
+  mv "$part/$name" "$folder"
+  rm -rf "$part" "$archive"
+  echo "$folder"
+}
+
+# The compiler for this computer (unless --swift-compiler) and the runtime
+# for the target (unless --swift-resources) from INTEROP_RELEASE.
+interop_folders() {
+  if [ -z "$SWIFT_COMPILER" ]; then
+    folder="$(interop_archive "$host")" || return 1
+    INTEROP_COMPILER="$folder/usr/bin/swiftc"
+  fi
+  INTEROP_RUNTIME="$(interop_archive "linux-$PROCESSOR")" || return 1
+}
+
+# For --swift-objc-interop: chooses the release (INTEROP_RELEASE), and sets
+# SWIFT_COMPILER and SWIFT_RESOURCES from it, and LIBOBJC2_URL and
+# LIBOBJC2_COMMIT, the libobjc2 its runtime was built with, from the
+# sources.conf in the runtime's archive.
+use_interop_toolchain() {
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) host=macos-arm64 ;;
+    Linux-aarch64|Linux-arm64) host=linux-aarch64 ;;
+    Linux-x86_64) host=linux-x86_64 ;;
+    *) echo "error: the GNUstep Swift toolchain has no compiler for $(uname -s) $(uname -m); use --swift-compiler" >&2; return 1 ;;
+  esac
+  # The platforms this run needs archives of.
+  needed="linux-$PROCESSOR"
+  [ -n "$SWIFT_COMPILER" ] || [ "$host" = "linux-$PROCESSOR" ] || needed="$host $needed"
+  if [ -n "${GNUSTEP_SWIFT_TOOLCHAIN_URL:-}" ] && [ -z "$INTEROP_RELEASE" ]; then
+    echo "error: GNUSTEP_SWIFT_TOOLCHAIN_URL needs GNUSTEP_SWIFT_TOOLCHAIN_RELEASE, the release its archives are of" >&2
+    return 1
+  fi
+  pinned="$INTEROP_RELEASE"
+  which="(GNUSTEP_SWIFT_TOOLCHAIN_RELEASE)"
+  if [ -z "$INTEROP_RELEASE" ]; then
+    which="(the latest)"
+    if [ "$FETCH" = 1 ] && INTEROP_RELEASE="$(latest_interop_release)"; then
+      :
+    elif INTEROP_RELEASE="$(cached_interop_release "" $needed)"; then
+      which="(downloaded before)"
+      if [ "$FETCH" = 1 ]; then
+        echo "warning: the latest release of $INTEROP_REPOSITORY couldn't be looked up; using $INTEROP_RELEASE, downloaded before"
+      fi
+    else
+      echo "error: no release of $INTEROP_REPOSITORY is downloaded, and the latest couldn't be looked up" >&2
+      return 1
+    fi
+  fi
+  INTEROP_URL="${GNUSTEP_SWIFT_TOOLCHAIN_URL:-$INTEROP_REPOSITORY/releases/download/$INTEROP_RELEASE}"
+  INTEROP_COMPILER="" INTEROP_RUNTIME=""
+  if ! interop_folders; then
+    # The latest release may not have every platform's archive yet: release.sh
+    # adds them one build at a time.
+    [ -z "$pinned" ] || return 1
+    latest="$INTEROP_RELEASE"
+    INTEROP_RELEASE="$(cached_interop_release "$latest" $needed)" || return 1
+    echo "warning: using $INTEROP_RELEASE, downloaded before, until $latest has the archives this run needs"
+    which="(downloaded before)"
+    INTEROP_URL="$INTEROP_REPOSITORY/releases/download/$INTEROP_RELEASE"
+    interop_folders || return 1
+  fi
+  echo "   release: $INTEROP_RELEASE $which"
+  [ -n "$SWIFT_COMPILER" ] || SWIFT_COMPILER="$INTEROP_COMPILER"
+  runtime="$INTEROP_RUNTIME"
+  [ -n "$SWIFT_RESOURCES" ] || SWIFT_RESOURCES="$runtime/usr/lib/swift"
+  sources="$runtime/usr/share/gnustep-swift/sources.conf"
+  LIBOBJC2_URL="$(awk '$1 == "libobjc2" { print $2 }' "$sources" 2>/dev/null)"
+  LIBOBJC2_COMMIT="$(awk '$1 == "libobjc2" { print $3 }' "$sources" 2>/dev/null)"
+  [ -n "$LIBOBJC2_COMMIT" ] || { echo "error: $sources names no libobjc2" >&2; return 1; }
+  echo "   compiler: $SWIFT_COMPILER"
+  echo "   runtime: $SWIFT_RESOURCES"
+  echo "   libobjc2: $LIBOBJC2_URL at $(echo "$LIBOBJC2_COMMIT" | cut -c1-10)"
+}
+
 # Whether it builds the GNUstepSwift bridge from libs-swift: stock Swift
 # only; a compiler with GNUstep interop doesn't need it.
 swift_bridge_wanted() {
@@ -607,6 +786,10 @@ update_sources() {
   theme="$(theme_folder)"
   while read -r name url; do
     if [ -n "$only" ] && [ "$name" != "$only" ]; then continue; fi
+    if [ "$name" = libobjc2 ] && [ -n "$LIBOBJC2_COMMIT" ]; then
+      echo "   libobjc2: $LIBOBJC2_URL at $(echo "$LIBOBJC2_COMMIT" | cut -c1-10), for the GNUstep Swift toolchain"
+      continue
+    fi
     if [ "$name" = swift ]; then
       if ! swift_configured; then
         echo "   libs-swift: not used, Swift isn't set up (--swift, or GNUstepSwift in ProjectCenter; see CrossToolchain.md)"
@@ -793,7 +976,17 @@ EOF
 }
 
 step_libobjc2() {
-  source_folder libobjc2 "$LIBOBJC2_URL"
+  if [ -n "$LIBOBJC2_COMMIT" ]; then
+    # The libobjc2 the GNUstep Swift toolchain's runtime was built with.
+    rm -rf "$WORK/libobjc2"
+    git init -q "$WORK/libobjc2"
+    git -C "$WORK/libobjc2" fetch -q --depth 1 "$LIBOBJC2_URL" "$LIBOBJC2_COMMIT"
+    git -C "$WORK/libobjc2" checkout -q FETCH_HEAD
+    echo "libobjc2: $LIBOBJC2_URL at $LIBOBJC2_COMMIT"
+    tree_hash "$WORK/libobjc2" interface > "$STATE/libobjc2.interface"
+  else
+    source_folder libobjc2 "$LIBOBJC2_URL"
+  fi
   cd "$WORK/libobjc2"
   cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$DEST/toolchain.cmake" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DTESTS=OFF -DGNUSTEP_INSTALL_TYPE=NONE -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
@@ -1333,6 +1526,15 @@ EOF
   sed -n '1,8p' "$top/SPECS/$name.spec"
   rm -rf "$stage" "$top" 2>/dev/null || echo "note: couldn't remove $stage"
 }
+
+# The GNUstep Swift toolchain, before the sources: it names the libobjc2 to
+# build.
+if [ "$SWIFT_OBJC_INTEROP" = yes ]; then
+  case "$FROM:$ONLY" in
+    package:*|*:sysroot|*:wrappers) ;;
+    *) echo "== GNUstep Swift toolchain"; use_interop_toolchain || exit 1 ;;
+  esac
+fi
 
 # The sources, unless no step builds them.
 case "$FROM:$ONLY" in

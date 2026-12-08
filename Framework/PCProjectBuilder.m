@@ -493,7 +493,11 @@ static NSString *IssueFile(NSString *path, NSString *folder)
                       @"lld make cmake pkgconf dpkg rpm). The build log shows its steps.%@",
                       @"Make Toolchain", @"Cancel", nil,
                       [deployment name], folder,
-                      [arguments containsObject:@"--swift"]
+                      [arguments containsObject:@"--swift-objc-interop"]
+                      ? @"\n\nWith Swift for GNUstep (GNUstepSwiftObjCInterop): the compiler and Linux "
+                        @"runtime of the GNUstep Swift toolchain, downloaded once from "
+                        @"holzgestalt/gnustep-swift-toolchain, and GNUstep built on the libobjc2 it needs."
+                      : [arguments containsObject:@"--swift"]
                       ? @"\n\nWith Swift (GNUstepSwift): Xcode's Swift compiler, with swift.org's Linux "
                         @"runtime of its version, downloaded once (about 1.1 GB, checked with gpg: brew "
                         @"install gnupg)." : @"")

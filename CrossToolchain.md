@@ -115,11 +115,51 @@ which the target's Objective-C files can import. With stock Swift that header ho
 interop compiler below.
 An existing GNUmakefile can use `$SWIFTC` from the toolchain's `GNUstep.sh`.
 
-For native syntax such as `class MyView: NSView`, set the compiler and resources
-to a matched build of the
+### Swift with Objective-C interop for GNUstep
+
+Stock Swift has no Objective-C interop off Apple platforms: no `@objc`, no
+`class MyButton: NSButton`, and no Swift classes in `<Module>-Swift.h`. The
 [experimental GNUstep Swift branch](https://github.com/danjboyd/swift/tree/gnustep-swift)
-and set `GNUstepSwiftObjCInterop` to true. The setup checks that the compiler can
-compile and link an AppKit subclass against the target sysroot.
+adds it for libobjc2. Building it takes hours, so
+[holzgestalt/gnustep-swift-toolchain](https://github.com/holzgestalt/gnustep-swift-toolchain)
+builds it once per platform and publishes the archives as a release. Turn it on with:
+
+```bash
+defaults write org.gnustep.ProjectCenter GNUstepSwiftObjCInterop -bool YES
+```
+
+and make the toolchain again (`make-toolchain.sh --swift-objc-interop`). Then:
+
+- The Swift step uses the latest release, and downloads its archives once into
+  `~/gnustep-toolchains/swift`: the compiler for this computer (`macos-arm64`, or
+  `linux-<arch>` on Linux) and the Linux runtime for the target's processor. Each
+  archive is checked against the release's `.sha256` file. A new release is picked
+  up by the next run, which then rebuilds Swift and, if the release's libobjc2
+  changed, GNUstep. `GNUstepSwiftCompiler` and `GNUstepSwiftResources` replace
+  either archive.
+- `GNUSTEP_SWIFT_TOOLCHAIN_RELEASE=gnustep-swift-<id>` pins a release instead.
+  Offline, with `--no-fetch`, or while the latest release doesn't yet have an
+  archive this run needs (`release.sh` adds them one build at a time), it uses the
+  newest complete release already downloaded, with a warning. Older releases stay
+  in `~/gnustep-toolchains/swift` until you delete them.
+- GNUstep is built on the libobjc2 the runtime was built with (danjboyd's fork,
+  from the `sources.conf` inside the runtime's archive), not on the `libobjc2` in
+  `GNUstepSources`. Turning interop on or off therefore rebuilds all of GNUstep.
+- libs-swift's bridge isn't used. The setup checks that the compiler can compile and
+  link an AppKit subclass against the sysroot.
+- The runtime links with the gnustep-base version it was built with
+  (`usr/share/gnustep-swift/BUILD.txt` in its archive); the toolchain's libs-base
+  has to have the same.
+
+`GNUSTEP_SWIFT_TOOLCHAIN_URL` replaces the release's address, for example with a
+`file://` folder of archives built by `build.sh` and not yet published. It needs
+`GNUSTEP_SWIFT_TOOLCHAIN_RELEASE`, the release they are of.
+
+So far the only release, `gnustep-swift-76206b3aa1`, holds only the Mac compiler
+(`macos-arm64`). Interop needs a Linux runtime as well, so it works once that release
+also has a `linux-aarch64` or `linux-x86_64` archive, built with `build.sh` on Linux
+and added with `release.sh`. Until then the Swift step stops with an error naming
+the missing archive.
 
 To add Swift to an existing toolchain and regenerate its runtime package:
 
