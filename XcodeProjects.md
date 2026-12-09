@@ -104,10 +104,11 @@ from, and the compiler's other notes. Click an issue to open the file at its lin
 Below the list is a filter bar like Xcode's. Its menu adds a token that hides a
 kind of issue (`≠ DEPRECATION`): Deprecation, Unused, Umbrella Header, Nullability,
 Implicit Conversion and Concurrency, by clang's warning flag or the message, or one of
-the warning flags of the last build. Text typed in the field shows only the issues
-whose message or file name contains it, and Return makes it a token. A token's menu
-switches it between Matching and Not Matching (≠) or removes it, and Delete in the
-empty field removes the last one. The buttons at the right show only errors and the
+the warning flags of the last build. The field is an `NSTokenField` (on GNUstep, the
+holzgestalt libs-gui's, which has tokens). Text typed in it shows only the issues
+whose message or file name contains it, Return makes it a token, and Escape clears it. A token's menu
+switches it between Matching and Not Matching (≠) or removes it, and Delete
+removes the token before the cursor. The buttons at the right show only errors and the
 build log. The summary counts what is hidden, and each project keeps its filter (the
 user default `PCIssueFilters`). The Issues
 tab opens by itself when a build fails, and its Build Log button shows the full

@@ -977,26 +977,6 @@ static NSImage *BuildLogIcon(void)
   });
 }
 
-/* The field's clear button: a cross in a filled circle. */
-static NSImage *ClearIcon(void)
-{
-  return DrawnIcon(NSMakeSize(14, 14), ^(NSRect bounds)
-  {
-    NSBezierPath *cross = [NSBezierPath bezierPath];
-
-    [[NSColor secondaryLabelColor] setFill];
-    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1, 1, 12, 12)] fill];
-    [cross setLineWidth:1.4];
-    [cross setLineCapStyle:NSRoundLineCapStyle];
-    [cross moveToPoint:NSMakePoint(4.8, 4.8)];
-    [cross lineToPoint:NSMakePoint(9.2, 9.2)];
-    [cross moveToPoint:NSMakePoint(9.2, 4.8)];
-    [cross lineToPoint:NSMakePoint(4.8, 9.2)];
-    [[NSColor controlBackgroundColor] setStroke];
-    [cross stroke];
-  });
-}
-
 static NSButton *IconButton(NSRect frame, NSImage *image, NSString *toolTip, id target, SEL action)
 {
   NSButton *button = [[[NSButton alloc] initWithFrame:frame] autorelease];
@@ -1009,286 +989,6 @@ static NSButton *IconButton(NSRect frame, NSImage *image, NSString *toolTip, id 
   [button setAction:action];
   return button;
 }
-
-@interface PCIssueFilterField : NSView
-{
-  @public
-  NSMutableArray *tokens;       // of IssueToken dictionaries
-  NSMutableArray *tokenViews;
-  NSTextField    *textField;
-  NSButton       *clearButton;
-  id             target;        // not retained
-  SEL            action;
-}
-- (NSArray *)tokens;
-- (void)setTokens:(NSArray *)someTokens;
-- (void)addToken:(NSDictionary *)token;
-- (void)removeTokenAtIndex:(NSUInteger)index;
-- (NSString *)text;
-- (void)clear:(id)sender;
-@end
-
-/* A token: its title in a rounded box with a chevron; a click opens its
- * menu. */
-@interface PCIssueFilterTokenView : NSView
-{
-  @public
-  PCIssueFilterField *field;    // not retained
-  NSUInteger         index;
-  NSString           *title;
-}
-+ (NSDictionary *)titleAttributes;
-@end
-
-@implementation PCIssueFilterTokenView
-
-+ (NSDictionary *)titleAttributes
-{
-  return [NSDictionary dictionaryWithObjectsAndKeys:
-          [NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1], NSFontAttributeName,
-          [NSColor labelColor], NSForegroundColorAttributeName, nil];
-}
-
-- (void)dealloc
-{
-  [title release];
-  [super dealloc];
-}
-
-- (void)drawRect:(NSRect)rect
-{
-  NSRect       bounds = NSInsetRect([self bounds], 0.5, 0.5);
-  NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:3 yRadius:3];
-  NSBezierPath *chevron = [NSBezierPath bezierPath];
-  NSSize       size = [title sizeWithAttributes:[PCIssueFilterTokenView titleAttributes]];
-  CGFloat      right = NSMaxX(bounds) - 8;
-  CGFloat      middle = NSMidY(bounds);
-
-  [[[NSColor secondaryLabelColor] colorWithAlphaComponent:0.22] setFill];
-  [box fill];
-  [title drawAtPoint:NSMakePoint(5, floor(NSMidY(bounds) - size.height / 2))
-      withAttributes:[PCIssueFilterTokenView titleAttributes]];
-  [chevron setLineWidth:1.1];
-  [chevron setLineCapStyle:NSRoundLineCapStyle];
-  [chevron moveToPoint:NSMakePoint(right - 2.5, middle + 1.2)];
-  [chevron lineToPoint:NSMakePoint(right, middle - 1.3)];
-  [chevron lineToPoint:NSMakePoint(right + 2.5, middle + 1.2)];
-  [[NSColor secondaryLabelColor] setStroke];
-  [chevron stroke];
-}
-
-- (void)mouseDown:(NSEvent *)event
-{
-  NSDictionary *token = [[field tokens] objectAtIndex:index];
-  BOOL         exclude = [[token objectForKey:PCIssueTokenExclude] boolValue];
-  NSMenu       *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
-  NSMenuItem   *item;
-
-  item = [menu addItemWithTitle:@"Matching" action:@selector(_setTokenExclude:) keyEquivalent:@""];
-  [item setTarget:self]; [item setTag:0]; [item setState:exclude ? NSControlStateValueOff : NSControlStateValueOn];
-  item = [menu addItemWithTitle:@"Not Matching" action:@selector(_setTokenExclude:) keyEquivalent:@""];
-  [item setTarget:self]; [item setTag:1]; [item setState:exclude ? NSControlStateValueOn : NSControlStateValueOff];
-  [menu addItem:[NSMenuItem separatorItem]];
-  item = [menu addItemWithTitle:@"Remove" action:@selector(_removeToken:) keyEquivalent:@""];
-  [item setTarget:self];
-  [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, -2) inView:self];
-}
-
-- (void)_setTokenExclude:(NSMenuItem *)sender
-{
-  NSMutableDictionary *token = [[[[field tokens] objectAtIndex:index] mutableCopy] autorelease];
-  NSMutableArray      *changed = [[[field tokens] mutableCopy] autorelease];
-
-  [token setObject:[NSNumber numberWithBool:[sender tag] == 1] forKey:PCIssueTokenExclude];
-  [changed replaceObjectAtIndex:index withObject:token];
-  [field setTokens:changed];
-  [field->target performSelector:field->action withObject:field];
-}
-
-- (void)_removeToken:(id)sender
-{
-  [field removeTokenAtIndex:index];
-}
-
-- (BOOL)isFlipped
-{
-  return NO;
-}
-
-@end
-
-@implementation PCIssueFilterField
-
-- (id)initWithFrame:(NSRect)frame
-{
-  if ((self = [super initWithFrame:frame]))
-  {
-    tokens = [NSMutableArray new];
-    tokenViews = [NSMutableArray new];
-    textField = [[[NSTextField alloc] initWithFrame:NSMakeRect(6, 3, NSWidth(frame) - 12, 16)] autorelease];
-    [textField setBezeled:NO];
-    [textField setBordered:NO];
-    [textField setDrawsBackground:NO];
-    [textField setFocusRingType:NSFocusRingTypeNone];
-    [textField setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-    [[textField cell] setPlaceholderString:@"Filter"];
-    [[textField cell] setScrollable:YES];
-    [textField setDelegate:(id)self];
-    [self addSubview:textField];
-    clearButton = IconButton(NSMakeRect(NSWidth(frame) - 20, 4, 16, 16), ClearIcon(),
-                             @"Clear the filter", self, @selector(clear:));
-    [self addSubview:clearButton];
-    [self _layout];
-  }
-  return self;
-}
-
-- (void)dealloc
-{
-  [tokens release];
-  [tokenViews release];
-  [super dealloc];
-}
-
-- (NSArray *)tokens
-{
-  return tokens;
-}
-
-- (NSString *)text
-{
-  return [[textField stringValue] stringByTrimmingCharactersInSet:
-          [NSCharacterSet whitespaceCharacterSet]];
-}
-
-- (void)setTokens:(NSArray *)someTokens
-{
-  [tokens setArray:someTokens ?: [NSArray array]];
-  [self _layout];
-}
-
-- (void)addToken:(NSDictionary *)token
-{
-  [tokens addObject:token];
-  [self _layout];
-  [target performSelector:action withObject:self];
-}
-
-- (void)removeTokenAtIndex:(NSUInteger)index
-{
-  [tokens removeObjectAtIndex:index];
-  [self _layout];
-  [target performSelector:action withObject:self];
-}
-
-- (void)clear:(id)sender
-{
-  [tokens removeAllObjects];
-  [textField setStringValue:@""];
-  [self _layout];
-  [target performSelector:action withObject:self];
-}
-
-/* The tokens from the left, then the text field; the clear button at the
- * right while there is anything to clear. */
-- (void)_layout
-{
-  NSRect   bounds = [self bounds];
-  BOOL     empty = [tokens count] == 0 && [[textField stringValue] length] == 0;
-  CGFloat  right = NSMaxX(bounds) - (empty ? 6 : 22);
-  CGFloat  x = 4;
-  NSUInteger i;
-
-  [tokenViews makeObjectsPerformSelector:@selector(removeFromSuperview)];
-  [tokenViews removeAllObjects];
-  for (i = 0; i < [tokens count]; i++)
-  {
-    PCIssueFilterTokenView *view;
-    NSString               *title = IssueTokenTitle([tokens objectAtIndex:i]);
-    CGFloat                width = ceil([title sizeWithAttributes:[PCIssueFilterTokenView titleAttributes]].width) + 22;
-
-    view = [[[PCIssueFilterTokenView alloc] initWithFrame:
-             NSMakeRect(x, floor(NSMidY(bounds) - 8), width, 16)] autorelease];
-    view->field = self;
-    view->index = i;
-    view->title = [title copy];
-    [view setToolTip:[[[tokens objectAtIndex:i] objectForKey:PCIssueTokenExclude] boolValue]
-                     ? @"Hides the issues that match" : @"Shows only the issues that match"];
-    [self addSubview:view];
-    [tokenViews addObject:view];
-    x += width + 3;
-  }
-  [textField setFrame:NSMakeRect(x + 2, floor(NSMidY(bounds) - 8), MAX(right - x - 2, 30), 16)];
-  [[textField cell] setPlaceholderString:[tokens count] ? @"" : @"Filter"];
-  [clearButton setFrame:NSMakeRect(NSMaxX(bounds) - 19, floor(NSMidY(bounds) - 7), 14, 14)];
-  [clearButton setHidden:empty];
-  [self setNeedsDisplay:YES];
-}
-
-- (void)resizeSubviewsWithOldSize:(NSSize)oldSize
-{
-  [self _layout];
-}
-
-- (void)drawRect:(NSRect)rect
-{
-  NSRect       bounds = NSInsetRect([self bounds], 0.5, 0.5);
-  NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:bounds
-                                                      xRadius:NSHeight(bounds) / 2
-                                                      yRadius:NSHeight(bounds) / 2];
-
-  [[NSColor controlBackgroundColor] setFill];
-  [box fill];
-  [[[NSColor secondaryLabelColor] colorWithAlphaComponent:0.35] setStroke];
-  [box stroke];
-}
-
-- (void)mouseDown:(NSEvent *)event
-{
-  [[self window] makeFirstResponder:textField];
-}
-
-/* The text filters as it is typed; Return makes it a token, and Delete in
- * the empty field removes the last token. */
-- (void)_textChanged
-{
-  [self _layout];
-  [target performSelector:action withObject:self];
-}
-
-- (void)controlTextDidChange:(NSNotification *)notification
-{
-  [self _textChanged];
-}
-
-- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command
-{
-  if (command == @selector(insertNewline:))
-  {
-    NSString *text = [self text];
-
-    if ([text length])
-    {
-      [textField setStringValue:@""];
-      [self addToken:IssueToken(PCIssueTokenText, text, NO)];
-    }
-    return YES;
-  }
-  if (command == @selector(deleteBackward:) && [[textField stringValue] length] == 0 && [tokens count])
-  {
-    [self removeTokenAtIndex:[tokens count] - 1];
-    return YES;
-  }
-  if (command == @selector(cancelOperation:))
-  {
-    [textField setStringValue:@""];
-    [self _textChanged];
-    return YES;
-  }
-  return NO;
-}
-
-@end
 
 @implementation PCIssueNavigator
 
@@ -1308,12 +1008,41 @@ static NSButton *IconButton(NSRect frame, NSImage *image, NSString *toolTip, id 
                               self, @selector(showFilterMenu:));
     [filterButton setAutoresizingMask:NSViewMaxXMargin | NSViewMaxYMargin];
     [bar addSubview:filterButton];
-    filterField = [[[PCIssueFilterField alloc] initWithFrame:
+    /* Typed text filters as it is typed; Return makes it a token, whose
+     * menu (the delegate's) chooses whether it shows or hides what
+     * matches. */
+    filterField = [[[NSTokenField alloc] initWithFrame:
                     NSMakeRect(38, 6, NSWidth(bounds) - 90, 22)] autorelease];
-    filterField->target = self;
-    filterField->action = @selector(filterChanged:);
+    [filterField setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1]];
+    [[filterField cell] setControlSize:NSControlSizeSmall];
+    [filterField setTokenStyle:NSTokenStyleSquared];
+    [filterField setBezelStyle:NSTextFieldRoundedBezel];
+    [[filterField cell] setPlaceholderString:@"Filter"];
+    [[filterField cell] setWraps:NO];
+    [[filterField cell] setScrollable:YES];
+    [filterField setTokenizingCharacterSet:[NSCharacterSet characterSetWithCharactersInString:@""]];
+    [filterField setDelegate:(id)self];
     [filterField setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
-    [bar addSubview:filterField];
+#ifndef GNUSTEP
+    /* Cocoa draws the tokens of a hovered field as if they all fitted, and
+     * since macOS 14 views draw outside their bounds, so those that don't
+     * fit would cover the buttons. A view a little larger than the field,
+     * so its border stays whole, clips them. */
+    if (@available(macOS 14.0, *))
+    {
+      NSView *clip = [[[NSView alloc] initWithFrame:NSInsetRect([filterField frame], -2, -2)] autorelease];
+
+      [clip setClipsToBounds:YES];
+      [clip setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+      [filterField setFrame:NSOffsetRect([filterField bounds], 2, 2)];
+      [clip addSubview:filterField];
+      [bar addSubview:clip];
+    }
+    else
+#endif
+    {
+      [bar addSubview:filterField];
+    }
     errorsOnlyButton = IconButton(NSMakeRect(NSWidth(bounds) - 46, 9, 18, 16), ErrorsOnlyIcon(NO),
                                   @"Show only errors", self, @selector(filterChanged:));
 #ifdef GNUSTEP
@@ -1359,7 +1088,7 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
       [tokens addObject:token];
     }
   }
-  [filterField setTokens:tokens];
+  [filterField setObjectValue:tokens];
   [errorsOnlyButton setState:[[filter objectForKey:@"ErrorsOnly"] boolValue]
                              ? NSControlStateValueOn : NSControlStateValueOff];
 }
@@ -1370,7 +1099,7 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
   NSMutableDictionary *filters = [NSMutableDictionary dictionaryWithDictionary:
                                   [defaults dictionaryForKey:PCIssueFiltersKey] ?: @{}];
   BOOL                errorsOnly = [errorsOnlyButton state] == NSControlStateValueOn;
-  NSArray             *tokens = [filterField tokens];
+  NSArray             *tokens = [self _filterTokens];
 
   if ([project projectPath] != nil)
   {
@@ -1390,7 +1119,7 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
 
 - (BOOL)_isFiltering
 {
-  return [[filterField tokens] count] > 0 || [[filterField text] length] > 0
+  return [[self _filterTokens] count] > 0 || [[self _filterText] length] > 0
     || [errorsOnlyButton state] == NSControlStateValueOn;
 }
 
@@ -1399,7 +1128,7 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
  * ≠ tokens. */
 - (BOOL)_showsIssue:(NSDictionary *)issue
 {
-  NSString *text = [filterField text];
+  NSString *text = [self _filterText];
 
   if ([errorsOnlyButton state] == NSControlStateValueOn
       && ![[issue objectForKey:@"Type"] isEqualToString:@"error"])
@@ -1410,7 +1139,7 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
   {
     return NO;
   }
-  for (NSDictionary *token in [filterField tokens])
+  for (NSDictionary *token in [self _filterTokens])
   {
     if (IssueMatchesToken(issue, token) == [[token objectForKey:PCIssueTokenExclude] boolValue])
     {
@@ -1465,7 +1194,7 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
   {
     NSDictionary *token = [each representedObject];
 
-    for (NSDictionary *used in [filterField tokens])
+    for (NSDictionary *used in [self _filterTokens])
     {
       if (token && [[used objectForKey:PCIssueTokenKind] isEqual:[token objectForKey:PCIssueTokenKind]]
           && [[used objectForKey:PCIssueTokenValue] isEqual:[token objectForKey:PCIssueTokenValue]])
@@ -1479,9 +1208,9 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
 
 - (void)_toggleFilterToken:(NSMenuItem *)sender
 {
-  NSDictionary *token = [sender representedObject];
-  NSArray      *tokens = [filterField tokens];
-  NSUInteger   i;
+  NSDictionary   *token = [sender representedObject];
+  NSMutableArray *tokens = [[[self _filterTokens] mutableCopy] autorelease];
+  NSUInteger     i;
 
   for (i = 0; i < [tokens count]; i++)
   {
@@ -1490,17 +1219,211 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
     if ([[used objectForKey:PCIssueTokenKind] isEqual:[token objectForKey:PCIssueTokenKind]]
         && [[used objectForKey:PCIssueTokenValue] isEqual:[token objectForKey:PCIssueTokenValue]])
     {
-      [filterField removeTokenAtIndex:i];
+      [tokens removeObjectAtIndex:i];
+      [self _setFilterTokens:tokens];
       return;
     }
   }
-  [filterField addToken:token];
+  [tokens addObject:token];
+  [self _setFilterTokens:tokens];
 }
 
 - (void)_clearFilter:(id)sender
 {
   [errorsOnlyButton setState:NSControlStateValueOff];
-  [filterField clear:sender];
+  [self _setFilterTokens:[NSArray array]];
+}
+
+/* The tokens of the filter field, and the text typed after them. While
+ * the field is edited, both come from the field editor, whose tokens are
+ * attachments: the field's value would make the text a token. */
+- (void)_readFilterTokens:(NSArray **)tokens text:(NSString **)text
+{
+  NSText         *editor = [filterField currentEditor];
+  NSMutableArray *found = [NSMutableArray array];
+  NSMutableString *typed = [NSMutableString string];
+
+  if ([editor isKindOfClass:[NSTextView class]])
+  {
+    NSTextStorage *storage = [(NSTextView *)editor textStorage];
+    NSString      *string = [storage string];
+    NSUInteger    i;
+
+    for (i = 0; i < [string length]; i++)
+    {
+      unichar c = [string characterAtIndex:i];
+
+      if (c == NSAttachmentCharacter)
+      {
+        NSTextAttachment *attachment = [storage attribute:NSAttachmentAttributeName
+                                                  atIndex:i
+                                           effectiveRange:NULL];
+        id               cell = [attachment attachmentCell];
+
+        if ([cell isKindOfClass:[NSCell class]]
+            && [[cell representedObject] isKindOfClass:[NSDictionary class]])
+        {
+          [found addObject:[cell representedObject]];
+        }
+      }
+      else
+      {
+        [typed appendFormat:@"%C", c];
+      }
+    }
+  }
+  else
+  {
+    for (id token in [filterField objectValue])
+    {
+      if ([token isKindOfClass:[NSDictionary class]])
+      {
+        [found addObject:token];
+      }
+    }
+  }
+  if (tokens)
+  {
+    *tokens = found;
+  }
+  if (text)
+  {
+    *text = [typed stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  }
+}
+
+- (NSArray *)_filterTokens
+{
+  NSArray *tokens;
+
+  [self _readFilterTokens:&tokens text:NULL];
+  return tokens;
+}
+
+- (NSString *)_filterText
+{
+  NSString *text;
+
+  [self _readFilterTokens:NULL text:&text];
+  return text;
+}
+
+- (void)_setFilterTokens:(NSArray *)tokens
+{
+  [filterField setObjectValue:tokens];
+  [self filterChanged:filterField];
+}
+
+// NSTokenFieldDelegate: the filter field's tokens are IssueToken
+// dictionaries.
+
+- (NSString *)tokenField:(NSTokenField *)tokenField displayStringForRepresentedObject:(id)object
+{
+  return [object isKindOfClass:[NSDictionary class]] ? IssueTokenTitle(object) : [object description];
+}
+
+- (NSString *)tokenField:(NSTokenField *)tokenField editingStringForRepresentedObject:(id)object
+{
+  return [object isKindOfClass:[NSDictionary class]] ? [object objectForKey:PCIssueTokenValue] : object;
+}
+
+- (id)tokenField:(NSTokenField *)tokenField representedObjectForEditingString:(NSString *)string
+{
+  return IssueToken(PCIssueTokenText, string, NO);
+}
+
+- (BOOL)tokenField:(NSTokenField *)tokenField hasMenuForRepresentedObject:(id)object
+{
+  return [object isKindOfClass:[NSDictionary class]];
+}
+
+/* Whether the token shows only what matches, or hides it; and Remove. */
+- (NSMenu *)tokenField:(NSTokenField *)tokenField menuForRepresentedObject:(id)object
+{
+  NSMenu     *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  BOOL       exclude = [[object objectForKey:PCIssueTokenExclude] boolValue];
+  NSMenuItem *item;
+
+  item = [menu addItemWithTitle:@"Matching" action:@selector(_setTokenExclude:) keyEquivalent:@""];
+  [item setTarget:self];
+  [item setTag:0];
+  [item setRepresentedObject:object];
+  [item setState:exclude ? NSControlStateValueOff : NSControlStateValueOn];
+  item = [menu addItemWithTitle:@"Not Matching" action:@selector(_setTokenExclude:) keyEquivalent:@""];
+  [item setTarget:self];
+  [item setTag:1];
+  [item setRepresentedObject:object];
+  [item setState:exclude ? NSControlStateValueOn : NSControlStateValueOff];
+  [menu addItem:[NSMenuItem separatorItem]];
+  item = [menu addItemWithTitle:@"Remove" action:@selector(_removeToken:) keyEquivalent:@""];
+  [item setTarget:self];
+  [item setRepresentedObject:object];
+  return menu;
+}
+
+- (NSUInteger)_indexOfToken:(id)token in:(NSArray *)tokens
+{
+  NSUInteger index = [tokens indexOfObjectIdenticalTo:token];
+
+  return index != NSNotFound ? index : [tokens indexOfObject:token];
+}
+
+- (void)_setTokenExclude:(NSMenuItem *)sender
+{
+  NSMutableArray      *tokens = [[[self _filterTokens] mutableCopy] autorelease];
+  NSUInteger          index = [self _indexOfToken:[sender representedObject] in:tokens];
+  NSMutableDictionary *token;
+
+  if (index == NSNotFound)
+  {
+    return;
+  }
+  token = [[[tokens objectAtIndex:index] mutableCopy] autorelease];
+  [token setObject:[NSNumber numberWithBool:[sender tag] == 1] forKey:PCIssueTokenExclude];
+  [tokens replaceObjectAtIndex:index withObject:token];
+  [self _setFilterTokens:tokens];
+}
+
+- (void)_removeToken:(NSMenuItem *)sender
+{
+  NSMutableArray *tokens = [[[self _filterTokens] mutableCopy] autorelease];
+  NSUInteger     index = [self _indexOfToken:[sender representedObject] in:tokens];
+
+  if (index != NSNotFound)
+  {
+    [tokens removeObjectAtIndex:index];
+    [self _setFilterTokens:tokens];
+  }
+}
+
+/* The text filters as it is typed, and so do the tokens Return makes of
+ * it. */
+- (void)controlTextDidChange:(NSNotification *)notification
+{
+  [self filterChanged:filterField];
+}
+
+/* Escape clears the text being typed, and keeps the tokens. */
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command
+{
+  if (command == @selector(cancelOperation:))
+  {
+    NSTextStorage *storage = [textView textStorage];
+    NSString      *string = [storage string];
+    NSUInteger    i = [string length];
+
+    while (i-- > 0)
+    {
+      if ([string characterAtIndex:i] != NSAttachmentCharacter)
+      {
+        [storage deleteCharactersInRange:NSMakeRange(i, 1)];
+      }
+    }
+    [textView setSelectedRange:NSMakeRange([storage length], 0)];
+    [self filterChanged:filterField];
+    return YES;
+  }
+  return NO;
 }
 
 - (void)builderDidChange:(NSNotification *)notification

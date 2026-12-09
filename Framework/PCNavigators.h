@@ -91,17 +91,13 @@ void PCMakeSourceList(NSTableView *table, NSScrollView *scrollView);
 
 /* Errors and warnings of the last build, by file, like Xcode's issue
  * navigator. */
-/* The Issues navigator's filter field: tokens, then the text being typed
- * (PCNavigators.m). */
-@class PCIssueFilterField;
-
 @interface PCIssueNavigator : PCNavigator
 {
   id                 builder;          // not retained
   NSButton           *logButton;
   NSButton           *filterButton;
   NSButton           *errorsOnlyButton;
-  PCIssueFilterField *filterField;
+  NSTokenField       *filterField;      // tokens, then the text being typed
   CGFloat            issueTextWidth;   // of an issue row's text, as laid out
   BOOL               heightsNeedUpdate;
 }
