@@ -607,6 +607,7 @@ class Build:
         self.projects = {}
         self.ordered = []
         self.visiting = set()
+        self.requirements = {}
         self.load(args.project)
         self.root = self.projects[args.project.resolve()]
         names = args.target or [self.choose_target()]
@@ -658,20 +659,41 @@ class Build:
         if key in self.visiting:
             raise ValueError('Cyclic PBX target dependencies')
         self.visiting.add(key)
+        requirements = []
         for depid in project.objects[ref].get('dependencies', []):
             dep = project.objects[depid]
             if dep.get('target'):
-                self.visit(project, dep['target'])
+                requirements.append((project, dep['target']))
             elif dep.get('targetProxy'):
                 proxy = project.objects[dep['targetProxy']]
                 child = self.load(project.paths[proxy['containerPortal']])
-                self.visit(child, proxy['remoteGlobalIDString'])
+                requirements.append((child, proxy['remoteGlobalIDString']))
         for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase'):
             dependency = self.dependency(project, fileid)
             if dependency:
-                self.visit(*dependency)
+                requirements.append(dependency)
+        for requirement in requirements:
+            self.visit(*requirement)
+        self.requirements[key] = requirements
         self.visiting.remove(key)
         self.ordered.append(key)
+
+    def closure(self, key):
+        """The target and every target it depends on, directly or not, in
+        build order. A tool it depends on is built on its own: it is
+        listed, but not what the tool depends on."""
+        result = []
+        pending = [key]
+        while pending:
+            current = pending.pop()
+            if current not in result:
+                result.append(current)
+                if current == key or not self.is_tool(*current):
+                    pending += self.requirements.get(current, [])
+        return [target for target in self.ordered if target in result]
+
+    def is_tool(self, project, ref):
+        return project.objects[ref].get('productType') == 'com.apple.product-type.tool'
 
     def name(self, project, ref):
         settings = project.settings(ref)
@@ -765,7 +787,10 @@ class Build:
             if path.exists():
                 common += ['-I' + str(path)]
         for value in words(settings.get('GCC_PREPROCESSOR_DEFINITIONS', [])):
-            common += ['-D' + project.expand(value, ref, settings)]
+            # As Xcode does: a setting that names others is split after
+            # they are put in, as in $(GCC_PREPROCESSOR_DEFINITIONS_COMMON).
+            expanded = project.expand(value, ref, settings)
+            common += ['-D' + definition for definition in (words(expanded) if expanded != value else [value])]
         if settings.get('ENABLE_NS_ASSERTIONS') == 'NO':
             common += ['-DNS_BLOCK_ASSERTIONS']
         sdk_flags = self.sdk.compiler_flags() if self.sdk else []
@@ -942,6 +967,66 @@ class Build:
         print(f'warning: the app icon set {name} is not in an asset catalog of the target', file=sys.stderr)
         return None
 
+    def external_libraries(self, targets, libs):
+        """Adds the libraries that the targets' Link Binary With Libraries
+        phases name to libs."""
+        # Native SDK frameworks are supplied by GNUstep; local products are
+        # compiled above. Unknown external libraries must not disappear silently.
+        for p, r in targets:
+            for fileid, _ in p.files(r, 'PBXFrameworksBuildPhase'):
+                file = p.objects[fileid]
+                stem = Path(file.get('path', '')).stem
+                if stem in self.replacements:
+                    print(f'note: {stem}: {self.replacements[stem]}', file=sys.stderr)
+                elif self.dependency(p, fileid) or stem in ('Cocoa', 'Foundation', 'AppKit'):
+                    continue
+                elif stem in ('CoreFoundation', 'CoreGraphics', 'QuartzCore', 'OpenGL', 'libGL', 'libEGL'):
+                    library = {
+                        'CoreFoundation': '-lgnustep-corebase',
+                        'CoreGraphics': '-lopal',
+                        'QuartzCore': '-lQuartzCore',
+                        'OpenGL': '-lGL',
+                        'libGL': '-lGL',
+                        'libEGL': '-lEGL',
+                    }[stem]
+                    if library not in libs:
+                        libs.append(library)
+                else:
+                    raise ValueError(f'Unsupported external library: {file.get("path")}')
+            for phaseid in p.objects[r].get('buildPhases', []):
+                phase = p.objects[phaseid]
+                if phase['isa'] == 'PBXShellScriptBuildPhase':
+                    script = phase.get('shellScript', '')
+                    if 'signing' in script or 'codesign' in script:
+                        print('note: Apple code-signing phase is not used by GNUstep', file=sys.stderr)
+                    else:
+                        raise ValueError('Shell build phases are not supported by the native compiler')
+
+    def link_tool(self, tool, target_objects, archives, destination):
+        """Links a command-line tool that a target depends on, as Sparkle's
+        Autoupdate, and puts it in the application bundle beside the
+        application's executable, where NSBundle finds an auxiliary
+        executable."""
+        project, ref = tool
+        name = self.name(project, ref)
+        executable = self.directory(project, ref) / (name + ('.exe' if WINDOWS else ''))
+        objects = target_objects[tool]
+        tool_archives = [archives[target] for target in self.closure(tool) if target in archives]
+        archive_flags = ['-Wl,--whole-archive', *map(str, tool_archives), '-Wl,--no-whole-archive'] if tool_archives else []
+        libs = words(output(['gnustep-config', '--base-libs']))
+        folders = [Path(flag[2:]) for flag in libs if flag.startswith('-L')]
+        if '-ldispatch' not in libs and any((folder / lib).exists() for folder in folders for lib in ('libdispatch.so', 'libdispatch.a')):
+            libs.append('-ldispatch')
+        self.external_libraries(self.closure(tool), libs)
+        command = [os.environ.get('CXX', 'clang++'), *map(str, objects), *archive_flags, '-o', str(executable), *libs]
+        signature = executable.with_suffix('.link-command')
+        key = shlex.join(command)
+        inputs = [*objects, *tool_archives]
+        if not executable.exists() or not signature.exists() or signature.read_text() != key or any(p.stat().st_mtime_ns > executable.stat().st_mtime_ns for p in inputs):
+            subprocess.run(command, check=True)
+            signature.write_text(key)
+        shutil.copy2(executable, destination / executable.name)
+
     def build(self):
         include = self.prepare_headers()
         target_objects = {(p, r): self.compile_target(p, r, include) for p, r in self.ordered}
@@ -950,9 +1035,9 @@ class Build:
             swift = [entry for entry in self.commands if entry[1] in self.swift_objects]
             list(pool.map(self.compile_one, swift))
             list(pool.map(self.compile_one, [entry for entry in self.commands if entry not in swift]))
-        archives = []
+        archives = {}
         for project, ref in self.ordered:
-            if (project, ref) == self.selected:
+            if (project, ref) == self.selected or self.is_tool(project, ref):
                 continue
             members = [obj for obj in target_objects[project, ref] if obj not in self.swift_objects]
             if not members:
@@ -965,7 +1050,7 @@ class Build:
                 archive.unlink(missing_ok=True)
                 subprocess.run(archive_command, check=True)
                 signature.write_text(key)
-            archives.append(archive)
+            archives[project, ref] = archive
         project, ref = self.selected
         settings = project.settings(ref)
         executable = self.executable()
@@ -1026,36 +1111,12 @@ class Build:
             libs.append('-lopal')
         if self.sdk:
             libs += self.sdk.link_flags()
-        # Native SDK frameworks are supplied by GNUstep; local products are
-        # compiled above. Unknown external libraries must not disappear silently.
-        for p, r in self.ordered:
-            for fileid, _ in p.files(r, 'PBXFrameworksBuildPhase'):
-                file = p.objects[fileid]
-                stem = Path(file.get('path', '')).stem
-                if stem in self.replacements:
-                    print(f'note: {stem}: {self.replacements[stem]}', file=sys.stderr)
-                elif self.dependency(p, fileid) or stem in ('Cocoa', 'Foundation', 'AppKit'):
-                    continue
-                elif stem in ('CoreGraphics', 'QuartzCore', 'OpenGL', 'libGL', 'libEGL'):
-                    library = {
-                        'CoreGraphics': '-lopal',
-                        'QuartzCore': '-lQuartzCore',
-                        'OpenGL': '-lGL',
-                        'libGL': '-lGL',
-                        'libEGL': '-lEGL',
-                    }[stem]
-                    if library not in libs:
-                        libs.append(library)
-                else:
-                    raise ValueError(f'Unsupported external library: {file.get("path")}')
-            for phaseid in p.objects[r].get('buildPhases', []):
-                phase = p.objects[phaseid]
-                if phase['isa'] == 'PBXShellScriptBuildPhase':
-                    script = phase.get('shellScript', '')
-                    if 'signing' in script or 'codesign' in script:
-                        print('note: Apple code-signing phase is not used by GNUstep', file=sys.stderr)
-                    else:
-                        raise ValueError('Shell build phases are not supported by the native compiler')
+        app_targets = self.closure(self.selected)
+        self.external_libraries(app_targets, libs)
+        tools = [target for target in app_targets if target != self.selected and self.is_tool(*target)]
+        for tool in tools:
+            self.link_tool(tool, target_objects, archives, executable.parent)
+        archives = [archives[target] for target in app_targets if target in archives]
         objects = list(target_objects[self.selected])
         objects += sorted(self.swift_objects.difference(objects))
         archive_flags = ['-Wl,--whole-archive', *map(str, archives), '-Wl,--no-whole-archive'] if archives else []
