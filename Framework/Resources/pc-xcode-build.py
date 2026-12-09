@@ -576,6 +576,9 @@ class Project:
                     yield child, entry.get('settings', {})
 
 
+FRAMEWORK_TYPES = ('com.apple.product-type.framework', 'com.apple.product-type.framework.static')
+
+
 class Build:
     def __init__(self, args):
         self.args = args
@@ -717,7 +720,38 @@ class Build:
                             continue
                         dest.unlink()
                     dest.symlink_to(path.resolve())
+        self.write_module_map(include)
         return include
+
+    def module_name(self, project, ref):
+        """The target's module name, as Swift imports it (PRODUCT_MODULE_NAME)."""
+        settings = project.settings(ref)
+        name = project.expand(settings.get('PRODUCT_MODULE_NAME', self.name(project, ref)), ref, settings)
+        name = re.sub(r'[^A-Za-z0-9_]', '_', name)
+        return '_' + name if not name or name[0].isdigit() else name
+
+    def write_module_map(self, include):
+        """A Clang module of each framework target's headers in
+        include/module.modulemap, as Xcode makes for a framework, so that
+        Swift can import it: its umbrella header <Module>.h, else the
+        headers its Headers phase makes public."""
+        modules = []
+        for project, ref in self.ordered:
+            if project.objects[ref].get('productType') not in FRAMEWORK_TYPES:
+                continue
+            name = self.module_name(project, ref)
+            folder = self.name(project, ref)
+            if (include / folder / (name + '.h')).is_file():
+                lines = [f'  umbrella header "{folder}/{name}.h"', '  export *', '  module * { export * }']
+            else:
+                public = sorted({project.paths[fileid].name for fileid, settings in project.files(ref, 'PBXHeadersBuildPhase')
+                                 if fileid in project.paths and 'Public' in settings.get('ATTRIBUTES', [])})
+                if not public:
+                    continue
+                lines = [f'  header "{folder}/{header}"' for header in public] + ['  export *']
+            modules.append('module ' + name + ' {\n' + '\n'.join(lines) + '\n}\n')
+        if modules:
+            (include / 'module.modulemap').write_text(''.join(modules))
 
     def compile_target(self, project, ref, include):
         settings = project.settings(ref)
@@ -752,10 +786,7 @@ class Build:
         # <Module>-Swift.h, which the target's own sources can import.
         swift_header = None
         if any(source.suffix == '.swift' for source, _ in entries):
-            module_name = project.expand(settings.get('PRODUCT_MODULE_NAME', self.name(project, ref)), ref, settings)
-            module_name = re.sub(r'[^A-Za-z0-9_]', '_', module_name)
-            if not module_name or module_name[0].isdigit():
-                module_name = '_' + module_name
+            module_name = self.module_name(project, ref)
             swift_header = directory / 'SwiftHeader' / (module_name + '-Swift.h')
         objects = []
         swift_sources = []

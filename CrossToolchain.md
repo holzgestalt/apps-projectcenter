@@ -122,7 +122,10 @@ Archive uses the installed compiler for Swift files in Xcode source phases. As i
 it compiles them first and writes their Objective-C interface to `<Module>-Swift.h`,
 which the target's Objective-C files can import. With stock Swift that header holds only
 `@_cdecl` functions; Swift classes and their `@objc` members appear in it only with the
-interop compiler below.
+interop compiler below. Swift files can import the project's framework targets
+(`import GlyphsCore`): the build's `Headers/module.modulemap` has a module for each,
+made of its umbrella header `<Module>.h`, or else of the headers its Headers phase makes
+public. A framework's own `MODULEMAP_FILE` isn't used.
 An existing GNUmakefile can use `$SWIFTC` from the toolchain's `GNUstep.sh`.
 
 ### Swift with Objective-C interop for GNUstep

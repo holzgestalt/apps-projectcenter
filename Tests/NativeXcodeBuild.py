@@ -39,6 +39,7 @@ int main(void) { @autoreleasepool {
     for name, value in [('Original', 'original'), ('Added', 'added')]:
         (root / (name + '.m')).write_text('#import <Foundation/Foundation.h>\n#if __has_feature(objc_arc)\n#error Per-file ARC override ignored\n#endif\nNSString *Message(void) { return @"' + value + '"; }\n')
     (library.parent / 'Dependency.c').write_text('int DependencyValue(void) { return 42; }\n')
+    (library.parent / 'Library.h').write_text('int DependencyValue(void);\n')
     def config(name):
         return {'isa': 'XCBuildConfiguration', 'name': name, 'baseConfigurationReference': 'SETTINGS', 'buildSettings': {'PRODUCT_NAME': '$(TARGET_NAME)', 'SUPPORTED_PLATFORMS': 'gnustep', 'INFOPLIST_KEY_CFBundleIconFile': 'icon.png', 'INFOPLIST_FILE': 'Info.plist'}}
     objects = {
@@ -60,8 +61,11 @@ int main(void) { @autoreleasepool {
         objects[key+'_BUILD'] = {'isa':'PBXBuildFile','fileRef':key,'settings':{'COMPILER_FLAGS':'-fno-objc-arc'} if key in ('ORIGINAL','ADDED') else {}}
     dep = {
       'PROJECT': {'isa':'PBXProject','mainGroup':'GROUP','targets':['LIB'],'buildConfigurationList':'CONFIGS'},
-      'GROUP': {'isa':'PBXGroup','children':['SOURCE']},
-      'LIB': {'isa':'PBXNativeTarget','name':'Library','productType':'com.apple.product-type.framework','productReference':'LIB_PRODUCT','buildConfigurationList':'CONFIGS','buildPhases':['SOURCES']},
+      'GROUP': {'isa':'PBXGroup','children':['SOURCE','HEADER']},
+      'LIB': {'isa':'PBXNativeTarget','name':'Library','productType':'com.apple.product-type.framework','productReference':'LIB_PRODUCT','buildConfigurationList':'CONFIGS','buildPhases':['HEADERS','SOURCES']},
+      'HEADER': {'isa':'PBXFileReference','path':'Library.h','sourceTree':'<group>'},
+      'HEADER_BUILD': {'isa':'PBXBuildFile','fileRef':'HEADER','settings':{'ATTRIBUTES':['Public']}},
+      'HEADERS': {'isa':'PBXHeadersBuildPhase','files':['HEADER_BUILD']},
       'LIB_PRODUCT': {'isa':'PBXFileReference','path':'Library.framework','sourceTree':'BUILT_PRODUCTS_DIR'},
       'SOURCE': {'isa':'PBXFileReference','path':'Dependency.c','sourceTree':'<group>'},
       'SOURCE_BUILD': {'isa':'PBXBuildFile','fileRef':'SOURCE'},
@@ -103,6 +107,9 @@ int main(void) { @autoreleasepool {
         if result.returncode: raise AssertionError(result.stdout)
     build()
     assert subprocess.check_output([executable],text=True).strip()=='original'
+    # Swift imports a framework target as the module its umbrella header makes.
+    module_map=(Path(plan['build_directory'])/'Headers/module.modulemap').read_text()
+    assert 'module Library {\n  umbrella header "Library/Library.h"' in module_map, module_map
     resources = executable.parent/'Resources'
     assert (resources/'icon.png').read_bytes() == b'fixture-raster-resource'
     info = plistlib.loads((resources/'Info-gnustep.plist').read_bytes())
@@ -135,4 +142,4 @@ int main(void) { @autoreleasepool {
     build(['--action','clean'])
     assert not executable.exists() and release.exists(),'Clean affected another configuration'
     assert not (root/'GNUstep/ProjectCenter.plist').exists()
-print('PASS built-in PBX compiler: native target selection, raster assets, bundle settings, source membership, external project product, xcconfig, ARC overrides, GNUstep options, resources, concurrent/incremental build, configuration, clean; no makefile/script/sidecar required')
+print('PASS built-in PBX compiler: native target selection, raster assets, bundle settings, source membership, external project product, framework module map, xcconfig, ARC overrides, GNUstep options, resources, concurrent/incremental build, configuration, clean; no makefile/script/sidecar required')
