@@ -224,19 +224,21 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   [logOutput setRichText:NO];
   [logOutput setEditable:NO];
   [logOutput setSelectable:YES];
-  [logOutput setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
   [logOutput setBackgroundColor:[NSColor textBackgroundColor]];
   [logOutput setTextColor:[NSColor textColor]];
   [logOutput setFont:[NSFont userFixedPitchFontOfSize:11.0]];
+  /* A scrolling text view: as wide as the scroll view, as tall as its
+   * text. A container that tracked the view's height would keep the view
+   * from growing, and the log would stay at its top. */
+  [logOutput setAutoresizingMask:NSViewWidthSizable];
   [[logOutput textContainer] setWidthTracksTextView:YES];
-  [[logOutput textContainer] setHeightTracksTextView:YES];
+  [[logOutput textContainer] setHeightTracksTextView:NO];
   [logOutput setHorizontallyResizable:NO];
   [logOutput setVerticallyResizable:YES];
   [logOutput setMinSize:NSMakeSize(0, 0)];
   [logOutput setMaxSize:NSMakeSize(1E7, 1E7)];
   [[logOutput textContainer] setContainerSize:
    NSMakeSize ([logOutput frame].size.width, 1e7)];
-  [[logOutput textContainer] setWidthTracksTextView:YES];
 
   [logScroll setDocumentView:logOutput];
   RELEASE(logOutput);
@@ -1511,11 +1513,19 @@ static NSString *IssueFile(NSString *path, NSString *folder)
                              : logString];
 }
 
+/* Follows the output while its end is in view, as Xcode does; a log
+ * scrolled up to read stays where it is. */
 - (void)appendToLog:(NSString *)string
 {
+  NSRect visible = [[logOutput enclosingScrollView] documentVisibleRect];
+  BOOL   atEnd = NSMaxY(visible) >= NSHeight([logOutput frame]) - 16;
+
   [logOutput replaceCharactersInRange:
    NSMakeRange([[logOutput string] length], 0) withString:string];
-  [logOutput scrollRangeToVisible:NSMakeRange([[logOutput string] length], 0)];
+  if (atEnd)
+  {
+    [logOutput scrollRangeToVisible:NSMakeRange([[logOutput string] length], 0)];
+  }
   [logOutput setNeedsDisplay:YES];
 }
 
