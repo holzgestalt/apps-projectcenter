@@ -22,6 +22,28 @@
 
 #import <ProjectCenter/PCLogController.h>
 
+/* A message color: the one given in a light appearance, the lighter one in
+ * a dark one (macOS's dark mode). GNUstep themes have no dark appearance. */
+static NSColor *PCLogColor(CGFloat r, CGFloat g, CGFloat b,
+                           CGFloat darkR, CGFloat darkG, CGFloat darkB)
+{
+  NSColor *light = [NSColor colorWithCalibratedRed:r green:g blue:b alpha:1.0];
+#ifndef GNUSTEP
+  NSColor *dark = [NSColor colorWithCalibratedRed:darkR green:darkG blue:darkB alpha:1.0];
+
+  return [NSColor colorWithName:nil
+                dynamicProvider:^NSColor *(NSAppearance *appearance) {
+    NSAppearanceName name = [appearance bestMatchFromAppearancesWithNames:
+                             [NSArray arrayWithObjects:NSAppearanceNameAqua,
+                              NSAppearanceNameDarkAqua, nil]];
+
+    return [name isEqualToString:NSAppearanceNameDarkAqua] ? dark : light;
+  }];
+#else
+  return light;
+#endif
+}
+
 void
 PCLog(id sender, int tag, NSString* format, va_list args)
 {
@@ -152,26 +174,22 @@ static PCLogController *_logCtrllr = nil;
   switch (tag)
   {
     case INFO:
-      [textAttributes
-       setObject:[NSColor colorWithDeviceRed:.0 green:.0 blue:.0 alpha:1.0]
-       forKey:NSForegroundColorAttributeName];
+      [textAttributes setObject:[NSColor textColor]
+                         forKey:NSForegroundColorAttributeName];
       break;
     case STATUS:
-      [textAttributes
-       setObject:[NSColor colorWithDeviceRed:.0 green:.35 blue:.0 alpha:1.0]
-       forKey:NSForegroundColorAttributeName];
+      [textAttributes setObject:PCLogColor(.0, .35, .0, .40, .80, .45)
+                         forKey:NSForegroundColorAttributeName];
       break;
 
     case WARNING:
-      [textAttributes
-       setObject:[NSColor colorWithDeviceRed:.56 green:.45 blue:.0 alpha:1.0]
-       forKey:NSForegroundColorAttributeName];
+      [textAttributes setObject:PCLogColor(.56, .45, .0, .95, .80, .30)
+                         forKey:NSForegroundColorAttributeName];
       break;
 
     case ERROR:
-      [textAttributes
-       setObject:[NSColor colorWithDeviceRed:.63 green:.0 blue:.0 alpha:1.0]
-       forKey:NSForegroundColorAttributeName];
+      [textAttributes setObject:PCLogColor(.63, .0, .0, 1.0, .45, .42)
+                         forKey:NSForegroundColorAttributeName];
       break;
 
     default:
