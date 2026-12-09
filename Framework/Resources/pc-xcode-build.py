@@ -1016,6 +1016,11 @@ class Build:
         folders = [Path(flag[2:]) for flag in libs if flag.startswith('-L')]
         if '-ldispatch' not in libs and any((folder / name).exists() for folder in folders for name in ('libdispatch.so', 'libdispatch.a')):
             libs.append('-ldispatch')
+        # AppKit links CoreGraphics on macOS, and GNUstep's AppKit.h brings in
+        # Opal's headers where it is installed, so CGRectZero and the like
+        # need libopal even when the target doesn't list CoreGraphics.
+        if '-lopal' not in libs and any((folder / name).exists() for folder in folders for name in ('libopal.so', 'libopal.a')):
+            libs.append('-lopal')
         if self.sdk:
             libs += self.sdk.link_flags()
         # Native SDK frameworks are supplied by GNUstep; local products are
