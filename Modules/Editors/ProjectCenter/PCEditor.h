@@ -143,6 +143,7 @@
 - (void)_createWindow;
 - (void)_createInternalView;
 - (PCEditorView *)_createEditorViewWithFrame:(NSRect)fr;
+- (void)_applyColorsToView:(PCEditorView *)view;
 // Edit → Show Invisibles (the EditorShowInvisibles preference)
 - (void)setShowsInvisibles:(BOOL)flag;
 // The editor of file, opened in the project window (or this editor)

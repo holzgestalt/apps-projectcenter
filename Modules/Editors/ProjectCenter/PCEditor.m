@@ -91,6 +91,29 @@
    [_intEditorView enclosingScrollView]];
   [_extEditorView setShowsInvisibles:[self _showsInvisibles]];
   [_intEditorView setShowsInvisibles:[self _showsInvisibles]];
+  [self _applyColorsToView:_extEditorView];
+  [self _applyColorsToView:_intEditorView];
+}
+
+/* The background and selection colors of Preferences (the system's when none
+ * is chosen). The text color is set when the view is made. */
+- (void)_applyColorsToView:(PCEditorView *)view
+{
+  id <PCPreferences> prefs = [[_editorManager projectManager] prefController];
+
+  if (view == nil)
+  {
+    return;
+  }
+  if (_isEditable)
+  {
+    ASSIGN(textBackgroundColor, PCEditorFSCColor(prefs, EditorBackgroundColor));
+  }
+  [view setBackgroundColor:textBackgroundColor];
+  /* Only the background: selected text keeps its own (syntax) colors. */
+  [view setSelectedTextAttributes:
+        [NSDictionary dictionaryWithObject:PCEditorFSCColor(prefs, EditorSelectionColor)
+                                    forKey:NSBackgroundColorAttributeName]];
 }
 
 /* Edit → Show Invisibles: a preference, so every editor follows it. */
@@ -546,10 +569,6 @@
   PCEditorView       *ev = nil;
   NSTextContainer    *tc = nil;
   NSLayoutManager    *lm = nil;
-  NSColor            *bSelCol = nil;
-  NSColor            *tSelCol = nil;
-  id <PCPreferences>  prefs;
-  NSDictionary       *selAttributes;
 
   /*
    * setting up the objects needed to manage the view but using the
@@ -565,7 +584,6 @@
   RELEASE(lm);
 
   ev = [[PCEditorView alloc] initWithFrame:fr textContainer:tc];
-  [ev setBackgroundColor:textBackgroundColor];
   [ev setTextColor:textColor];
   [ev setEditor:self];
   if (_highlightSyntax)
@@ -590,18 +608,7 @@
   [ev setEditable:_isEditable];
   [ev setShowsInvisibles:[self _showsInvisibles]];
 
-  prefs = [[_editorManager projectManager] prefController];
-  bSelCol = [prefs colorForKey:EditorSelectionColor defaultValue:[NSColor blackColor]];
-  bSelCol = [bSelCol colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
-  tSelCol = [NSColor colorWithCalibratedRed: 1.0 - [bSelCol redComponent]
-                                      green: 1.0 - [bSelCol greenComponent]
-                                       blue: 1.0 - [bSelCol blueComponent]
-                                      alpha: [bSelCol alphaComponent]];
-  selAttributes = [NSDictionary dictionaryWithObjectsAndKeys:
-                   bSelCol, NSBackgroundColorAttributeName,
-                   tSelCol, NSForegroundColorAttributeName,
-                   nil];
-  [ev setSelectedTextAttributes:selAttributes];
+  [self _applyColorsToView:ev];
   [ev turnOffLigatures:self];
 
   // Activate undo
@@ -780,9 +787,9 @@ static NSData *PCEditorTextData(NSString *text,
     ASSIGN(defaultFont, [PCEditorView defaultEditorFont]);
     ASSIGN(highlightFont, [PCEditorView defaultEditorFont]);
     ASSIGN(highlightColor, [NSColor greenColor]);
-    ASSIGN(textColor, [NSColor blackColor]);
-    ASSIGN(backgroundColor, [NSColor whiteColor]);
-    ASSIGN(readOnlyColor, [NSColor lightGrayColor]);
+    ASSIGN(textColor, [NSColor textColor]);
+    ASSIGN(backgroundColor, [NSColor textBackgroundColor]);
+    ASSIGN(readOnlyColor, [NSColor windowBackgroundColor]);
 
     highlighted_chars[0] = NSNotFound;
     highlighted_chars[1] = NSNotFound;
@@ -822,6 +829,7 @@ static NSData *PCEditorTextData(NSString *text,
   RELEASE(textColor);
   RELEASE(backgroundColor);
   RELEASE(readOnlyColor);
+  RELEASE(textBackgroundColor);
 
   RELEASE(undoManager);
 
@@ -873,22 +881,13 @@ static NSData *PCEditorTextData(NSString *text,
 
   // Prepare
   font = [NSFont userFixedPitchFontOfSize:0.0];
-  if (editable)
-  {
-    NSColor *col;
-
-    col = [prefs colorForKey:EditorBackgroundColor defaultValue:backgroundColor];
-    textBackgroundColor = col;
-  }
-  else
-  {
-    textBackgroundColor = readOnlyColor;
-  }
-
-  ASSIGN(textColor, [prefs colorForKey:EditorForegroundColor defaultValue:textColor]);
+  /* System colors unless others are chosen in Preferences, so the text
+   * follows dark mode. */
+  ASSIGN(textBackgroundColor,
+         editable ? PCEditorFSCColor(prefs, EditorBackgroundColor) : readOnlyColor);
+  ASSIGN(textColor, PCEditorFSCColor(prefs, EditorForegroundColor));
 
   [attributes setObject:font forKey:NSFontAttributeName];
-  [attributes setObject:textBackgroundColor forKey:NSBackgroundColorAttributeName];
   [attributes setObject:textColor forKey:NSForegroundColorAttributeName];
   [attributes setObject:[NSNumber numberWithInt: 0] // disable ligatures
                  forKey:NSLigatureAttributeName];
@@ -2295,9 +2294,7 @@ NSUInteger FindDelimiterInString(NSString * string,
 
     NSRange       r = NSMakeRange(highlighted_chars[i], 1);
 
-    [textStorage addAttribute:NSBackgroundColorAttributeName
-                        value:textBackgroundColor
-                        range:r];
+    [textStorage removeAttribute:NSBackgroundColorAttributeName range:r];
 
     highlighted_chars[i] = NSNotFound;
   }

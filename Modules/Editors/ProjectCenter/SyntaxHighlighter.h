@@ -32,7 +32,7 @@ NSMutableDictionary,
 NSString,
 NSTextStorage;
 
-@class NSFont;
+@class NSFont, NSColor;
 
 @class SyntaxDefinition;
 
@@ -45,6 +45,7 @@ NSTextStorage;
   NSFont *boldFont;
   NSFont *italicFont;
   NSFont *boldItalicFont;
+  NSColor *textColor;  // for text without a color of its own
 
   NSUInteger lastProcessedContextIndex;
 
@@ -59,6 +60,7 @@ NSTextStorage;
 - (void)setBoldFont:(NSFont *)f;
 - (void)setItalicFont:(NSFont *)f;
 - (void)setBoldItalicFont:(NSFont *)f;
+- (void)setTextColor:(NSColor *)color;
 
 - (void)highlightRange:(NSRange)r;
 

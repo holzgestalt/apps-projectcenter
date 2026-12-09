@@ -119,6 +119,8 @@ RangeOfWordInString(NSString * string, NSRange startRange)
 
 @interface SyntaxHighlighter (Private)
 
+- (void) _assignTextColorToRange: (NSRange) r;
+
 - (void) fixUpContextsInRange: (NSRange) r;
 
 - (void) fixUpKeywordsInRange: (NSRange) r;
@@ -444,6 +446,22 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   }
 }
 
+/* Text without a syntax color: the editor's text color. Without a color
+ * attribute, Cocoa would draw it black, even in dark mode. */
+- (void) _assignTextColorToRange: (NSRange) r
+{
+  if (textColor != nil)
+  {
+    [textStorage addAttribute: NSForegroundColorAttributeName
+                        value: textColor
+                        range: r];
+  }
+  else
+  {
+    [textStorage removeAttribute: NSForegroundColorAttributeName range: r];
+  }
+}
+
 - (void) assignGraphicalAttributesOfContext: (NSUInteger) ctxt
                                     toRange: (NSRange) r
 {
@@ -459,7 +477,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   }
   else
   {
-    [textStorage removeAttribute: NSForegroundColorAttributeName range: r];
+    [self _assignTextColorToRange: r];
   }
 
   color = [syntax backgroundColorForContext: ctxt];
@@ -528,8 +546,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
     }
     else
     {
-      [textStorage removeAttribute: NSForegroundColorAttributeName
-                             range: r];
+      [self _assignTextColorToRange: r];
     }
   }
 
@@ -713,6 +730,11 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   ASSIGN(normalFont, f);
 }
 
+- (void)setTextColor:(NSColor *)color
+{
+  ASSIGN(textColor, color);
+}
+
 - (void)setBoldFont:(NSFont *)f
 {
   ASSIGN(boldFont, f);
@@ -738,6 +760,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   TEST_RELEASE(textStorage);
   TEST_RELEASE(syntax);
   TEST_RELEASE(normalFont);
+  TEST_RELEASE(textColor);
   TEST_RELEASE(boldFont);
   TEST_RELEASE(italicFont);
   TEST_RELEASE(boldItalicFont);

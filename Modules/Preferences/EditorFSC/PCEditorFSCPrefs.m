@@ -209,13 +209,13 @@
     ? NSOnState : NSOffState)];
   
   // Colors
-  currentForegroundColor = [prefs colorForKey:EditorForegroundColor defaultValue:[NSColor blackColor]];
+  currentForegroundColor = PCEditorFSCColor(prefs, EditorForegroundColor);
   [foregroundColorWell setColor:currentForegroundColor];
   
-  currentBackgroundColor = [prefs colorForKey:EditorBackgroundColor defaultValue:[NSColor whiteColor]];
+  currentBackgroundColor = PCEditorFSCColor(prefs, EditorBackgroundColor);
   [backgroundColorWell setColor:currentBackgroundColor];
   
-  currentSelectionColor = [prefs colorForKey:EditorSelectionColor defaultValue:[NSColor darkGrayColor]];
+  currentSelectionColor = PCEditorFSCColor(prefs, EditorSelectionColor);
   [selectionColorWell setColor:currentSelectionColor];
 }
 

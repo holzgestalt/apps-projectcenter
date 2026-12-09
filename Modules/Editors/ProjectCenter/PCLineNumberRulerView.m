@@ -30,7 +30,7 @@
     _attributes = [[NSDictionary alloc]
                    initWithObjectsAndKeys:
                      font, NSFontAttributeName,
-                   [NSColor darkGrayColor], NSForegroundColorAttributeName,
+                   [NSColor secondaryLabelColor], NSForegroundColorAttributeName,
                    nil];
     _breakpoints = [[NSMutableSet alloc] init];
     _showsLineNumbers = YES;

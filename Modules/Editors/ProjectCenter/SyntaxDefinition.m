@@ -31,6 +31,64 @@
 
 #import <AppKit/NSColor.h>
 #import <AppKit/NSTextStorage.h>
+#ifndef GNUSTEP
+#import <AppKit/NSAppearance.h>
+#endif
+
+#include <math.h>
+
+static CGFloat SyntaxLuminance(CGFloat r, CGFloat g, CGFloat b)
+{
+  CGFloat c[3] = {r, g, b};
+  int     i;
+
+  for (i = 0; i < 3; i++)
+  {
+    c[i] = c[i] <= 0.04045 ? c[i] / 12.92 : pow((c[i] + 0.055) / 1.055, 2.4);
+  }
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+/* A syntax color as it is in the syntax file, in a light appearance. In a
+ * dark one (macOS's dark mode), a text color is mixed with white and a
+ * background color with black until it stands out from a dark background;
+ * hues stay. GNUstep themes have no dark appearance to follow. */
+static NSColor * SyntaxColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a,
+                             BOOL background)
+{
+  NSColor *light = [NSColor colorWithCalibratedRed: r green: g blue: b alpha: a];
+#ifndef GNUSTEP
+  CGFloat target = background ? 0.06 : 0.30;
+  CGFloat mix = background ? 0.0 : 1.0;
+  CGFloat t;
+  NSColor *dark;
+
+  for (t = 0.0; t < 1.0; t += 0.05)
+  {
+    CGFloat dr = r + (mix - r) * t, dg = g + (mix - g) * t, db = b + (mix - b) * t;
+    CGFloat luminance = SyntaxLuminance(dr, dg, db);
+
+    if (background ? luminance <= target : luminance >= target)
+    {
+      break;
+    }
+  }
+  dark = [NSColor colorWithCalibratedRed: r + (mix - r) * t
+                                   green: g + (mix - g) * t
+                                    blue: b + (mix - b) * t
+                                   alpha: a];
+  return [NSColor colorWithName: nil
+                dynamicProvider: ^NSColor *(NSAppearance *appearance) {
+    NSAppearanceName name = [appearance bestMatchFromAppearancesWithNames:
+                             [NSArray arrayWithObjects: NSAppearanceNameAqua,
+                              NSAppearanceNameDarkAqua, nil]];
+
+    return [name isEqualToString: NSAppearanceNameDarkAqua] ? dark : light;
+  }];
+#else
+  return light;
+#endif
+}
 
 NSDictionary * ParseSyntaxGraphics(NSDictionary * specification)
 {
@@ -51,10 +109,7 @@ NSDictionary * ParseSyntaxGraphics(NSDictionary * specification)
         a = 1.0;
       }
 
-      [dict setObject: [NSColor colorWithCalibratedRed: r
-                                                 green: g
-                                                  blue: b
-                                                 alpha: a]
+      [dict setObject: SyntaxColor(r, g, b, a, NO)
                forKey: @"ForegroundColor"];
     }
     else
@@ -81,10 +136,7 @@ NSDictionary * ParseSyntaxGraphics(NSDictionary * specification)
         a = 1.0;
       }
 
-      [dict setObject: [NSColor colorWithCalibratedRed: r
-                                                 green: g
-                                                  blue: b
-                                                 alpha: a]
+      [dict setObject: SyntaxColor(r, g, b, a, YES)
                forKey: @"BackgroundColor"];
     }
     else

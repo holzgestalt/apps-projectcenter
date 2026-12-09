@@ -41,6 +41,49 @@
 #define EditorBackgroundColor   @"EditorBackgroundColor"
 #define EditorSelectionColor    @"EditorSelectionColor"
 
+/* The code editor's color for one of the keys above: the one chosen in
+ * Preferences, else the system's, which follows the appearance (dark mode)
+ * or the theme. ProjectCenter used to store its defaults (black on white,
+ * a dark gray selection) as if chosen: those count as not chosen and are
+ * removed. */
+static inline NSColor *PCEditorFSCColor(id <PCPreferences> prefs, NSString *key)
+{
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  NSString       *stored = [defaults stringForKey:key];
+  NSArray        *legacy;
+
+  if ([key isEqualToString:EditorForegroundColor])
+  {
+    legacy = [NSArray arrayWithObjects:@"RGB 0.0 0.0 0.0", @"White 0.0", nil];
+  }
+  else if ([key isEqualToString:EditorBackgroundColor])
+  {
+    legacy = [NSArray arrayWithObjects:@"RGB 1.0 1.0 1.0", @"White 1.0", nil];
+  }
+  else
+  {
+    legacy = [NSArray arrayWithObjects:@"RGB 0.3 0.3 0.3", @"White 0.3",
+              @"RGB 0.0 0.0 0.0", @"White 0.0", nil];
+  }
+  if (stored != nil && ![legacy containsObject:stored])
+  {
+    return [prefs colorForKey:key];
+  }
+  if (stored != nil)
+  {
+    [defaults removeObjectForKey:key];
+  }
+  if ([key isEqualToString:EditorForegroundColor])
+  {
+    return [NSColor textColor];
+  }
+  if ([key isEqualToString:EditorBackgroundColor])
+  {
+    return [NSColor textBackgroundColor];
+  }
+  return [NSColor selectedTextBackgroundColor];
+}
+
 
 @interface PCEditorFSCPrefs : NSObject <PCPrefsSection>
 {

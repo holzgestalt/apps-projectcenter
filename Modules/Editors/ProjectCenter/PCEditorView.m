@@ -1482,6 +1482,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   [highlighter setBoldFont: [self editorBoldFont]];
   [highlighter setItalicFont: [self editorItalicFont]];
   [highlighter setBoldItalicFont: [self editorBoldItalicFont]];
+  [highlighter setTextColor: [self textColor]];
 }
 
 - (void) cancelOperation: (id)sender
