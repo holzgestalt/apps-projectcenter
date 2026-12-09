@@ -144,8 +144,8 @@ ProjectCenter_main.m
 
 -include GNUmakefile.preamble
 include $(GNUSTEP_MAKEFILES)/aggregate.make
-# ProjectCenter uses the installed native GTK provider unless overridden.
-GNUSTEP_APPLICATION_THEME ?= GTK4Native
+# ProjectCenter uses the installed GTK4Adwaita provider unless overridden.
+GNUSTEP_APPLICATION_THEME ?= GTK4Adwaita
 include $(GNUSTEP_MAKEFILES)/application.make
 -include GNUmakefile.postamble
 include $(GNUSTEP_MAKEFILES)/Master/nsis.make
