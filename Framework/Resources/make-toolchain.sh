@@ -30,23 +30,25 @@
 #                       GTK4Native: a folder (built as it is) or a git URL
 #                       (cloned); repeat it for more. ProjectCenter passes
 #                       the GNUstepThemes user default
-#     --swift           install Swift: this computer's swiftc (Xcode's on a
-#                       Mac) with swift.org's Linux runtime of its version,
-#                       downloaded once (about 1.1 GB) into the toolchains'
-#                       folder, swift/<version>-<platform>, and checked with
-#                       swift.org's PGP key (needs gpg: brew install gnupg)
+#     --swift           install Swift with Objective-C interop for GNUstep
+#                       (import AppKit, class MyView: NSView, @objc): the
+#                       compiler and Linux runtime of the GNUstep Swift
+#                       toolchain (holzgestalt/gnustep-swift-toolchain), its
+#                       latest release (or GNUSTEP_SWIFT_TOOLCHAIN_RELEASE),
+#                       downloaded once into the toolchains' folder, and
+#                       GNUstep built on the libobjc2 its runtime was built
+#                       with
 #     --swift-compiler PATH  install Swift using this host swiftc
 #     --swift-resources DIR  matching target Linux usr/lib/swift directory
 #                       (instead of the download)
-#     --swift-objc-interop  install Swift with Objective-C interop for
-#                       GNUstep (class MyView: NSView, @objc): the compiler
-#                       and Linux runtime of the GNUstep Swift toolchain
-#                       (holzgestalt/gnustep-swift-toolchain), its latest
-#                       release (or GNUSTEP_SWIFT_TOOLCHAIN_RELEASE),
-#                       downloaded once into the toolchains' folder, and
-#                       GNUstep built on the libobjc2 its runtime was built
-#                       with.
-#                       --swift-compiler and --swift-resources replace them
+#     --no-swift-objc-interop  install stock Swift instead, without
+#                       Objective-C interop: this computer's swiftc (Xcode's
+#                       on a Mac) with swift.org's Linux runtime of its
+#                       version, downloaded once (about 1.1 GB) into the
+#                       toolchains' folder, swift/<version>-<platform>, and
+#                       checked with swift.org's PGP key (needs gpg: brew
+#                       install gnupg), and libs-swift's bridge
+#     --swift-objc-interop  same as --swift (the default kind of Swift)
 #     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
 #                       libs-gui, libs-opal, libs-back, theme, swift,
@@ -104,7 +106,8 @@ THEME_SOURCES=""
 SWIFT=${GNUSTEP_SWIFT:-no}
 SWIFT_COMPILER="${GNUSTEP_SWIFTC:-}"
 SWIFT_RESOURCES="${GNUSTEP_SWIFT_RESOURCES:-}"
-SWIFT_OBJC_INTEROP=${GNUSTEP_SWIFT_OBJC_INTEROP:-no}
+# yes, no, or auto: yes whenever Swift is installed.
+SWIFT_OBJC_INTEROP=${GNUSTEP_SWIFT_OBJC_INTEROP:-auto}
 FETCH=1
 FROM=sysroot
 ONLY=""
@@ -126,7 +129,8 @@ $2"; shift 2 ;;
     --swift) SWIFT=yes; shift ;;
     --swift-compiler) SWIFT_COMPILER="$2"; shift 2 ;;
     --swift-resources) SWIFT_RESOURCES="$2"; shift 2 ;;
-    --swift-objc-interop) SWIFT_OBJC_INTEROP=yes; shift ;;
+    --swift-objc-interop) SWIFT=yes; SWIFT_OBJC_INTEROP=yes; shift ;;
+    --no-swift-objc-interop) SWIFT_OBJC_INTEROP=no; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --from) FROM="$2"; FORCE=1; shift 2 ;;
     --only) FROM="$2"; ONLY="$2"; FORCE=1; shift 2 ;;
@@ -1575,12 +1579,24 @@ EOF
   rm -rf "$stage" "$top" 2>/dev/null || echo "note: couldn't remove $stage"
 }
 
+# Swift is installed with Objective-C interop unless it is turned off, so
+# that Swift code can import AppKit.
+if [ "$SWIFT_OBJC_INTEROP" != no ]; then
+  if swift_configured; then SWIFT_OBJC_INTEROP=yes; else SWIFT_OBJC_INTEROP=no; fi
+fi
+
 # The GNUstep Swift toolchain, before the sources: it names the libobjc2 to
 # build.
 if [ "$SWIFT_OBJC_INTEROP" = yes ]; then
   case "$FROM:$ONLY" in
     package:*|*:sysroot|*:wrappers) ;;
-    *) echo "== GNUstep Swift toolchain"; use_interop_toolchain || exit 1 ;;
+    *)
+      echo "== GNUstep Swift toolchain"
+      use_interop_toolchain || {
+        echo "error: Swift needs the GNUstep Swift toolchain's compiler and runtime; --no-swift-objc-interop installs stock Swift instead, which can't import AppKit" >&2
+        exit 1
+      }
+      ;;
   esac
 fi
 

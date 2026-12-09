@@ -1190,11 +1190,17 @@ static void TestCrossToolchain(void)
           .location != NSNotFound,
           [NSString stringWithFormat:@"make-toolchain.sh builds the other themes: %@", arguments]);
     [defaults removeObjectForKey:@"GNUstepThemes"];
-    Check(![[debian makeToolchainArgumentsForProject:nil] containsObject:@"--swift"],
-          @"Swift is only installed when it is turned on");
-    [defaults setBool:YES forKey:@"GNUstepSwift"];
     Check([[debian makeToolchainArgumentsForProject:nil] containsObject:@"--swift"],
-          @"GNUstepSwift makes the toolchain with Swift");
+          @"toolchains have Swift by default");
+    Check(![[debian makeToolchainArgumentsForProject:nil] containsObject:@"--no-swift-objc-interop"],
+          @"Swift has Objective-C interop by default");
+    [defaults setBool:NO forKey:@"GNUstepSwiftObjCInterop"];
+    Check([[debian makeToolchainArgumentsForProject:nil] containsObject:@"--no-swift-objc-interop"],
+          @"GNUstepSwiftObjCInterop set to NO asks for stock Swift");
+    [defaults removeObjectForKey:@"GNUstepSwiftObjCInterop"];
+    [defaults setBool:NO forKey:@"GNUstepSwift"];
+    Check(![[debian makeToolchainArgumentsForProject:nil] containsObject:@"--swift"],
+          @"GNUstepSwift set to NO makes the toolchain without Swift");
     [defaults removeObjectForKey:@"GNUstepSwift"];
   }
   Write(arm64, @"GNUstep.sh", @"GNUSTEP_TOOLCHAIN=yes\n");

@@ -71,13 +71,20 @@ toolchain from before this was added is built in full once.
 
 ## Swift
 
-Swift is optional: **Make Toolchain…** installs it when the `GNUstepSwift` default is
-on (`make-toolchain.sh --swift`). The default lives in the same domain as
-`GNUstepSources`: `org.gnustep.ProjectCenter` for ProjectCenter built with Xcode,
-`ProjectCenter` for the GNUstep build.
+**Make Toolchain…** installs Swift in every toolchain (`make-toolchain.sh --swift`),
+since a toolchain serves all projects. It is Swift with Objective-C interop for GNUstep,
+from the GNUstep Swift toolchain (below), so Swift files can `import AppKit`. Setting the
+`GNUstepSwift` default to NO leaves Swift out. The defaults live in the same domain as `GNUstepSources`:
+`org.gnustep.ProjectCenter` for ProjectCenter built with Xcode, `ProjectCenter` for the
+GNUstep build.
+
+### Stock Swift
+
+With `GNUstepSwiftObjCInterop` set to NO (`make-toolchain.sh --no-swift-objc-interop`),
+the toolchain gets stock Swift instead, which can't import AppKit:
 
 ```bash
-defaults write org.gnustep.ProjectCenter GNUstepSwift -bool YES
+defaults write org.gnustep.ProjectCenter GNUstepSwiftObjCInterop -bool NO
 ```
 
 The compiler is this computer's `swiftc`: Xcode's on a Mac (`xcrun --find swiftc`),
@@ -125,13 +132,8 @@ Stock Swift has no Objective-C interop off Apple platforms: no `@objc`, no
 [experimental GNUstep Swift branch](https://github.com/danjboyd/swift/tree/gnustep-swift)
 adds it for libobjc2. Building it takes hours, so
 [holzgestalt/gnustep-swift-toolchain](https://github.com/holzgestalt/gnustep-swift-toolchain)
-builds it once per platform and publishes the archives as a release. Turn it on with:
-
-```bash
-defaults write org.gnustep.ProjectCenter GNUstepSwiftObjCInterop -bool YES
-```
-
-and make the toolchain again (`make-toolchain.sh --swift-objc-interop`). Then:
+builds it once per platform and publishes the archives as a release. It is the Swift
+that `--swift` installs, unless `--no-swift-objc-interop`. Then:
 
 - The Swift step uses the latest release, and downloads its archives once into
   `~/gnustep-toolchains/swift`: the compiler for this computer (`macos-arm64`, or
@@ -162,7 +164,7 @@ A release needs the compiler for this computer and the Linux runtime for the
 target. `gnustep-swift-ab816b0393` has the `linux-aarch64` archive so far; on the Mac,
 interop works once its `macos-arm64` compiler is added (`build.sh --release latest` and
 `release.sh` on a Mac). Until then the Swift step stops with an error naming the
-missing archive.
+missing archive, and names `--no-swift-objc-interop`.
 
 To add Swift to an existing toolchain and regenerate its runtime package:
 
@@ -171,7 +173,7 @@ Framework/Resources/make-toolchain.sh --from swift --swift --sources ~/Code/gnuS
 ```
 
 The command also accepts `--swift-compiler`, `--swift-resources` and
-`--swift-objc-interop`. Use
+`--no-swift-objc-interop`. Use
 `--only swift` to install Swift without regenerating the runtime package.
 
 ## Source updates

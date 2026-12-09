@@ -615,10 +615,19 @@ static NSDictionary *FixedDefaults(void)
   arguments = [NSMutableArray arrayWithObjects:script, @"--distribution", [kind toolchainDistribution],
                @"--arch", arch, @"--release", [kind toolchainRelease], nil];
   if ([sources length]) [arguments addObjectsFromArray:@[@"--sources", sources]];
-  if ([defaults boolForKey:@"GNUstepSwift"]) [arguments addObject:@"--swift"];
+  /* A toolchain serves every project, so it has Swift, with Objective-C
+   * interop for GNUstep, unless GNUstepSwift is set to NO;
+   * GNUstepSwiftObjCInterop set to NO asks for stock Swift. */
+  if ([defaults objectForKey:@"GNUstepSwift"] == nil || [defaults boolForKey:@"GNUstepSwift"])
+  {
+    [arguments addObject:@"--swift"];
+  }
   if ([swiftCompiler length]) [arguments addObjectsFromArray:@[@"--swift-compiler", swiftCompiler]];
   if ([swiftResources length]) [arguments addObjectsFromArray:@[@"--swift-resources", swiftResources]];
-  if ([defaults boolForKey:@"GNUstepSwiftObjCInterop"]) [arguments addObject:@"--swift-objc-interop"];
+  if ([defaults objectForKey:@"GNUstepSwiftObjCInterop"] != nil && ![defaults boolForKey:@"GNUstepSwiftObjCInterop"])
+  {
+    [arguments addObject:@"--no-swift-objc-interop"];
+  }
   for (NSString *theme in [PCDeployment themeSources])
   {
     [arguments addObjectsFromArray:@[@"--theme", theme]];
@@ -713,8 +722,8 @@ static NSDictionary *FixedDefaults(void)
                   [toolchain stringByAppendingPathComponent:@"bin/swiftc"]])
     {
       [problems addObject:[NSString stringWithFormat:@"The project has Swift sources, and the toolchain in %@ has no Swift: "
-                           @"set the user default GNUstepSwift to YES and make the toolchain again with "
-                           @"Make Toolchain... (next to Toolchain).", toolchain]];
+                           @"make the toolchain again with Make Toolchain... (next to Toolchain), with the user "
+                           @"default GNUstepSwift not set to NO.", toolchain]];
     }
   }
   else if ([build isEqual:PCBuildMethodContainer])
