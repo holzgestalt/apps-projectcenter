@@ -131,7 +131,7 @@
 
 - (void)selectionDidChange:(PCNavigatorItem *)item
 {
-  NSNumber *index = [item->info objectForKey:@"Index"];
+  NSNumber *index = [[item info] objectForKey:@"Index"];
   if (index)
   {
     [editor selectEntryAtIndex:[index integerValue]];

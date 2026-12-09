@@ -441,10 +441,10 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
 
 - (void)selectionDidChange:(PCNavigatorItem *)item
 {
-  NSString *file = [item->info objectForKey:@"File"];
-  NSNumber *line = [item->info objectForKey:@"Line"];
+  NSString *file = [[item info] objectForKey:@"File"];
+  NSNumber *line = [[item info] objectForKey:@"Line"];
 
-  [removeButton setEnabled:(line != nil || [item->info objectForKey:@"Symbol"] != nil)];
+  [removeButton setEnabled:(line != nil || [[item info] objectForKey:@"Symbol"] != nil)];
   if (file && line)
   {
     id<CodeEditor> editor = [[project projectEditor] openEditorForFilePath:file windowed:NO];
@@ -554,7 +554,7 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
 {
   NSInteger row = [outline selectedRow];
   PCNavigatorItem *item = row >= 0 ? [outline itemAtRow:row] : nil;
-  NSNumber *index = [item->info objectForKey:@"Index"];
+  NSNumber *index = [[item info] objectForKey:@"Index"];
   return index ? [index integerValue] : -1;
 }
 
@@ -630,7 +630,7 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
 
 - (void)selectionDidChange:(PCNavigatorItem *)item
 {
-  NSNumber *index = [item->info objectForKey:@"Index"];
+  NSNumber *index = [[item info] objectForKey:@"Index"];
 
   if (index && debugger)
   {
@@ -654,7 +654,7 @@ static NSFont *IssueFont(void)
 
 static BOOL IsIssue(PCNavigatorItem *item)
 {
-  return [item->info objectForKey:@"Message"] != nil;
+  return [[item info] objectForKey:@"Message"] != nil;
 }
 
 /* An issue's cell tells the navigator its width, which the heights of
@@ -944,9 +944,9 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
 
 - (void)selectionDidChange:(PCNavigatorItem *)item
 {
-  if ([item->info objectForKey:@"File"] != nil)
+  if ([[item info] objectForKey:@"File"] != nil)
   {
-    [builder showIssue:item->info];
+    [builder showIssue:[item info]];
   }
 }
 
