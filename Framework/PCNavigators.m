@@ -858,6 +858,18 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
     item->toolTip = [[NSString alloc] initWithFormat:@"%@:%@: %@: %@",
                      [file lastPathComponent], line, type,
                      [issue objectForKey:@"Message"]];
+    /* Its notes, collapsed, as in Xcode. */
+    for (NSDictionary *note in [issue objectForKey:@"Notes"])
+    {
+      PCNavigatorItem *child = [PCNavigatorItem itemWithTitle:[note objectForKey:@"Message"]
+                                                         icon:SmallIcon(@"GSIssueNote")
+                                                         info:note];
+
+      child->toolTip = [[NSString alloc] initWithFormat:@"%@:%@: note: %@",
+                        [[note objectForKey:@"File"] lastPathComponent],
+                        [note objectForKey:@"Line"], [note objectForKey:@"Message"]];
+      [item->children addObject:child];
+    }
     [group->children addObject:item];
   }
   [self _reloadOutlineExpandingAll];

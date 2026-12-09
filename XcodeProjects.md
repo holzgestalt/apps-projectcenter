@@ -98,8 +98,9 @@ project isn't changed: add the new XIB files to the targets that use them.
 The project window has a toolbar with Run, Stop and Build, and toggles for the
 navigator, the bottom area and the inspector panel (Clean, Debug and Find can
 be added by customizing it). Build and Clean switch the navigator to its Issues
-tab, as in Xcode: a summary of the last build, then its errors, warnings and
-notes grouped by file. Click an issue to open the file at its line. The Issues
+tab, as in Xcode: a summary of the last build, then its errors and warnings
+grouped by file. Their notes are folded under them: where the file was included
+from, and the compiler's other notes. Click an issue to open the file at its line. The Issues
 tab opens by itself when a build fails, and its Build Log button shows the full
 compiler output. Build and run output open in a bottom area below
 the editor, which stays visible. The loaded-files list appears below the

@@ -839,8 +839,11 @@ class Build:
                 raise FileNotFoundError(swiftc)
             newest_header = max(newest_header, Path(compiler_path).stat().st_mtime_ns)
             obj = directory / 'SwiftSources.o'
+            # Diagnostics as clang writes them, one line each, which
+            # ProjectCenter's issue list reads; Swift's own style adds
+            # snippet lines that repeat them.
             command = [swiftc, '-whole-module-optimization', '-module-name', module_name,
-                       '-module-cache-path', str(directory / 'SwiftModuleCache')]
+                       '-module-cache-path', str(directory / 'SwiftModuleCache'), '-diagnostic-style=llvm']
             if (project, ref) != self.selected or all(source.name != 'main.swift' for source in swift_sources):
                 command.append('-parse-as-library')
             if settings.get('SWIFT_VERSION'):

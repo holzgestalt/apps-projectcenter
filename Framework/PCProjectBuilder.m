@@ -287,16 +287,23 @@ static NSString *IssueFile(NSString *path, NSString *folder)
 
 // --- Issues
 
+/* The errors and warnings, each with its notes ("Notes"), as Xcode shows
+ * them: a note that says where the file was included from comes before
+ * its error, the others ("declared here") after it. A note without an
+ * error or warning is an issue of its own. */
 - (NSArray *)issues
 {
   NSMutableArray *issues = [NSMutableArray array];
+  NSMutableArray *includes = [NSMutableArray array];
   NSCharacterSet *space = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+  NSDictionary   *last = nil;
 
   for (NSDictionary *item in errorArray)
   {
     NSString *type = [[item objectForKey:@"Type"] stringByTrimmingCharactersInSet:space];
     NSString *message = [item objectForKey:@"Error"];
     NSPoint  position = NSPointFromString([item objectForKey:@"Position"]);
+    NSMutableDictionary *issue;
 
     /* The other items are the file and include headings of the old list. */
     if ([type length] == 0)
@@ -311,14 +318,42 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     {
       message = [(NSAttributedString *)message string];
     }
-    [issues addObject:[NSDictionary dictionaryWithObjectsAndKeys:
-                       [item objectForKey:@"File"], @"File",
-                       [NSNumber numberWithInt:(int)position.x], @"Line",
-                       [NSNumber numberWithInt:(int)position.y], @"Column",
-                       type, @"Type",
-                       [message stringByTrimmingCharactersInSet:space], @"Message",
-                       nil]];
+    message = [message stringByTrimmingCharactersInSet:space];
+    issue = [NSMutableDictionary dictionaryWithObjectsAndKeys:
+             [item objectForKey:@"File"], @"File",
+             [NSNumber numberWithInt:(int)position.x], @"Line",
+             [NSNumber numberWithInt:(int)position.y], @"Column",
+             type, @"Type",
+             message, @"Message",
+             nil];
+    if ([type isEqualToString:@"note"])
+    {
+      /* Swift's first include note is at <module-includes>, the module's
+       * made-up source, which says nothing. */
+      if ([[issue objectForKey:@"File"] hasPrefix:@"<"])
+      {
+        continue;
+      }
+      if ([message hasPrefix:@"in file included from "])
+      {
+        [includes addObject:issue];
+      }
+      else if (last != nil)
+      {
+        [[last objectForKey:@"Notes"] addObject:issue];
+      }
+      else
+      {
+        [issues addObject:issue];
+      }
+      continue;
+    }
+    [issue setObject:[NSMutableArray arrayWithArray:includes] forKey:@"Notes"];
+    [includes removeAllObjects];
+    [issues addObject:issue];
+    last = issue;
   }
+  [issues addObjectsFromArray:includes];
   return issues;
 }
 
@@ -1624,11 +1659,18 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     {
       /* The compiler names the file at the start of the message; use it
        * when it exists, as with builds that don't print "Compiling file". */
-      NSString *reported = IssueFile([components objectAtIndex:0], currentBuildPath);
+      NSString *name = [components objectAtIndex:0];
+      NSString *reported = IssueFile(name, currentBuildPath);
 
       if ([[NSFileManager defaultManager] fileExistsAtPath:reported])
       {
         file = reported;
+      }
+      else if ([name hasPrefix:@"<"] && [name hasSuffix:@">"])
+      {
+        /* A compiler's made-up source, such as <module-includes> or
+         * <command line>, isn't the file being compiled. */
+        file = name;
       }
     }
     if (lastEL == ELIncluded
