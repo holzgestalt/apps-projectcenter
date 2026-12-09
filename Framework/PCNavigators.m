@@ -11,6 +11,8 @@
  (at your option) any later version.
  */
 
+#include <math.h>
+
 #import "PCNavigators.h"
 
 #import <ProjectCenter/PCProject.h>
@@ -726,6 +728,568 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
   return cell;
 }
 
+// ============================================================================
+// ==== Issue filter
+// ============================================================================
+
+/* A filter token: {Kind, Value, Exclude}. Kind is a category (as Xcode's
+ * DEPRECATION token), a warning flag or a text; Exclude, ≠, hides the
+ * issues that match instead of showing only them. */
+static NSString *const PCIssueTokenKind = @"Kind";
+static NSString *const PCIssueTokenValue = @"Value";
+static NSString *const PCIssueTokenExclude = @"Exclude";
+static NSString *const PCIssueTokenCategory = @"Category";
+static NSString *const PCIssueTokenFlag = @"Flag";
+static NSString *const PCIssueTokenText = @"Text";
+
+static NSDictionary *IssueToken(NSString *kind, NSString *value, BOOL exclude)
+{
+  return [NSDictionary dictionaryWithObjectsAndKeys:kind, PCIssueTokenKind, value, PCIssueTokenValue,
+          [NSNumber numberWithBool:exclude], PCIssueTokenExclude, nil];
+}
+
+/* The categories of the filter menu. */
+static NSArray *IssueCategories(void)
+{
+  return [NSArray arrayWithObjects:@"Deprecation", @"Unused", @"Umbrella Header", @"Nullability",
+          @"Implicit Conversion", @"Concurrency", nil];
+}
+
+/* The warning flag clang writes at the end of a message, as in
+ * "[-Wdeprecated-declarations]"; nil without one. */
+static NSString *IssueFlag(NSDictionary *issue)
+{
+  NSString *message = [issue objectForKey:@"Message"];
+  NSRange  start = [message rangeOfString:@"[-W" options:NSBackwardsSearch];
+  NSRange  end;
+
+  if (start.location == NSNotFound)
+  {
+    return nil;
+  }
+  end = [message rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@",]"]
+                                 options:0
+                                   range:NSMakeRange(start.location, [message length] - start.location)];
+  if (end.location == NSNotFound)
+  {
+    return nil;
+  }
+  return [message substringWithRange:NSMakeRange(start.location + 1, end.location - start.location - 1)];
+}
+
+static BOOL Contains(NSString *text, NSString *part)
+{
+  return text != nil && [text rangeOfString:part options:NSCaseInsensitiveSearch].location != NSNotFound;
+}
+
+/* Whether an issue is in a category, by clang's warning flag or, for
+ * Swift and the errors that have none, by its message. */
+static BOOL IssueInCategory(NSDictionary *issue, NSString *category)
+{
+  NSString *message = [issue objectForKey:@"Message"];
+  NSString *flag = IssueFlag(issue);
+
+  if ([category isEqualToString:@"Deprecation"])
+  {
+    return Contains(flag, @"deprecat") || Contains(message, @"deprecated");
+  }
+  if ([category isEqualToString:@"Unused"])
+  {
+    return [flag hasPrefix:@"-Wunused"] || [message hasPrefix:@"unused "]
+      || Contains(message, @"never used") || Contains(message, @"was never mutated");
+  }
+  if ([category isEqualToString:@"Umbrella Header"])
+  {
+    return [flag isEqualToString:@"-Wincomplete-umbrella"] || Contains(message, @"umbrella header");
+  }
+  if ([category isEqualToString:@"Nullability"])
+  {
+    return Contains(flag, @"nullab") || Contains(message, @"nullability");
+  }
+  if ([category isEqualToString:@"Implicit Conversion"])
+  {
+    return Contains(flag, @"conversion") || [flag isEqualToString:@"-Wshorten-64-to-32"]
+      || Contains(message, @"implicit conversion");
+  }
+  if ([category isEqualToString:@"Concurrency"])
+  {
+    return Contains(message, @"Sendable") || Contains(message, @"actor-isolated")
+      || Contains(message, @"main actor") || Contains(message, @"concurrency")
+      || Contains(message, @"data race");
+  }
+  return NO;
+}
+
+static BOOL IssueMatchesToken(NSDictionary *issue, NSDictionary *token)
+{
+  NSString *kind = [token objectForKey:PCIssueTokenKind];
+  NSString *value = [token objectForKey:PCIssueTokenValue];
+
+  if ([kind isEqualToString:PCIssueTokenCategory])
+  {
+    return IssueInCategory(issue, value);
+  }
+  if ([kind isEqualToString:PCIssueTokenFlag])
+  {
+    return [IssueFlag(issue) isEqualToString:value];
+  }
+  return Contains([issue objectForKey:@"Message"], value)
+    || Contains([[issue objectForKey:@"File"] lastPathComponent], value);
+}
+
+/* As the token shows it: a category in capitals, as in Xcode, after ≠
+ * when it hides what matches. */
+static NSString *IssueTokenTitle(NSDictionary *token)
+{
+  NSString *value = [token objectForKey:PCIssueTokenValue];
+
+  if ([[token objectForKey:PCIssueTokenKind] isEqualToString:PCIssueTokenCategory])
+  {
+    value = [value uppercaseString];
+  }
+  return [[token objectForKey:PCIssueTokenExclude] boolValue]
+    ? [NSString stringWithFormat:@"≠ %@", value] : value;
+}
+
+/* Icons drawn in the current appearance's colours, so they suit both
+ * builds and light and dark. */
+static NSImage *DrawnIcon(NSSize size, void (^draw)(NSRect bounds))
+{
+  return [NSImage imageWithSize:size
+                        flipped:NO
+                 drawingHandler:^BOOL(NSRect bounds)
+  {
+    draw(bounds);
+    return YES;
+  }];
+}
+
+/* The filter menu's: lines getting shorter in a circle, and a chevron;
+ * the circle is filled with the accent colour while a filter is on, as in
+ * Xcode. */
+static NSImage *FilterMenuIcon(BOOL filtering)
+{
+  return DrawnIcon(NSMakeSize(26, 16), ^(NSRect bounds)
+  {
+    NSBezierPath *path = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1.5, 1.5, 13, 13)];
+    NSBezierPath *chevron = [NSBezierPath bezierPath];
+    int          i;
+
+    if (filtering)
+    {
+      [[NSColor controlAccentColor] setFill];
+      [path fill];
+      [[NSColor whiteColor] setStroke];
+    }
+    else
+    {
+      [[NSColor secondaryLabelColor] setStroke];
+      [path setLineWidth:1.2];
+      [path stroke];
+    }
+    for (i = 0; i < 3; i++)
+    {
+      NSBezierPath *line = [NSBezierPath bezierPath];
+      CGFloat      inset = 4 + 1.5 * i;
+
+      [line setLineWidth:1.3];
+      [line setLineCapStyle:NSRoundLineCapStyle];
+      [line moveToPoint:NSMakePoint(1.5 + inset, 11 - 3 * i)];
+      [line lineToPoint:NSMakePoint(14.5 - inset, 11 - 3 * i)];
+      [line stroke];
+    }
+    [chevron setLineWidth:1.3];
+    [chevron setLineCapStyle:NSRoundLineCapStyle];
+    [chevron setLineJoinStyle:NSRoundLineJoinStyle];
+    [chevron moveToPoint:NSMakePoint(18, 9.5)];
+    [chevron lineToPoint:NSMakePoint(21, 6.5)];
+    [chevron lineToPoint:NSMakePoint(24, 9.5)];
+    [[NSColor secondaryLabelColor] setStroke];
+    [chevron stroke];
+  });
+}
+
+/* "Show only errors": an exclamation mark in an octagon, filled with the
+ * accent colour while on. */
+static NSImage *ErrorsOnlyIcon(BOOL on)
+{
+  return DrawnIcon(NSMakeSize(16, 16), ^(NSRect bounds)
+  {
+    NSBezierPath *octagon = [NSBezierPath bezierPath];
+    NSBezierPath *mark = [NSBezierPath bezierPath];
+    NSColor      *color = on ? [NSColor controlAccentColor] : [NSColor secondaryLabelColor];
+    int          i;
+
+    for (i = 0; i < 8; i++)
+    {
+      CGFloat angle = M_PI / 8 + i * M_PI / 4;
+      NSPoint point = NSMakePoint(8 + 6.8 * cos(angle), 8 + 6.8 * sin(angle));
+
+      if (i == 0) [octagon moveToPoint:point]; else [octagon lineToPoint:point];
+    }
+    [octagon closePath];
+    [octagon setLineWidth:1.2];
+    [octagon setLineJoinStyle:NSRoundLineJoinStyle];
+    if (on)
+    {
+      [color setFill];
+      [octagon fill];
+      color = [NSColor whiteColor];
+    }
+    else
+    {
+      [color setStroke];
+      [octagon stroke];
+    }
+    [mark setLineWidth:1.6];
+    [mark setLineCapStyle:NSRoundLineCapStyle];
+    [mark moveToPoint:NSMakePoint(8, 11.2)];
+    [mark lineToPoint:NSMakePoint(8, 7.4)];
+    [color set];
+    [mark stroke];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(7.1, 3.9, 1.8, 1.8)] fill];
+  });
+}
+
+/* The build log: a page with lines of text. */
+static NSImage *BuildLogIcon(void)
+{
+  return DrawnIcon(NSMakeSize(16, 16), ^(NSRect bounds)
+  {
+    NSBezierPath *page = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(3.5, 1.5, 9, 13)
+                                                          xRadius:1.5
+                                                          yRadius:1.5];
+    int          i;
+
+    [[NSColor secondaryLabelColor] set];
+    [page setLineWidth:1.2];
+    [page stroke];
+    for (i = 0; i < 3; i++)
+    {
+      NSBezierPath *line = [NSBezierPath bezierPath];
+
+      [line setLineWidth:1.2];
+      [line setLineCapStyle:NSRoundLineCapStyle];
+      [line moveToPoint:NSMakePoint(6, 11 - 3 * i)];
+      [line lineToPoint:NSMakePoint(i == 2 ? 8.5 : 10, 11 - 3 * i)];
+      [line stroke];
+    }
+  });
+}
+
+/* The field's clear button: a cross in a filled circle. */
+static NSImage *ClearIcon(void)
+{
+  return DrawnIcon(NSMakeSize(14, 14), ^(NSRect bounds)
+  {
+    NSBezierPath *cross = [NSBezierPath bezierPath];
+
+    [[NSColor secondaryLabelColor] setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1, 1, 12, 12)] fill];
+    [cross setLineWidth:1.4];
+    [cross setLineCapStyle:NSRoundLineCapStyle];
+    [cross moveToPoint:NSMakePoint(4.8, 4.8)];
+    [cross lineToPoint:NSMakePoint(9.2, 9.2)];
+    [cross moveToPoint:NSMakePoint(9.2, 4.8)];
+    [cross lineToPoint:NSMakePoint(4.8, 9.2)];
+    [[NSColor controlBackgroundColor] setStroke];
+    [cross stroke];
+  });
+}
+
+static NSButton *IconButton(NSRect frame, NSImage *image, NSString *toolTip, id target, SEL action)
+{
+  NSButton *button = [[[NSButton alloc] initWithFrame:frame] autorelease];
+
+  [button setBordered:NO];
+  [button setImage:image];
+  [button setImagePosition:NSImageOnly];
+  [button setToolTip:toolTip];
+  [button setTarget:target];
+  [button setAction:action];
+  return button;
+}
+
+@interface PCIssueFilterField : NSView
+{
+  @public
+  NSMutableArray *tokens;       // of IssueToken dictionaries
+  NSMutableArray *tokenViews;
+  NSTextField    *textField;
+  NSButton       *clearButton;
+  id             target;        // not retained
+  SEL            action;
+}
+- (NSArray *)tokens;
+- (void)setTokens:(NSArray *)someTokens;
+- (void)addToken:(NSDictionary *)token;
+- (void)removeTokenAtIndex:(NSUInteger)index;
+- (NSString *)text;
+- (void)clear:(id)sender;
+@end
+
+/* A token: its title in a rounded box with a chevron; a click opens its
+ * menu. */
+@interface PCIssueFilterTokenView : NSView
+{
+  @public
+  PCIssueFilterField *field;    // not retained
+  NSUInteger         index;
+  NSString           *title;
+}
++ (NSDictionary *)titleAttributes;
+@end
+
+@implementation PCIssueFilterTokenView
+
++ (NSDictionary *)titleAttributes
+{
+  return [NSDictionary dictionaryWithObjectsAndKeys:
+          [NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1], NSFontAttributeName,
+          [NSColor labelColor], NSForegroundColorAttributeName, nil];
+}
+
+- (void)dealloc
+{
+  [title release];
+  [super dealloc];
+}
+
+- (void)drawRect:(NSRect)rect
+{
+  NSRect       bounds = NSInsetRect([self bounds], 0.5, 0.5);
+  NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:3 yRadius:3];
+  NSBezierPath *chevron = [NSBezierPath bezierPath];
+  NSSize       size = [title sizeWithAttributes:[PCIssueFilterTokenView titleAttributes]];
+  CGFloat      right = NSMaxX(bounds) - 8;
+  CGFloat      middle = NSMidY(bounds);
+
+  [[[NSColor secondaryLabelColor] colorWithAlphaComponent:0.22] setFill];
+  [box fill];
+  [title drawAtPoint:NSMakePoint(5, floor(NSMidY(bounds) - size.height / 2))
+      withAttributes:[PCIssueFilterTokenView titleAttributes]];
+  [chevron setLineWidth:1.1];
+  [chevron setLineCapStyle:NSRoundLineCapStyle];
+  [chevron moveToPoint:NSMakePoint(right - 2.5, middle + 1.2)];
+  [chevron lineToPoint:NSMakePoint(right, middle - 1.3)];
+  [chevron lineToPoint:NSMakePoint(right + 2.5, middle + 1.2)];
+  [[NSColor secondaryLabelColor] setStroke];
+  [chevron stroke];
+}
+
+- (void)mouseDown:(NSEvent *)event
+{
+  NSDictionary *token = [[field tokens] objectAtIndex:index];
+  BOOL         exclude = [[token objectForKey:PCIssueTokenExclude] boolValue];
+  NSMenu       *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  NSMenuItem   *item;
+
+  item = [menu addItemWithTitle:@"Matching" action:@selector(_setTokenExclude:) keyEquivalent:@""];
+  [item setTarget:self]; [item setTag:0]; [item setState:exclude ? NSControlStateValueOff : NSControlStateValueOn];
+  item = [menu addItemWithTitle:@"Not Matching" action:@selector(_setTokenExclude:) keyEquivalent:@""];
+  [item setTarget:self]; [item setTag:1]; [item setState:exclude ? NSControlStateValueOn : NSControlStateValueOff];
+  [menu addItem:[NSMenuItem separatorItem]];
+  item = [menu addItemWithTitle:@"Remove" action:@selector(_removeToken:) keyEquivalent:@""];
+  [item setTarget:self];
+  [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, -2) inView:self];
+}
+
+- (void)_setTokenExclude:(NSMenuItem *)sender
+{
+  NSMutableDictionary *token = [[[[field tokens] objectAtIndex:index] mutableCopy] autorelease];
+  NSMutableArray      *changed = [[[field tokens] mutableCopy] autorelease];
+
+  [token setObject:[NSNumber numberWithBool:[sender tag] == 1] forKey:PCIssueTokenExclude];
+  [changed replaceObjectAtIndex:index withObject:token];
+  [field setTokens:changed];
+  [field->target performSelector:field->action withObject:field];
+}
+
+- (void)_removeToken:(id)sender
+{
+  [field removeTokenAtIndex:index];
+}
+
+- (BOOL)isFlipped
+{
+  return NO;
+}
+
+@end
+
+@implementation PCIssueFilterField
+
+- (id)initWithFrame:(NSRect)frame
+{
+  if ((self = [super initWithFrame:frame]))
+  {
+    tokens = [NSMutableArray new];
+    tokenViews = [NSMutableArray new];
+    textField = [[[NSTextField alloc] initWithFrame:NSMakeRect(6, 3, NSWidth(frame) - 12, 16)] autorelease];
+    [textField setBezeled:NO];
+    [textField setBordered:NO];
+    [textField setDrawsBackground:NO];
+    [textField setFocusRingType:NSFocusRingTypeNone];
+    [textField setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+    [[textField cell] setPlaceholderString:@"Filter"];
+    [[textField cell] setScrollable:YES];
+    [textField setDelegate:(id)self];
+    [self addSubview:textField];
+    clearButton = IconButton(NSMakeRect(NSWidth(frame) - 20, 4, 16, 16), ClearIcon(),
+                             @"Clear the filter", self, @selector(clear:));
+    [self addSubview:clearButton];
+    [self _layout];
+  }
+  return self;
+}
+
+- (void)dealloc
+{
+  [tokens release];
+  [tokenViews release];
+  [super dealloc];
+}
+
+- (NSArray *)tokens
+{
+  return tokens;
+}
+
+- (NSString *)text
+{
+  return [[textField stringValue] stringByTrimmingCharactersInSet:
+          [NSCharacterSet whitespaceCharacterSet]];
+}
+
+- (void)setTokens:(NSArray *)someTokens
+{
+  [tokens setArray:someTokens ?: [NSArray array]];
+  [self _layout];
+}
+
+- (void)addToken:(NSDictionary *)token
+{
+  [tokens addObject:token];
+  [self _layout];
+  [target performSelector:action withObject:self];
+}
+
+- (void)removeTokenAtIndex:(NSUInteger)index
+{
+  [tokens removeObjectAtIndex:index];
+  [self _layout];
+  [target performSelector:action withObject:self];
+}
+
+- (void)clear:(id)sender
+{
+  [tokens removeAllObjects];
+  [textField setStringValue:@""];
+  [self _layout];
+  [target performSelector:action withObject:self];
+}
+
+/* The tokens from the left, then the text field; the clear button at the
+ * right while there is anything to clear. */
+- (void)_layout
+{
+  NSRect   bounds = [self bounds];
+  BOOL     empty = [tokens count] == 0 && [[textField stringValue] length] == 0;
+  CGFloat  right = NSMaxX(bounds) - (empty ? 6 : 22);
+  CGFloat  x = 4;
+  NSUInteger i;
+
+  [tokenViews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+  [tokenViews removeAllObjects];
+  for (i = 0; i < [tokens count]; i++)
+  {
+    PCIssueFilterTokenView *view;
+    NSString               *title = IssueTokenTitle([tokens objectAtIndex:i]);
+    CGFloat                width = ceil([title sizeWithAttributes:[PCIssueFilterTokenView titleAttributes]].width) + 22;
+
+    view = [[[PCIssueFilterTokenView alloc] initWithFrame:
+             NSMakeRect(x, floor(NSMidY(bounds) - 8), width, 16)] autorelease];
+    view->field = self;
+    view->index = i;
+    view->title = [title copy];
+    [view setToolTip:[[[tokens objectAtIndex:i] objectForKey:PCIssueTokenExclude] boolValue]
+                     ? @"Hides the issues that match" : @"Shows only the issues that match"];
+    [self addSubview:view];
+    [tokenViews addObject:view];
+    x += width + 3;
+  }
+  [textField setFrame:NSMakeRect(x + 2, floor(NSMidY(bounds) - 8), MAX(right - x - 2, 30), 16)];
+  [[textField cell] setPlaceholderString:[tokens count] ? @"" : @"Filter"];
+  [clearButton setFrame:NSMakeRect(NSMaxX(bounds) - 19, floor(NSMidY(bounds) - 7), 14, 14)];
+  [clearButton setHidden:empty];
+  [self setNeedsDisplay:YES];
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)oldSize
+{
+  [self _layout];
+}
+
+- (void)drawRect:(NSRect)rect
+{
+  NSRect       bounds = NSInsetRect([self bounds], 0.5, 0.5);
+  NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:bounds
+                                                      xRadius:NSHeight(bounds) / 2
+                                                      yRadius:NSHeight(bounds) / 2];
+
+  [[NSColor controlBackgroundColor] setFill];
+  [box fill];
+  [[[NSColor secondaryLabelColor] colorWithAlphaComponent:0.35] setStroke];
+  [box stroke];
+}
+
+- (void)mouseDown:(NSEvent *)event
+{
+  [[self window] makeFirstResponder:textField];
+}
+
+/* The text filters as it is typed; Return makes it a token, and Delete in
+ * the empty field removes the last token. */
+- (void)_textChanged
+{
+  [self _layout];
+  [target performSelector:action withObject:self];
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification
+{
+  [self _textChanged];
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command
+{
+  if (command == @selector(insertNewline:))
+  {
+    NSString *text = [self text];
+
+    if ([text length])
+    {
+      [textField setStringValue:@""];
+      [self addToken:IssueToken(PCIssueTokenText, text, NO)];
+    }
+    return YES;
+  }
+  if (command == @selector(deleteBackward:) && [[textField stringValue] length] == 0 && [tokens count])
+  {
+    [self removeTokenAtIndex:[tokens count] - 1];
+    return YES;
+  }
+  if (command == @selector(cancelOperation:))
+  {
+    [textField setStringValue:@""];
+    [self _textChanged];
+    return YES;
+  }
+  return NO;
+}
+
+@end
+
 @implementation PCIssueNavigator
 
 - (id)initWithProject:(PCProject *)aProject
@@ -733,23 +1297,40 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
   if ((self = [super initWithProject:aProject]))
   {
     NSRect bounds = [view bounds];
-    NSView *bar = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(bounds), 28)] autorelease];
+    NSView *bar = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(bounds), 34)] autorelease];
 
-    [scrollView setFrame:NSMakeRect(0, 28, NSWidth(bounds), NSHeight(bounds) - 28)];
+    [scrollView setFrame:NSMakeRect(0, 34, NSWidth(bounds), NSHeight(bounds) - 34)];
     [bar setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
 
+    /* As Xcode's: the filter menu, the filter field, "Show only errors"
+     * and, here, the build log. */
+    filterButton = IconButton(NSMakeRect(8, 9, 26, 16), FilterMenuIcon(NO), @"Hide a kind of issue",
+                              self, @selector(showFilterMenu:));
+    [filterButton setAutoresizingMask:NSViewMaxXMargin | NSViewMaxYMargin];
+    [bar addSubview:filterButton];
+    filterField = [[[PCIssueFilterField alloc] initWithFrame:
+                    NSMakeRect(38, 6, NSWidth(bounds) - 90, 22)] autorelease];
+    filterField->target = self;
+    filterField->action = @selector(filterChanged:);
+    [filterField setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+    [bar addSubview:filterField];
+    errorsOnlyButton = IconButton(NSMakeRect(NSWidth(bounds) - 46, 9, 18, 16), ErrorsOnlyIcon(NO),
+                                  @"Show only errors", self, @selector(filterChanged:));
+#ifdef GNUSTEP
+    [errorsOnlyButton setButtonType:NSToggleButton];
+#else
+    [errorsOnlyButton setButtonType:NSButtonTypeToggle];
+#endif
+    [errorsOnlyButton setAlternateImage:ErrorsOnlyIcon(YES)];
+    [errorsOnlyButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
+    [bar addSubview:errorsOnlyButton];
     /* The full build output, in the bottom area. */
-    logButton = [[[NSButton alloc] initWithFrame:NSMakeRect(4, 2, 90, 24)] autorelease];
-    [logButton setTitle:@"Build Log"];
-    [logButton setBezelStyle:NSRoundedBezelStyle];
-    [[logButton cell] setControlSize:NSControlSizeSmall];
-    [logButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
-    [logButton setToolTip:@"Show the output of the last build"];
-    [logButton setTarget:self];
-    [logButton setAction:@selector(showBuildLog:)];
-    [logButton setAutoresizingMask:NSViewMaxXMargin | NSViewMaxYMargin];
+    logButton = IconButton(NSMakeRect(NSWidth(bounds) - 26, 9, 18, 16), BuildLogIcon(),
+                           @"Show the output of the last build", self, @selector(showBuildLog:));
+    [logButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
     [bar addSubview:logButton];
     [view addSubview:bar];
+    [self _loadFilter];
     [outline setAllowsMultipleSelection:YES];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -759,6 +1340,167 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
     [self reloadItems];
   }
   return self;
+}
+
+/* The filter of each project, kept in the user defaults by the project's
+ * folder: {ErrorsOnly, Tokens}. */
+static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
+
+- (void)_loadFilter
+{
+  NSDictionary   *filter = [[[NSUserDefaults standardUserDefaults] dictionaryForKey:PCIssueFiltersKey]
+                            objectForKey:[project projectPath]];
+  NSMutableArray *tokens = [NSMutableArray array];
+
+  for (NSDictionary *token in [filter objectForKey:@"Tokens"])
+  {
+    if ([token isKindOfClass:[NSDictionary class]] && [[token objectForKey:PCIssueTokenValue] length])
+    {
+      [tokens addObject:token];
+    }
+  }
+  [filterField setTokens:tokens];
+  [errorsOnlyButton setState:[[filter objectForKey:@"ErrorsOnly"] boolValue]
+                             ? NSControlStateValueOn : NSControlStateValueOff];
+}
+
+- (void)filterChanged:(id)sender
+{
+  NSUserDefaults      *defaults = [NSUserDefaults standardUserDefaults];
+  NSMutableDictionary *filters = [NSMutableDictionary dictionaryWithDictionary:
+                                  [defaults dictionaryForKey:PCIssueFiltersKey] ?: @{}];
+  BOOL                errorsOnly = [errorsOnlyButton state] == NSControlStateValueOn;
+  NSArray             *tokens = [filterField tokens];
+
+  if ([project projectPath] != nil)
+  {
+    if (!errorsOnly && [tokens count] == 0)
+    {
+      [filters removeObjectForKey:[project projectPath]];
+    }
+    else
+    {
+      [filters setObject:@{@"ErrorsOnly": @(errorsOnly), @"Tokens": tokens}
+                  forKey:[project projectPath]];
+    }
+    [defaults setObject:filters forKey:PCIssueFiltersKey];
+  }
+  [self reloadItems];
+}
+
+- (BOOL)_isFiltering
+{
+  return [[filterField tokens] count] > 0 || [[filterField text] length] > 0
+    || [errorsOnlyButton state] == NSControlStateValueOn;
+}
+
+/* Whether the filter shows an issue: an error, if only errors are shown;
+ * one that matches every token and the text being typed, and none of the
+ * ≠ tokens. */
+- (BOOL)_showsIssue:(NSDictionary *)issue
+{
+  NSString *text = [filterField text];
+
+  if ([errorsOnlyButton state] == NSControlStateValueOn
+      && ![[issue objectForKey:@"Type"] isEqualToString:@"error"])
+  {
+    return NO;
+  }
+  if ([text length] && !IssueMatchesToken(issue, IssueToken(PCIssueTokenText, text, NO)))
+  {
+    return NO;
+  }
+  for (NSDictionary *token in [filterField tokens])
+  {
+    if (IssueMatchesToken(issue, token) == [[token objectForKey:PCIssueTokenExclude] boolValue])
+    {
+      return NO;
+    }
+  }
+  return YES;
+}
+
+/* The categories, and the warning flags of the last build's issues; each
+ * adds a ≠ token, or removes the one it added. */
+- (void)showFilterMenu:(id)sender
+{
+  NSMenu       *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  NSMenu       *flagsMenu = [[[NSMenu alloc] initWithTitle:@"Warning Flags"] autorelease];
+  NSCountedSet *flags = [[[NSCountedSet alloc] init] autorelease];
+  NSMenuItem   *item;
+
+  item = [menu addItemWithTitle:@"Hide" action:NULL keyEquivalent:@""];
+  [item setEnabled:NO];
+  for (NSString *category in IssueCategories())
+  {
+    item = [menu addItemWithTitle:category action:@selector(_toggleFilterToken:) keyEquivalent:@""];
+    [item setTarget:self];
+    [item setRepresentedObject:IssueToken(PCIssueTokenCategory, category, YES)];
+  }
+  for (NSDictionary *issue in [builder issues])
+  {
+    if (IssueFlag(issue) != nil)
+    {
+      [flags addObject:IssueFlag(issue)];
+    }
+  }
+  for (NSString *flag in [[flags allObjects] sortedArrayUsingSelector:@selector(compare:)])
+  {
+    item = [flagsMenu addItemWithTitle:[NSString stringWithFormat:@"%@ (%lu)", flag,
+                                        (unsigned long)[flags countForObject:flag]]
+                                action:@selector(_toggleFilterToken:)
+                         keyEquivalent:@""];
+    [item setTarget:self];
+    [item setRepresentedObject:IssueToken(PCIssueTokenFlag, flag, YES)];
+  }
+  item = [menu addItemWithTitle:@"Warning Flags" action:NULL keyEquivalent:@""];
+  [item setSubmenu:flagsMenu];
+  [item setEnabled:[flags count] > 0];
+  [menu addItem:[NSMenuItem separatorItem]];
+  item = [menu addItemWithTitle:@"Clear Filter" action:@selector(_clearFilter:) keyEquivalent:@""];
+  [item setTarget:self];
+  [item setEnabled:[self _isFiltering]];
+  /* A filter that is in use has its check mark. */
+  for (NSMenuItem *each in [[menu itemArray] arrayByAddingObjectsFromArray:[flagsMenu itemArray]])
+  {
+    NSDictionary *token = [each representedObject];
+
+    for (NSDictionary *used in [filterField tokens])
+    {
+      if (token && [[used objectForKey:PCIssueTokenKind] isEqual:[token objectForKey:PCIssueTokenKind]]
+          && [[used objectForKey:PCIssueTokenValue] isEqual:[token objectForKey:PCIssueTokenValue]])
+      {
+        [each setState:NSControlStateValueOn];
+      }
+    }
+  }
+  [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, -2) inView:sender];
+}
+
+- (void)_toggleFilterToken:(NSMenuItem *)sender
+{
+  NSDictionary *token = [sender representedObject];
+  NSArray      *tokens = [filterField tokens];
+  NSUInteger   i;
+
+  for (i = 0; i < [tokens count]; i++)
+  {
+    NSDictionary *used = [tokens objectAtIndex:i];
+
+    if ([[used objectForKey:PCIssueTokenKind] isEqual:[token objectForKey:PCIssueTokenKind]]
+        && [[used objectForKey:PCIssueTokenValue] isEqual:[token objectForKey:PCIssueTokenValue]])
+    {
+      [filterField removeTokenAtIndex:i];
+      return;
+    }
+  }
+  [filterField addToken:token];
+}
+
+- (void)_clearFilter:(id)sender
+{
+  [errorsOnlyButton setState:NSControlStateValueOff];
+  [filterField clear:sender];
 }
 
 - (void)builderDidChange:(NSNotification *)notification
@@ -802,6 +1544,21 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
 {
   NSMutableDictionary *byFile = [NSMutableDictionary dictionary];
   PCNavigatorItem     *summary;
+  NSMutableArray      *shown = [NSMutableArray array];
+  NSUInteger          hidden = 0;
+
+  [filterButton setImage:FilterMenuIcon([self _isFiltering])];
+  for (NSDictionary *issue in [builder issues])
+  {
+    if ([self _showsIssue:issue])
+    {
+      [shown addObject:issue];
+    }
+    else
+    {
+      hidden++;
+    }
+  }
 
   [roots removeAllObjects];
   if (builder != nil && ([builder isBuilding] || [builder isCleaning]))
@@ -812,7 +1569,9 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
   }
   else if ([builder buildResult] != nil)
   {
-    summary = [PCNavigatorItem itemWithTitle:[self _summary]
+    summary = [PCNavigatorItem itemWithTitle:hidden == 0 ? [self _summary]
+                                             : [NSString stringWithFormat:@"%@ (%lu hidden)", [self _summary],
+                                                (unsigned long)hidden]
                                         icon:SmallIcon([builder buildSucceeded]
                                                        ? @"GSIssueSucceeded" : @"GSIssueError")
                                         info:nil];
@@ -826,7 +1585,7 @@ static PCIssueCellView *IssueCell(PCIssueNavigator *navigator)
   [roots addObject:summary];
 
   /* One group per file, in the order the compiler reported them. */
-  for (NSDictionary *issue in [builder issues])
+  for (NSDictionary *issue in shown)
   {
     NSString        *file = [issue objectForKey:@"File"];
     NSString        *type = [issue objectForKey:@"Type"];

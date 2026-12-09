@@ -100,7 +100,16 @@ navigator, the bottom area and the inspector panel (Clean, Debug and Find can
 be added by customizing it). Build and Clean switch the navigator to its Issues
 tab, as in Xcode: a summary of the last build, then its errors and warnings
 grouped by file. Their notes are folded under them: where the file was included
-from, and the compiler's other notes. Click an issue to open the file at its line. The Issues
+from, and the compiler's other notes. Click an issue to open the file at its line.
+Below the list is a filter bar like Xcode's. Its menu adds a token that hides a
+kind of issue (`≠ DEPRECATION`): Deprecation, Unused, Umbrella Header, Nullability,
+Implicit Conversion and Concurrency, by clang's warning flag or the message, or one of
+the warning flags of the last build. Text typed in the field shows only the issues
+whose message or file name contains it, and Return makes it a token. A token's menu
+switches it between Matching and Not Matching (≠) or removes it, and Delete in the
+empty field removes the last one. The buttons at the right show only errors and the
+build log. The summary counts what is hidden, and each project keeps its filter (the
+user default `PCIssueFilters`). The Issues
 tab opens by itself when a build fails, and its Build Log button shows the full
 compiler output. Build and run output open in a bottom area below
 the editor, which stays visible. The loaded-files list appears below the
