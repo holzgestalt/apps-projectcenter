@@ -864,15 +864,15 @@ static NSImage *DrawnIcon(NSSize size, void (^draw)(NSRect bounds))
   }];
 }
 
-/* The filter menu's: lines getting shorter in a circle, and a chevron;
- * the circle is filled with the accent colour while a filter is on, as in
- * Xcode. */
+/* The filter menu's: lines getting shorter in a circle, filled with the
+ * accent colour while a filter is on, as in Xcode. Square, as the bar's
+ * other icons, so that themes that fit a button's image into a square of
+ * their own don't shrink it. */
 static NSImage *FilterMenuIcon(BOOL filtering)
 {
-  return DrawnIcon(NSMakeSize(26, 16), ^(NSRect bounds)
+  return DrawnIcon(NSMakeSize(16, 16), ^(NSRect bounds)
   {
     NSBezierPath *path = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1.5, 1.5, 13, 13)];
-    NSBezierPath *chevron = [NSBezierPath bezierPath];
     int          i;
 
     if (filtering)
@@ -898,14 +898,6 @@ static NSImage *FilterMenuIcon(BOOL filtering)
       [line lineToPoint:NSMakePoint(14.5 - inset, 11 - 3 * i)];
       [line stroke];
     }
-    [chevron setLineWidth:1.3];
-    [chevron setLineCapStyle:NSRoundLineCapStyle];
-    [chevron setLineJoinStyle:NSRoundLineJoinStyle];
-    [chevron moveToPoint:NSMakePoint(18, 9.5)];
-    [chevron lineToPoint:NSMakePoint(21, 6.5)];
-    [chevron lineToPoint:NSMakePoint(24, 9.5)];
-    [[NSColor secondaryLabelColor] setStroke];
-    [chevron stroke];
   });
 }
 
@@ -977,8 +969,60 @@ static NSImage *BuildLogIcon(void)
   });
 }
 
-static NSButton *IconButton(NSRect frame, NSImage *image, NSString *toolTip, id target, SEL action)
+/* The bar's images: system symbols, as Xcode's, for which a theme can give
+ * its own icons, and the drawn icons where there are no system symbols
+ * (GNUstep's own, before they were added). */
+static NSImage *SymbolImage(NSString *name, NSString *description, NSImage *fallback)
 {
+  NSImage *image = nil;
+
+#ifdef GNUSTEP
+  SEL     symbol = @selector(imageWithSystemSymbolName:accessibilityDescription:);
+
+  if ([NSImage respondsToSelector:symbol])
+  {
+    image = [NSImage performSelector:symbol withObject:name withObject:description];
+    /* The size of the drawn icons. */
+    [image setSize:NSMakeSize(16, 16)];
+  }
+#else
+  image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:description];
+  image = [image imageWithSymbolConfiguration:
+           [NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightRegular]];
+#endif
+  return image ?: fallback;
+}
+
+/* The filter menu's: filled while a filter is on. */
+static NSImage *FilterMenuImage(BOOL filtering)
+{
+  return SymbolImage(filtering ? @"line.3.horizontal.decrease.circle.fill"
+                               : @"line.3.horizontal.decrease.circle",
+                     @"Filter", FilterMenuIcon(filtering));
+}
+
+/* "Show only errors": filled while on. */
+static NSImage *ErrorsOnlyImage(BOOL on)
+{
+  return SymbolImage(on ? @"exclamationmark.octagon.fill" : @"exclamationmark.octagon",
+                     @"Show only errors", ErrorsOnlyIcon(on));
+}
+
+/* The build log. */
+static NSImage *BuildLogImage(void)
+{
+  return SymbolImage(@"doc.text", @"Build log", BuildLogIcon());
+}
+
+/* A bar button as high as the bar and with room around its image, so a
+ * theme that puts a native button in its place (GTK4: 28 points high, its
+ * image fitted into a 20 point square, 8 points of padding at either side)
+ * still has the image centred on the bar. The images are square, so such a
+ * theme scales them evenly. */
+static NSButton *IconButton(CGFloat x, CGFloat barHeight, NSImage *image, NSString *toolTip,
+                            id target, SEL action)
+{
+  NSRect   frame = NSMakeRect(x, 0, MAX([image size].width, 20) + 16, barHeight);
   NSButton *button = [[[NSButton alloc] initWithFrame:frame] autorelease];
 
   [button setBordered:NO];
@@ -996,23 +1040,37 @@ static NSButton *IconButton(NSRect frame, NSImage *image, NSString *toolTip, id 
 {
   if ((self = [super initWithProject:aProject]))
   {
-    NSRect bounds = [view bounds];
-    NSView *bar = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(bounds), 34)] autorelease];
+    NSRect  bounds = [view bounds];
+    CGFloat barHeight = 34;
+    CGFloat fieldHeight = 22;
+    NSView  *bar = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(bounds), barHeight)] autorelease];
+    CGFloat right;
 
-    [scrollView setFrame:NSMakeRect(0, 34, NSWidth(bounds), NSHeight(bounds) - 34)];
+    [scrollView setFrame:NSMakeRect(0, barHeight, NSWidth(bounds), NSHeight(bounds) - barHeight)];
     [bar setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
 
     /* As Xcode's: the filter menu, the filter field, "Show only errors"
-     * and, here, the build log. */
-    filterButton = IconButton(NSMakeRect(8, 9, 26, 16), FilterMenuIcon(NO), @"Hide a kind of issue",
+     * and, here, the build log, all centred on the bar. */
+    filterButton = IconButton(6, barHeight, FilterMenuImage(NO), @"Hide a kind of issue",
                               self, @selector(showFilterMenu:));
     [filterButton setAutoresizingMask:NSViewMaxXMargin | NSViewMaxYMargin];
     [bar addSubview:filterButton];
+    /* The full build output, in the bottom area, at the right edge, and
+     * "Show only errors" before it. */
+    logButton = IconButton(0, barHeight, BuildLogImage(), @"Show the output of the last build",
+                           self, @selector(showBuildLog:));
+    right = NSWidth(bounds) - 6 - NSWidth([logButton frame]);
+    [logButton setFrameOrigin:NSMakePoint(right, 0)];
+    errorsOnlyButton = IconButton(0, barHeight, ErrorsOnlyImage(NO), @"Show only errors",
+                                  self, @selector(filterChanged:));
+    right -= NSWidth([errorsOnlyButton frame]);
+    [errorsOnlyButton setFrameOrigin:NSMakePoint(right, 0)];
     /* Typed text filters as it is typed; Return makes it a token, whose
      * menu (the delegate's) chooses whether it shows or hides what
      * matches. */
     filterField = [[[NSTokenField alloc] initWithFrame:
-                    NSMakeRect(38, 6, NSWidth(bounds) - 90, 22)] autorelease];
+                    NSMakeRect(NSMaxX([filterButton frame]) + 2, floor((barHeight - fieldHeight) / 2),
+                               right - 4 - NSMaxX([filterButton frame]) - 2, fieldHeight)] autorelease];
     [filterField setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1]];
     [[filterField cell] setControlSize:NSControlSizeSmall];
     [filterField setTokenStyle:NSTokenStyleSquared];
@@ -1043,19 +1101,14 @@ static NSButton *IconButton(NSRect frame, NSImage *image, NSString *toolTip, id 
     {
       [bar addSubview:filterField];
     }
-    errorsOnlyButton = IconButton(NSMakeRect(NSWidth(bounds) - 46, 9, 18, 16), ErrorsOnlyIcon(NO),
-                                  @"Show only errors", self, @selector(filterChanged:));
 #ifdef GNUSTEP
     [errorsOnlyButton setButtonType:NSToggleButton];
 #else
     [errorsOnlyButton setButtonType:NSButtonTypeToggle];
 #endif
-    [errorsOnlyButton setAlternateImage:ErrorsOnlyIcon(YES)];
+    [errorsOnlyButton setAlternateImage:ErrorsOnlyImage(YES)];
     [errorsOnlyButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
     [bar addSubview:errorsOnlyButton];
-    /* The full build output, in the bottom area. */
-    logButton = IconButton(NSMakeRect(NSWidth(bounds) - 26, 9, 18, 16), BuildLogIcon(),
-                           @"Show the output of the last build", self, @selector(showBuildLog:));
     [logButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
     [bar addSubview:logButton];
     [view addSubview:bar];
@@ -1203,7 +1256,13 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
       }
     }
   }
-  [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, -2) inView:sender];
+  /* Below the icon, which is centred in the button. */
+  [menu popUpMenuPositioningItem:nil
+                      atLocation:NSMakePoint(floor(NSMidX([sender bounds]) - [[sender image] size].width / 2),
+                                             NSMidY([sender bounds])
+                                             - ([sender isFlipped] ? -1 : 1)
+                                             * ([[sender image] size].height / 2 + 2))
+                          inView:sender];
 }
 
 - (void)_toggleFilterToken:(NSMenuItem *)sender
@@ -1470,7 +1529,7 @@ static NSString *const PCIssueFiltersKey = @"PCIssueFilters";
   NSMutableArray      *shown = [NSMutableArray array];
   NSUInteger          hidden = 0;
 
-  [filterButton setImage:FilterMenuIcon([self _isFiltering])];
+  [filterButton setImage:FilterMenuImage([self _isFiltering])];
   for (NSDictionary *issue in [builder issues])
   {
     if ([self _showsIssue:issue])
