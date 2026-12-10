@@ -52,7 +52,8 @@
 #     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
 #                       libs-gui, libs-opal, libs-back, libs-quartzcore, theme,
-#                       swift, package (the earlier ones must have been done);
+#                       swift, swift-foundation, package (the earlier ones must
+#                       have been done);
 #                       --from sysroot makes everything again
 #     --only STEP       do only that step
 #     --jobs N          parallel jobs of each step (libs-opal is built at
@@ -211,7 +212,7 @@ fi
 
 # --- Steps ------------------------------------------------------------------
 
-STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back libs-quartzcore theme swift package"
+STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back libs-quartzcore theme swift swift-foundation package"
 case " $STEPS " in *" $FROM "*) ;; *) echo "error: no step $FROM ($STEPS)" >&2; exit 2 ;; esac
 
 # A process and everything it started.
@@ -482,6 +483,12 @@ fingerprint() {
           source_state "$source" "$source"
         done
         ;;
+      swift-foundation)
+        recipe pinned_source swift_overlay_source swift_files
+        cat "$STATE/swift" 2>/dev/null || true
+        echo "$SWIFT_FOUNDATION_COMMIT $SWIFT_COLLECTIONS_COMMIT"
+        source_state "$SOURCES/libs-base/Swift" "$LIBS_BASE_URL"
+        ;;
       swift)
         # tools-make writes GNUstep.sh, which this adds to.
         cat "$STATE/tools-make" 2>/dev/null || true
@@ -518,6 +525,13 @@ LIBS_OPAL_URL=https://github.com/holzgestalt/libs-opal.git
 LIBS_QUARTZCORE_URL=https://github.com/holzgestalt/libs-quartzcore.git
 LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
+# swift-foundation and swift-collections for Swift's Foundation (the
+# swift-foundation step): the commits of Swift's main of 3 April 2026, the
+# base of the GNUstep Swift toolchain's compiler (see its sources.conf).
+SWIFT_FOUNDATION_URL=https://github.com/swiftlang/swift-foundation.git
+SWIFT_FOUNDATION_COMMIT=93334eceda6a24b88fb66c692b6bb3434b4aacfc
+SWIFT_COLLECTIONS_URL=https://github.com/apple/swift-collections.git
+SWIFT_COLLECTIONS_COMMIT=c11818f3cae0780656baa430b49e7f163f08dffd
 
 # Whether the Swift step installs Swift: with --swift, a host compiler or
 # resources given, or --from swift; else only on Linux for its own
@@ -1386,8 +1400,10 @@ output, compiler, target, sysroot, prefix, tools, resources, interop, install_pr
 flags = [compiler, '-target', target, '-resource-dir', resources, '-sdk', sysroot,
          '-tools-directory', tools, '-Xcc', '--sysroot=' + sysroot, '-Xcc', '-I' + prefix + '/include']
 if interop == 'yes':
+    # lib/swift/linux: the Swift modules of the swift-foundation step.
     flags += ['-gnustep-objc-interop', '-Xfrontend', '-disable-objc-attr-requires-foundation-module',
-              '-Xcc', '-fmodule-map-file=' + prefix + '/include/AppKit/module.modulemap']
+              '-Xcc', '-fmodule-map-file=' + prefix + '/include/AppKit/module.modulemap',
+              '-I', prefix + '/lib/swift/linux']
 # The run path in one argument: the clang wrapper moves a lone /opt/gnustep
 # argument into the sysroot.
 link_flags = ['-L', prefix + '/lib', '-no-toolchain-stdlib-rpath',
@@ -1519,6 +1535,154 @@ export SWIFTC
 SWIFT_ENV
   fi
   file "$stage/hello"
+}
+
+# A checkout of URL at COMMIT in $WORK/NAME.
+pinned_source() {
+  name="$1" url="$2" commit="$3"
+  rm -rf "${WORK:?}/${name:?}"
+  git init -q "$WORK/$name"
+  git -C "$WORK/$name" fetch -q --depth 1 "$url" "$commit"
+  git -C "$WORK/$name" checkout -q FETCH_HEAD
+  echo "$name: $url at $commit"
+}
+
+# libs-base's Swift folder, with the Swift overlay of its Foundation: from
+# --sources' libs-base, else cloned.
+swift_overlay_source() {
+  rm -rf "${WORK:?}/libs-base-swift"
+  if [ -n "$SOURCES" ] && [ -d "$SOURCES/libs-base/Swift" ]; then
+    mkdir -p "$WORK/libs-base-swift"
+    cp -R "$SOURCES/libs-base/Swift/." "$WORK/libs-base-swift/"
+    echo "Swift overlay: from $SOURCES/libs-base/Swift"
+  else
+    git clone --quiet --depth 1 "$LIBS_BASE_URL" "$WORK/libs-base-swift.clone"
+    mv "$WORK/libs-base-swift.clone/Swift" "$WORK/libs-base-swift"
+    rm -rf "$WORK/libs-base-swift.clone"
+    echo "Swift overlay: cloned from $LIBS_BASE_URL"
+  fi
+}
+
+# Writes the Swift files under the folders after the first argument to it, a
+# response file for swiftc, one quoted path a line.
+swift_files() {
+  list="$1"; shift
+  find "$@" -name '*.swift' | sort | sed 's/.*/"&"/' > "$list"
+}
+
+# Foundation in Swift as on macOS, with the GNUstep Swift toolchain's
+# compiler. Swift sees libs-base's Foundation through its module map and
+# Foundation.apinotes (Swift/generate-foundation-overlay.py), which give its
+# classes Apple's Swift names and bridge them to String, Array, URL and the
+# others. This builds what that needs, into lib/swift/linux, where the swiftc
+# wrapper looks, and lib:
+#   ObjectiveC            ObjCBool and Selector, for BOOL and SEL
+#   FoundationEssentials  swift-foundation's value types (URL, Data, Date,
+#                         JSON coders...), at the commit of Swift's main the
+#                         compiler was made from, with swift-collections
+#   Foundation            libs-base's overlay: the bridging, Apple's
+#                         properties, and the value types it exports
+step_swift_foundation() {
+  if [ "$SWIFT_OBJC_INTEROP" != yes ]; then
+    echo "Swift's Foundation skipped: it needs the GNUstep Swift toolchain's compiler."
+    return 0
+  fi
+  prefix="$SYSROOT$PREFIX"
+  swiftc="$DEST/bin/swiftc"
+  [ -x "$swiftc" ] && [ -f "$prefix/include/Foundation/Foundation.apinotes" ] || {
+    echo "error: build libs-base (with Foundation.apinotes) and Swift first" >&2
+    return 1
+  }
+  pinned_source swift-foundation "$SWIFT_FOUNDATION_URL" "$SWIFT_FOUNDATION_COMMIT"
+  pinned_source swift-collections "$SWIFT_COLLECTIONS_URL" "$SWIFT_COLLECTIONS_COMMIT"
+  swift_overlay_source
+  overlay="$WORK/libs-base-swift"
+  shims="$WORK/swift-foundation/Sources/_FoundationCShims"
+  build="$WORK/swift-foundation-build"
+  stage="$WORK/swift-foundation-stage"
+  modules="$stage$PREFIX/lib/swift/linux"
+  rm -rf "${build:?}" "${stage:?}"
+  mkdir -p "$build" "$modules"
+  cache="$build/module-cache"
+  # The wrapper links with GNUstep's libraries only when it isn't asked
+  # for a module too, so these say where they are.
+  link="-L $prefix/lib -L $stage$PREFIX/lib -no-toolchain-stdlib-rpath"
+
+  # swift-foundation's C shims, linked into FoundationEssentials; its
+  # module map, for the modules that import FoundationEssentials.
+  for file in platform_shims string_shims uuid; do
+    "$DEST/bin/clang" -fPIC -O2 -D_GNU_SOURCE -I "$shims/include" -c "$shims/$file.c" \
+      -o "$build/cshims-$file.o"
+  done
+  "$DEST/bin/ar" rcs "$build/lib_FoundationCShims.a" "$build"/cshims-*.o
+  mkdir -p "$modules/_FoundationCShims"
+  cp "$shims/include/"* "$modules/_FoundationCShims/"
+
+  # swift-collections as the one module FoundationEssentials imports.
+  collections="$WORK/swift-collections/Sources"
+  swift_files "$build/collections.files" "$collections/DequeModule" "$collections/OrderedCollections" \
+    "$collections/RopeModule" "$collections/InternalCollectionsUtilities"
+  "$swiftc" -parse-as-library -O -module-cache-path "$cache" -module-name _FoundationCollections \
+    -D COLLECTIONS_SINGLE_MODULE -Xfrontend -allowable-client -Xfrontend FoundationEssentials \
+    -emit-module -emit-module-path "$modules/_FoundationCollections.swiftmodule" \
+    -emit-library -static -Xcc -fPIC -o "$build/lib_FoundationCollections.a" "@$build/collections.files"
+
+  # FoundationEssentials, with the settings of swift-foundation's CMake build.
+  swift_files "$build/essentials.files" "$WORK/swift-foundation/Sources/FoundationEssentials"
+  {
+    for version in 6.0.2 6.1 6.2 6.3 6.4; do
+      echo "-Xfrontend -enable-experimental-feature -Xfrontend \"AvailabilityMacro=FoundationPreview $version:macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26\""
+    done
+    for feature in VariadicGenerics Lifetimes AddressableTypes BuiltinModule AccessLevelOnImport StrictConcurrency; do
+      echo "-Xfrontend -enable-experimental-feature -Xfrontend $feature"
+    done
+    for feature in InferSendableFromCaptures MemberImportVisibility; do
+      echo "-Xfrontend -enable-upcoming-feature -Xfrontend $feature"
+    done
+  } > "$build/essentials.flags"
+  # shellcheck disable=SC2086 # $link is words
+  "$swiftc" -parse-as-library -O -module-cache-path "$cache" -module-name FoundationEssentials \
+    -package-name SwiftFoundation "@$build/essentials.flags" -I "$modules" -Xcc -D_GNU_SOURCE \
+    -emit-module -emit-module-path "$modules/FoundationEssentials.swiftmodule" \
+    -emit-library -o "$stage$PREFIX/lib/libFoundationEssentials.so" -Xlinker -soname=libFoundationEssentials.so \
+    $link -L "$build" -l_FoundationCollections -l_FoundationCShims -lswiftSynchronization \
+    "@$build/essentials.files"
+
+  # ObjectiveC: the Swift types of BOOL and SEL.
+  # shellcheck disable=SC2086
+  "$swiftc" -parse-as-library -O -module-cache-path "$cache" -module-name ObjectiveC \
+    -module-link-name swiftObjectiveC -enable-experimental-feature CheckImplementationOnly \
+    -I "$overlay/ObjectiveC" -emit-module -emit-module-path "$modules/ObjectiveC.swiftmodule" \
+    -emit-library -o "$stage$PREFIX/lib/libswiftObjectiveC.so" -Xlinker -soname=libswiftObjectiveC.so \
+    $link -lobjc "$overlay/ObjectiveC/ObjectiveC.swift"
+
+  # The Foundation overlay.
+  swift_files "$build/overlay.files" "$overlay/Foundation"
+  # shellcheck disable=SC2086
+  "$swiftc" -parse-as-library -O -module-cache-path "$cache" -module-name Foundation \
+    -module-link-name swiftFoundation -I "$modules" \
+    -emit-module -emit-module-path "$modules/Foundation.swiftmodule" \
+    -emit-library -o "$stage$PREFIX/lib/libswiftFoundation.so" -Xlinker -soname=libswiftFoundation.so \
+    $link -lFoundationEssentials -lswiftObjectiveC -lgnustep-base -lobjc "@$build/overlay.files"
+
+  # Swift written for macOS's Foundation.
+  cat > "$build/hello.swift" <<'SWIFT'
+import Foundation
+
+final class Probe: NSObject {}
+
+let bundle = Bundle(for: Probe.self)
+let path: String = bundle.bundlePath
+let url = URL(fileURLWithPath: path)
+let names: [String] = ["a", "b"]
+let joined = (names as NSArray).componentsJoined(by: ",")
+print(path, url.lastPathComponent, joined, Bundle.main.bundleIdentifier ?? "-")
+SWIFT
+  "$swiftc" -module-cache-path "$cache" -I "$modules" -L "$stage$PREFIX/lib" \
+    "$build/hello.swift" -o "$build/hello"
+  file "$build/hello"
+  (cd "$stage" && tar -cf - .) | (cd "$SYSROOT" && tar -xf -)
+  rm -rf "${stage:?}"
 }
 
 # projectcenter-gnustep: $PREFIX as a package of the distribution, as
@@ -1704,6 +1868,7 @@ step libs-back step_libs_back
 step libs-quartzcore step_libs_quartzcore
 step theme step_theme
 step swift step_swift
+step swift-foundation step_swift_foundation
 step package step_package
 
 if [ "$ONLY" = swift ]; then

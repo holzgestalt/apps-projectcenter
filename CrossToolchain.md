@@ -159,6 +159,40 @@ that `--swift` installs, unless `--no-swift-objc-interop`. Then:
   (`usr/share/gnustep-swift/BUILD.txt` in its archive); the toolchain's libs-base
   has to have the same.
 
+#### Foundation in Swift
+
+After the Swift step, the **swift-foundation** step makes `import Foundation` and
+`import AppKit` in Swift look as they do on macOS: `Bundle(for:)`, `Bundle.main`,
+`FileManager.default`, `String` and `[String]` where Objective-C has `NSString *` and
+`NSArray *`, `URL`, `Data`, `Date` and the JSON coders. It needs the interop compiler.
+It installs, into `sysroot/opt/gnustep/lib/swift/linux` (where the `swiftc` wrapper
+looks) and `lib`:
+
+- `ObjectiveC` (`libswiftObjectiveC.so`): `ObjCBool` and `Selector`, which `BOOL` and
+  `SEL` import as. Without it, `BOOL` is `UInt8`.
+- `FoundationEssentials` (`libFoundationEssentials.so`): swift-foundation's value types,
+  built with swift-collections at the commits pinned in `make-toolchain.sh`
+  (`SWIFT_FOUNDATION_COMMIT`), those of the compiler's Swift.
+- `Foundation` (`libswiftFoundation.so`): libs-base's overlay, from `libs-base/Swift` in
+  `GNUstepSources`. It bridges the classes to `String`, `Array`, `Dictionary`, `Set`,
+  `URL`, `Data`, `Date`, `UUID` and the number types, adds the properties Apple has where
+  GNUstep has methods, and exports FoundationEssentials' value types by name.
+
+libs-base installs `Foundation/module.modulemap` and `Foundation/Foundation.apinotes`,
+which give GNUstep's classes, methods, constants and functions Apple's Swift names, types
+and nullability. `libs-base/Swift/generate-foundation-overlay.py` makes the API notes and
+the overlay's properties from Apple's SDK (needs Xcode) and an existing toolchain:
+
+```bash
+python3 ~/Code/gnuStep/libs-base/Swift/generate-foundation-overlay.py \
+  --toolchain ~/gnustep-toolchains/debian-trixie-arm64
+```
+
+What it can't map (a type GNUstep or FoundationEssentials doesn't have, such as
+`CharacterSet` or `URLRequest`) is listed with the reason in
+`Swift/Foundation/excluded-properties.txt`. AppKit has no API notes yet: `NSView(frame:)`
+is optional, and AppKit's options and enums aren't Swift ones.
+
 `GNUSTEP_SWIFT_TOOLCHAIN_URL` replaces the release's address, for example with a
 `file://` folder of archives built by `build.sh` and not yet published. It needs
 `GNUSTEP_SWIFT_TOOLCHAIN_RELEASE`, the release they are of.
