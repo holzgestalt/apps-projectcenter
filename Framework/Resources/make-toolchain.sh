@@ -1175,6 +1175,11 @@ step_libs_quartzcore() {
   # paths stay inside it.
   [ -e "$checkout/.git" ] || git -C "$checkout" init --quiet
   git -C "$checkout" apply "$HERE/quartzcore-linux.patch"
+  # libs-gui installs a stand-in QuartzCore (a CALayer without QuartzCore's
+  # instance variables) in include/QuartzCore, where tools-make's CPPFLAGS
+  # find it before the framework's own headers.  The framework's install puts
+  # its headers there in its place.
+  rm -rf "${SYSROOT:?}$PREFIX/include/QuartzCore"
   cd "$checkout/Source"
   set +u
   . "$DEST/GNUstep.sh"
