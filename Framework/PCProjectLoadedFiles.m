@@ -34,14 +34,19 @@
 #import <ProjectCenter/PCProjectLoadedFiles.h>
 
 #import "Modules/Preferences/Misc/PCMiscPrefs.h"
+#ifdef GNUSTEP
+#import <GNUstepGUI/GSTabBar.h>
+#import <ProjectCenter/PCEditorManager.h>
+#endif
 
 
 // ============================================================================
 // ==== Editor tabs
 // ============================================================================
 
-/* The tabs above the editor: a segmented control, one segment for each open
- * file, which themes draw as their platform's tabs or linked buttons. The
+#ifndef GNUSTEP
+/* On Cocoa, the tabs above the editor are a segmented control, one segment
+ * for each open file, which themes draw as their platform's tabs or linked buttons. The
  * control's identifier, PCEditorTabs, tells a theme that it is a tab bar. */
 @interface PCEditorTabControl : NSSegmentedControl
 {
@@ -351,6 +356,17 @@ static const CGFloat PCEditorTabMinWidth = 60;
 }
 
 @end
+#endif
+
+#ifdef GNUSTEP
+/* On GNUstep, the tabs above the editor are a GSTabBar, which the theme
+ * shows as its platform's tabs (AdwTabBar, GtkNotebook). Each tab's
+ * represented object is its file's path. */
+@interface PCProjectLoadedFiles (TabBar) <GSTabBarDelegate>
+- (void)_setTabPaths:(NSArray *)paths selected:(NSInteger)selected;
+- (void)editorDidChangeEditedState:(NSNotification *)aNotif;
+@end
+#endif
 
 @implementation PCProjectLoadedFiles
 
@@ -396,10 +412,30 @@ static const CGFloat PCEditorTabMinWidth = 60;
     [filesScroll setBorderType:NSNoBorder];
 
     // Tabs
+#ifdef GNUSTEP
+    tabBar = [[GSTabBar alloc] initWithFrame:NSMakeRect(0, 0, 400, [GSTabBar defaultHeight])];
+    [tabBar setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
+    [tabBar setDelegate:self];
+    [tabBar setTarget:self];
+    [tabBar setAction:@selector(tabClicked:)];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(editorDidChangeEditedState:)
+                                                 name:PCEditorDidChangeNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(editorDidChangeEditedState:)
+                                                 name:PCEditorDidSaveNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(editorDidChangeEditedState:)
+                                                 name:PCEditorDidRevertNotification
+                                               object:nil];
+#else
     tabBar = [[PCEditorTabBar alloc] initWithFrame:NSMakeRect(0, 0, 400, PCEditorTabBarHeight)];
     tabBar->control->files = self;
     [tabBar->control setTarget:self];
     [tabBar->control setAction:@selector(tabClicked:)];
+#endif
     [tabBar setHidden:YES];
 
     sortType = PHSortByTime;
@@ -445,7 +481,11 @@ static const CGFloat PCEditorTabMinWidth = 60;
   RELEASE(filesColumn);
   RELEASE(filesList);
   RELEASE(filesScroll);
+#ifdef GNUSTEP
+  [tabBar setDelegate:nil];
+#else
   tabBar->control->files = nil;
+#endif
   RELEASE(tabBar);
   RELEASE(editedFiles);
 
@@ -467,7 +507,11 @@ static const CGFloat PCEditorTabMinWidth = 60;
 - (void)_reloadFiles
 {
   [filesList reloadData];
+#ifdef GNUSTEP
+  [self _setTabPaths:[self editedFilesRep] selected:[filesList selectedRow]];
+#else
   [tabBar setPaths:[self editedFilesRep] selected:[filesList selectedRow]];
+#endif
 }
 
 - (void)_selectRow:(NSInteger)row
@@ -477,12 +521,20 @@ static const CGFloat PCEditorTabMinWidth = 60;
     return;
   }
   [filesList selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+#ifdef GNUSTEP
+  [tabBar selectItemAtIndex:row];
+#else
   [tabBar selectTabAtIndex:row];
+#endif
 }
 
 - (void)tabClicked:(id)sender
 {
+#ifdef GNUSTEP
+  NSInteger row = [tabBar indexOfSelectedItem];
+#else
   NSInteger row = [tabBar->control selectedSegment];
+#endif
 
   if (row < 0 || row >= [editedFiles count])
   {
@@ -760,3 +812,101 @@ static const CGFloat PCEditorTabMinWidth = 60;
 
 @end
 
+
+#ifdef GNUSTEP
+@implementation PCProjectLoadedFiles (TabBar)
+
+/* The tabs show the paths in order, with the same one selected as the list.
+ * Tabs of files that stay open are kept, so their state is kept too. */
+- (void)_setTabPaths:(NSArray *)paths selected:(NSInteger)selected
+{
+  BOOL       wasHidden = [tabBar isHidden];
+  NSUInteger i;
+
+  for (i = [tabBar numberOfItems]; i > 0; i--)
+  {
+    if (![paths containsObject:[[tabBar itemAtIndex:i - 1] representedObject]])
+    {
+      [tabBar removeItemAtIndex:i - 1];
+    }
+  }
+  for (i = 0; i < [paths count]; i++)
+  {
+    NSString   *path = [paths objectAtIndex:i];
+    NSUInteger index = [tabBar indexOfItemWithRepresentedObject:path];
+
+    if (index == NSNotFound)
+    {
+      GSTabBarItem   *item = [GSTabBarItem itemWithTitle:[path lastPathComponent]];
+      id<CodeEditor> editor = [[project projectEditor] activeEditor];
+
+      [item setToolTip:path];
+      [item setRepresentedObject:path];
+      if ([[editor path] isEqualToString:path])
+      {
+        [item setEdited:[editor isEdited]];
+      }
+      [tabBar insertItem:item atIndex:i];
+    }
+    else if (index != i)
+    {
+      [tabBar moveItemAtIndex:index toIndex:i];
+    }
+  }
+  /* Dragging tabs changes the order of the files, which only has a meaning
+   * while they are sorted by time. */
+  [tabBar setAllowsReordering:sortType == PHSortByTime];
+  [tabBar selectItemAtIndex:selected];
+  /* Shown while files are open; the editor area makes room for it. */
+  [tabBar setHidden:[paths count] == 0];
+  if (wasHidden != [tabBar isHidden])
+  {
+    [[tabBar superview] resizeSubviewsWithOldSize:[[tabBar superview] bounds].size];
+  }
+}
+
+/* Closing a tab closes the file's editor, which may ask to save it; the
+ * tab goes when the editor has closed. */
+- (BOOL)tabBar:(GSTabBar *)bar shouldCloseItem:(GSTabBarItem *)item
+{
+  [self closeFile:[item representedObject]];
+  return NO;
+}
+
+- (void)tabBar:(GSTabBar *)bar
+   didMoveItem:(GSTabBarItem *)item
+     fromIndex:(NSUInteger)from
+       toIndex:(NSUInteger)to
+{
+  NSString *path = RETAIN([item representedObject]);
+
+  if (sortType == PHSortByTime && [editedFiles containsObject:path]
+      && to < [editedFiles count])
+  {
+    [editedFiles removeObject:path];
+    [editedFiles insertObject:path atIndex:to];
+    [filesList reloadData];
+    [filesList selectRowIndexes:[NSIndexSet indexSetWithIndex:to] byExtendingSelection:NO];
+  }
+  RELEASE(path);
+}
+
+- (void)editorDidChangeEditedState:(NSNotification *)aNotif
+{
+  id<CodeEditor> editor = [aNotif object];
+  NSUInteger     index;
+
+  if (![editor conformsToProtocol:@protocol(CodeEditor)]
+      || [editor editorManager] != [project projectEditor])
+  {
+    return;
+  }
+  index = [tabBar indexOfItemWithRepresentedObject:[editor path]];
+  if (index != NSNotFound)
+  {
+    [[tabBar itemAtIndex:index] setEdited:[editor isEdited]];
+  }
+}
+
+@end
+#endif
