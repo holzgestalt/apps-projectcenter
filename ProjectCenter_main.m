@@ -26,6 +26,7 @@
 extern void PCInstallDocumentController(void);
 #elif defined(__linux__)
 extern Class GSThemeProvider_GTK4Adwaita(void) __attribute__((weak));
+extern Class GSThemeProvider_GTK4Wayland(void) __attribute__((weak));
 #endif
 
 int
@@ -40,11 +41,11 @@ main(int argc, const char **argv)
   @autoreleasepool
   {
     NSDictionary *environment = [[NSProcessInfo processInfo] environment];
-    if (GSThemeProvider_GTK4Adwaita != NULL
+    if ((GSThemeProvider_GTK4Adwaita != NULL || GSThemeProvider_GTK4Wayland != NULL)
         && ([[environment objectForKey: @"WAYLAND_DISPLAY"] length] > 0
             || [[environment objectForKey: @"WAYLAND_SOCKET"] length] > 0))
       {
-        // The Adwaita provider needs the Wayland display server for native widgets.
+        // The Adwaita and Wayland providers need the Wayland display server for native widgets.
         [[NSUserDefaults standardUserDefaults]
           registerDefaults: @{ @"GSBackend": @"wayland" }];
       }
