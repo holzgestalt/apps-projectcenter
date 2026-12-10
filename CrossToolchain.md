@@ -239,8 +239,9 @@ gets the distribution's current packages, downloading only the ones that changed
    - To add Opal to an existing cross toolchain, run `--only sysroot`,
      `--only libs-corebase`, `--only libs-opal`, and `--only package` in order
      with the same destination, distribution and architecture options.
-   - QuartzCore is built at the revision pinned in `make-toolchain.sh`. The
-     toolchain applies its bundled Linux patch and installs the headers and
+   - QuartzCore is built from the latest holzgestalt/libs-quartzcore, or the
+     local checkout like the other libraries. The toolchain applies its bundled
+     Linux patch to its copy of the sources and installs the headers and
      `libQuartzCore`. ProjectCenter maps `QuartzCore.framework` and
      `OpenGL.framework` to `-lQuartzCore` and `-lGL`. On GNUstep,
      `CAOffscreenContext` owns a resizable Mesa EGL surface for offscreen use

@@ -451,7 +451,7 @@ fingerprint() {
       libs-back) source_state "$SOURCES/$1" "$LIBS_BACK_URL" ;;
       libs-opal) source_state "$SOURCES/$1" "$LIBS_OPAL_URL" ;;
       libs-quartzcore)
-        printf '%s\n' "$QUARTZCORE_REVISION"
+        source_state "$SOURCES/$1" "$LIBS_QUARTZCORE_URL"
         cat "$HERE/quartzcore-linux.patch"
         cat "$STATE/libs-opal.interface" 2>/dev/null || true
         ;;
@@ -500,8 +500,7 @@ LIBS_COREBASE_URL=https://github.com/gnustep/libs-corebase.git
 LIBS_GUI_URL=https://github.com/holzgestalt/libs-gui.git
 LIBS_BACK_URL=https://github.com/holzgestalt/libs-back.git
 LIBS_OPAL_URL=https://github.com/holzgestalt/libs-opal.git
-LIBS_QUARTZCORE_URL=https://github.com/gnustep/libs-quartzcore.git
-QUARTZCORE_REVISION=5c5917fcb370bac30b6101fcf99c8ff6caf3af4e
+LIBS_QUARTZCORE_URL=https://github.com/holzgestalt/libs-quartzcore.git
 LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 
@@ -815,10 +814,6 @@ update_sources() {
     if [ "$name" = theme ]; then
       [ "$THEME" = 1 ] || continue
       if [ -n "$theme" ]; then name="$(basename "$theme")"; else name=GTK4Native; fi
-    fi
-    if [ "$name" = libs-quartzcore ]; then
-      echo "   $name: pinned at $QUARTZCORE_REVISION"
-      continue
     fi
     folder="$SOURCES/$name"
     if [ -z "$SOURCES" ] || [ ! -d "$folder" ]; then
@@ -1174,14 +1169,11 @@ step_libs_opal() {
 
 step_libs_quartzcore() {
   local checkout="$WORK/libs-quartzcore"
-  local source_url="$LIBS_QUARTZCORE_URL"
-  rm -rf "${WORK:?}/libs-quartzcore"
-  if [ -n "$SOURCES" ] && [ -e "$SOURCES/libs-quartzcore/.git" ] \
-      && git -C "$SOURCES/libs-quartzcore" cat-file -e "$QUARTZCORE_REVISION^{commit}" 2>/dev/null; then
-    source_url="$SOURCES/libs-quartzcore"
-  fi
-  git clone --quiet --no-checkout "$source_url" "$checkout"
-  git -C "$checkout" checkout --quiet --detach "$QUARTZCORE_REVISION"
+  # The latest sources, as for the other libraries; only the copy is patched.
+  source_folder libs-quartzcore "$LIBS_QUARTZCORE_URL"
+  # A copied folder has no repository of its own: give it one, so git apply's
+  # paths stay inside it.
+  [ -e "$checkout/.git" ] || git -C "$checkout" init --quiet
   git -C "$checkout" apply "$HERE/quartzcore-linux.patch"
   cd "$checkout/Source"
   set +u
