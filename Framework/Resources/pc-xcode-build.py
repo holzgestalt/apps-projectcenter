@@ -884,8 +884,11 @@ class Build:
                 command += ['-swift-version', str(settings['SWIFT_VERSION']).split('.')[0]]
             if settings.get('SWIFT_OPTIMIZATION_LEVEL'):
                 command += words(settings['SWIFT_OPTIMIZATION_LEVEL'])
+            # The Objective-C headers Swift imports are read with the runtime
+            # version GNUstep is built for: without it clang falls back to an
+            # older one and ignores newer features such as direct properties.
             for flag in common:
-                if flag.startswith(('-I', '-D')):
+                if flag.startswith(('-I', '-D', '-fobjc-runtime=')):
                     command += ['-Xcc', flag]
             if settings.get('SWIFT_OBJC_BRIDGING_HEADER'):
                 header = project.root / project.expand(settings['SWIFT_OBJC_BRIDGING_HEADER'], ref, settings)
