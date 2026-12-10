@@ -221,7 +221,9 @@ kill_tree() {
 }
 
 # Moves the files a step installed the last time, if that is known, from one
-# folder to another.
+# folder to another. A file in a folder that has become a link since (one a
+# later step installed, as QuartzCore's include/QuartzCore) is no longer the
+# step's: it is left where it is.
 move_installed() {
   [ -f "$STATE/$1.files" ] || return 0
   python3 -I - "$STATE/$1.files" "$2" "$3" <<'PYTHON'
@@ -229,8 +231,21 @@ import os
 import sys
 
 listing, source, target = sys.argv[1:]
+
+
+def through_link(root, name):
+    path = root
+    for part in os.path.normpath(name).split(os.sep)[:-1]:
+        path = os.path.join(path, part)
+        if os.path.islink(path):
+            return True
+    return False
+
+
 with open(listing) as lines:
     for name in lines.read().splitlines():
+        if through_link(source, name) or through_link(target, name):
+            continue
         if os.path.lexists(os.path.join(source, name)):
             os.renames(os.path.join(source, name), os.path.join(target, name))
 PYTHON
@@ -1093,6 +1108,16 @@ install_into_sysroot() {
       parent="$(dirname "$parent")"
     done
   fi
+  # A folder that another step installed as a link stays that link, and
+  # what this step has there is left out: tar doesn't extract through links.
+  # QuartzCore makes include/QuartzCore a link to its framework's headers,
+  # in place of libs-gui's stand-in headers there.
+  (cd "$stage" && find . -type d) | while IFS= read -r folder; do
+    if [ -d "$stage/$folder" ] && [ -L "$SYSROOT/$folder" ]; then
+      echo "note: ${folder#.} is a link from another step; not installing $1's files in it"
+      rm -rf "${stage:?}/$folder"
+    fi
+  done
   if [ -d "$stage$PREFIX" ]; then
     (cd "$stage$PREFIX" && find . \( -type f -o -type l \)) >> "$WORK/installed-$1"
   fi
