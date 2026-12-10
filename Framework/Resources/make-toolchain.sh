@@ -1138,6 +1138,24 @@ gnustep_library() {
   install_into_sysroot "$name"
 }
 
+# Where QuartzCore is built, include/QuartzCore is a link to its framework's
+# headers (see step_libs_quartzcore). libs-gui is compiled with its own
+# stand-in QuartzCore headers, which tools-make's CPPFLAGS would put after the
+# sysroot's, so the link is put aside while libs-gui compiles.
+QUARTZCORE_LINK_ASIDE="$WORK/QuartzCore-headers-link"
+put_quartzcore_link_aside() {
+  restore_quartzcore_link
+  if [ -L "$SYSROOT$PREFIX/include/QuartzCore" ]; then
+    mv "$SYSROOT$PREFIX/include/QuartzCore" "$QUARTZCORE_LINK_ASIDE"
+  fi
+}
+restore_quartzcore_link() {
+  if [ -L "$QUARTZCORE_LINK_ASIDE" ] && [ ! -e "$SYSROOT$PREFIX/include/QuartzCore" ] \
+      && [ ! -L "$SYSROOT$PREFIX/include/QuartzCore" ]; then
+    mv "$QUARTZCORE_LINK_ASIDE" "$SYSROOT$PREFIX/include/QuartzCore"
+  fi
+}
+
 step_libs_base() {
   # Not with libs-gui's flags (-DGNUSTEP), when it is there from an earlier
   # run: its gui.make does nothing when it is loaded already.
@@ -1154,10 +1172,22 @@ step_libs_corebase() {
 }
 
 step_libs_gui() {
+  # As gnustep_library, with QuartzCore's link put aside while it compiles.
+  source_folder libs-gui "$LIBS_GUI_URL"
+  cd "$WORK/libs-gui"
+  set +u
+  . "$DEST/GNUstep.sh"
+  set -u
   # libs-gui uses ICU's common library as well as i18n, but asks pkg-config
   # only for icu-i18n, which names icu-uc only privately on Fedora.
-  gnustep_library libs-gui "$LIBS_GUI_URL" \
-    ICU_LIBS="-licui18n -licuuc -licudata"
+  cross_configure ICU_LIBS="-licui18n -licuuc -licudata"
+  put_quartzcore_link_aside
+  trap restore_quartzcore_link EXIT
+  make -j "$JOBS" messages=yes
+  # Back before installing, so that libs-gui's stand-ins stay out of it.
+  restore_quartzcore_link
+  trap - EXIT
+  install_into_sysroot libs-gui
 }
 
 step_libs_back() {
