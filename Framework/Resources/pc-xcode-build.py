@@ -469,6 +469,15 @@ def output(command):
     return subprocess.check_output(list(map(str, command)), text=True).strip()
 
 
+def link_corebase(libs, folders):
+    """Links gnustep-corebase where GNUstep's libraries have it. As on macOS,
+    where Foundation brings CoreFoundation along, GNUstep's Foundation.h
+    includes CoreFoundation when it is installed, so code calls CF functions
+    without listing CoreFoundation in its Link Binary With Libraries phase."""
+    if '-lgnustep-corebase' not in libs and any((folder / name).exists() for folder in folders for name in ('libgnustep-corebase.so', 'libgnustep-corebase.a')):
+        libs.append('-lgnustep-corebase')
+
+
 def read_plist(path):
     data = path.read_bytes()
     try:
@@ -1017,6 +1026,7 @@ class Build:
         folders = [Path(flag[2:]) for flag in libs if flag.startswith('-L')]
         if '-ldispatch' not in libs and any((folder / lib).exists() for folder in folders for lib in ('libdispatch.so', 'libdispatch.a')):
             libs.append('-ldispatch')
+        link_corebase(libs, folders)
         self.external_libraries(self.closure(tool), libs)
         command = [os.environ.get('CXX', 'clang++'), *map(str, objects), *archive_flags, '-o', str(executable), *libs]
         signature = executable.with_suffix('.link-command')
@@ -1104,6 +1114,7 @@ class Build:
         folders = [Path(flag[2:]) for flag in libs if flag.startswith('-L')]
         if '-ldispatch' not in libs and any((folder / name).exists() for folder in folders for name in ('libdispatch.so', 'libdispatch.a')):
             libs.append('-ldispatch')
+        link_corebase(libs, folders)
         # AppKit links CoreGraphics on macOS, and GNUstep's AppKit.h brings in
         # Opal's headers where it is installed, so CGRectZero and the like
         # need libopal even when the target doesn't list CoreGraphics.
