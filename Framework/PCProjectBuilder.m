@@ -57,7 +57,16 @@ NSString *PCProjectBuilderDidChangeNotification = @"PCProjectBuilderDidChangeNot
 
 static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallback, NSString *label) {
 	NSImage *image = nil;
-#ifndef GNUSTEP
+#ifdef GNUSTEP
+	/* GNUstep's own system symbols, where its libs-gui has them, which a
+	 * theme can replace with its icons; the old images otherwise. */
+	SEL symbolSelector = @selector(imageWithSystemSymbolName:accessibilityDescription:);
+
+	if ([NSImage respondsToSelector:symbolSelector]) {
+		image = [NSImage performSelector:symbolSelector withObject:symbol withObject:label];
+		[image setSize:NSMakeSize(16, 16)];
+	}
+#else
 	image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label];
 	image = [image imageWithSymbolConfiguration:
 		[NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium]];
@@ -106,7 +115,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     _isCleaning = NO;
     _isCVLoaded = NO;
 
-    if ([NSBundle loadNibNamed:@"Builder" owner:self] == NO)
+    if (PCLoadNib(@"Builder", self) == NO)
     {
       PCLogError(self, @"error loading Builder NIB file!");
       return nil;
@@ -227,6 +236,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   [logOutput setBackgroundColor:[NSColor textBackgroundColor]];
   [logOutput setTextColor:[NSColor textColor]];
   [logOutput setFont:[NSFont userFixedPitchFontOfSize:11.0]];
+  [logOutput setTextContainerInset:NSMakeSize(6, 4)];
   /* A scrolling text view: as wide as the scroll view, as tall as its
    * text. A container that tracked the view's height would keep the view
    * from growing, and the log would stay at its top. */
@@ -515,12 +525,12 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   arguments = [deployment makeToolchainArgumentsForProject:projectDict];
   if (arguments == nil)
   {
-    NSRunAlertPanel(@"Make Toolchain", @"ProjectCenter makes cross toolchains for Debian packages, "
+    PCRunAlert(@"Make Toolchain", @"ProjectCenter makes cross toolchains for Debian packages, "
                     @"RPMs and Linux tarballs, on arm64 and amd64.", @"OK", nil, nil);
     return;
   }
   folder = [arguments lastObject];
-  if (NSRunAlertPanel(@"Make Toolchain",
+  if (PCRunAlert(@"Make Toolchain",
                       @"Make the cross toolchain for %@ in %@?\n\nIt downloads the distribution's "
                       @"packages (about 110 MB for Debian, 155 MB for Fedora) and builds GNUstep, "
                       @"libdispatch and GTK4Native for it, which takes a while. The git checkouts in "
@@ -538,7 +548,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
                       : @"\n\nWith Swift for GNUstep: the compiler and Linux runtime of the GNUstep Swift "
                         @"toolchain, downloaded once from holzgestalt/gnustep-swift-toolchain, and GNUstep "
                         @"built on the libobjc2 it needs.")
-      != NSAlertDefaultReturn)
+      != NSAlertFirstButtonReturn)
   {
     return;
   }
@@ -551,7 +561,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   [self _setTargetDescription:[folder lastPathComponent]];
   buildStatus = @"Making toolchain…";
   [buildStatusTarget setString:@"Make Toolchain"];
-  [buildButton setState:NSOnState];
+  [buildButton setState:NSControlStateValueOn];
   [cleanButton setEnabled:NO];
   _isBuilding = YES;
   _isArchiving = YES;
@@ -585,7 +595,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   if ([projectDict objectForKey:PCBuilderParallelism] != nil)
   {
     NSString *cpuStr;
-    unsigned jobs;
+    NSUInteger jobs;
     id parallelismValue;
     NSUInteger cpuCount;
     int parallelism;
@@ -637,10 +647,10 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     if (jobs == 0)
       jobs = 1;
 
-    NSLog(@"Jobs to : %u", jobs);
+    NSLog(@"Jobs to : %lu", (unsigned long)jobs);
     if (jobs > 1)
     {
-      cpuStr = [NSString stringWithFormat:@"-j%u", jobs];
+      cpuStr = [NSString stringWithFormat:@"-j%lu", (unsigned long)jobs];
       [args addObject:cpuStr];
     }
   }
@@ -727,12 +737,12 @@ static NSString *IssueFile(NSString *path, NSString *folder)
 
   if (promptOnClean)
   {
-    if (NSRunAlertPanel(@"Project Clean",
+    if (PCRunAlert(@"Project Clean",
                         @"Do you really want to clean project '%@'?",
                         @"Clean", @"Stop", nil, [project projectName])
-        == NSAlertAlternateReturn)
+        == NSAlertSecondButtonReturn)
     {
-      [cleanButton setState:NSOffState];
+      [cleanButton setState:NSControlStateValueOff];
       return;
     }
   }
@@ -762,7 +772,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   if (_isBuilding || _isCleaning) return;
   if (path == nil)
   {
-    NSRunAlertPanel(@"Archive", @"Archive builds the platforms of an Xcode project's Deployment.",
+    PCRunAlert(@"Archive", @"Archive builds the platforms of an Xcode project's Deployment.",
                     @"OK", nil, nil);
     return;
   }
@@ -790,21 +800,21 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   }
   if (enabled == 0)
   {
-    NSRunAlertPanel(@"Archive",
+    PCRunAlert(@"Archive",
                     @"The selected scheme has no platforms for Archive. Choose a scheme with a "
                     @"deployment or add platforms in the Deployment tab.", @"OK", nil, nil);
     return;
   }
   if ([problems count] && [ready count] == 0)
   {
-    NSRunAlertPanel(@"Archive", @"This computer can't archive the platforms:\n\n%@", @"OK", nil, nil,
+    PCRunAlert(@"Archive", @"This computer can't archive the platforms:\n\n%@", @"OK", nil, nil,
                     [problems componentsJoinedByString:@"\n"]);
     return;
   }
   if ([problems count]
-      && NSRunAlertPanel(@"Archive", @"This computer can't archive some platforms:\n\n%@\n\nArchive the others?",
+      && PCRunAlert(@"Archive", @"This computer can't archive some platforms:\n\n%@\n\nArchive the others?",
                          @"Archive", @"Cancel", nil, [problems componentsJoinedByString:@"\n"])
-      != NSAlertDefaultReturn)
+      != NSAlertFirstButtonReturn)
   {
     return;
   }
@@ -819,7 +829,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
                                               makeTool:buildTool error:&error];
   if (script == nil)
   {
-    NSRunAlertPanel(@"Archive", @"%@", @"OK", nil, nil, error);
+    PCRunAlert(@"Archive", @"%@", @"OK", nil, nil, error);
     return;
   }
   ASSIGN(archiveScript, script);
@@ -836,7 +846,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   [self _setTargetDescription:[[targets array] componentsJoinedByString:@", "]];
   buildStatus = @"Archiving…";
   [buildStatusTarget setString:@"Archive"];
-  [buildButton setState:NSOnState];
+  [buildButton setState:NSControlStateValueOn];
   [cleanButton setEnabled:NO];
   _isBuilding = YES;
   _isArchiving = YES;
@@ -883,13 +893,13 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   // Restore buttons state
   if (_isBuilding)
   {
-    [buildButton setState:NSOffState];
+    [buildButton setState:NSControlStateValueOff];
     [cleanButton setEnabled:YES];
     _isBuilding = NO;
   }
   else if (_isCleaning)
   {
-    [cleanButton setState:NSOffState];
+    [cleanButton setState:NSControlStateValueOff];
     [buildButton setEnabled:YES];
     _isCleaning = NO;
   }
@@ -915,7 +925,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   NSFileManager   *fm = [NSFileManager defaultManager];
   NSString        *buildDir;
   PCProjectEditor *projectEditor;
-  int             ret;
+  NSInteger             ret;
 
   NSDictionary *metadata = [project projectDict];
 #ifndef GNUSTEP
@@ -923,14 +933,14 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   {
     if ([PCXcodeProject GNUstepMakefiles] == nil)
     {
-      NSRunAlertPanel(@"GNUstep Build",
+      PCRunAlert(@"GNUstep Build",
                       @"There is no GNUstep.sh in %@, the GNUstep chosen in Preferences → Misc. "
                       @"Choose another installation there, or another destination.",
                       @"OK", nil, nil, [PCXcodeProject chosenGNUstep]);
     }
     else
     {
-      NSRunAlertPanel(@"GNUstep Build",
+      PCRunAlert(@"GNUstep Build",
                       @"GNUstep's environment could not be set up from %@/GNUstep.sh. "
                       @"Choose another destination, or check the GNUstep installation.",
                       @"OK", nil, nil, [PCXcodeProject GNUstepMakefiles]);
@@ -943,7 +953,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
       [self _xcodebuildArgumentsForAction:@"build"] == nil &&
       [PCXcodeProject GNUstepBuildArgumentsForProject:metadata action:@"build"] == nil)
   {
-    NSRunAlertPanel(@"GNUstep Build Required",
+    PCRunAlert(@"GNUstep Build Required",
                     @"ProjectCenter's built-in Xcode build tool is missing. Reinstall ProjectCenter to build this project with GNUstep.", @"OK", nil, nil);
     return NO;
   }
@@ -951,17 +961,17 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   // Checking for project 'edited' state
   if ([project isProjectChanged])
   {
-    ret = NSRunAlertPanel(@"Project Build",
+    ret = PCRunAlert(@"Project Build",
                           @"Project was changed and not saved.\n"
                           @"Do you want to save project before building it?",
                           @"Stop Build", @"Save and Build", nil);
     switch (ret)
     {
-      case NSAlertDefaultReturn: // Stop Build
+      case NSAlertFirstButtonReturn: // Stop Build
         return NO;
         break;
 
-      case NSAlertAlternateReturn: // Save Project
+      case NSAlertSecondButtonReturn: // Save Project
         [project save];
         break;
     }
@@ -989,7 +999,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   if ([PCXcodeProject GNUstepBuildArgumentsForProject:metadata action:@"build"] == nil &&
       (!buildTool || !([fm fileExistsAtPath:buildTool] || [fm fileExistsAtPath:[buildTool stringByAppendingPathExtension: @"exe"]])))
   {
-    NSRunAlertPanel(@"Project Build",
+    PCRunAlert(@"Project Build",
                     @"Build tool '%@' not found. Check preferences.\n"
                     @"Build will be terminated.",
                     @"Close", nil, nil, buildTool);
@@ -1129,7 +1139,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   }
   NS_HANDLER
   {
-    NSRunAlertPanel(@"Problem Launching Build Tool",
+    PCRunAlert(@"Problem Launching Build Tool",
                     [localException reason],
                     @"OK", nil, nil, nil);
 
@@ -1626,7 +1636,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   NSFont              *font = [NSFont boldSystemFontOfSize:12.0];
 
   [attributes setObject:font forKey:NSFontAttributeName];
-  [attributes setObject:[NSNumber numberWithInt:NSSingleUnderlineStyle]
+  [attributes setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
                  forKey:NSUnderlineStyleAttributeName];
 
   lastEL = currentEL;
@@ -1722,7 +1732,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     // position
     if (typeIndex == 2) // :line:
     {
-      int      lInt = atoi([[components objectAtIndex:1] cString]);
+      int      lInt = [[components objectAtIndex:1] intValue];
       NSNumber *lNumber = [NSNumber numberWithInt:lInt];
 
       //          NSLog(@"type 2, parsed l: %i", lInt);
@@ -1731,8 +1741,8 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     }
     else if (typeIndex == 3) // :line:column:
     {
-      int      lInt = atoi([[components objectAtIndex:1] cString]);
-      int      cInt = atoi([[components objectAtIndex:2] cString]);
+      int      lInt = [[components objectAtIndex:1] intValue];
+      int      cInt = [[components objectAtIndex:2] intValue];
       NSNumber *lNumber = [NSNumber numberWithInt:lInt];
       NSNumber *cNumber = [NSNumber numberWithInt:cInt];
 
