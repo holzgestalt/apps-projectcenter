@@ -820,7 +820,7 @@ update_sources() {
         echo "   libs-swift: not used, Swift isn't set up (--swift, or GNUstepSwift in ProjectCenter; see CrossToolchain.md)"
         continue
       elif [ "$SWIFT_OBJC_INTEROP" = yes ]; then
-        echo "   libs-swift: not used with a GNUstep interop compiler"
+        # The interop compiler doesn't use libs-swift's bridge.
         continue
       fi
       clone_swift_source
