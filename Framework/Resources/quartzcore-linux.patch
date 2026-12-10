@@ -448,3 +448,24 @@ index 84e18df..52a1582 100644
  QuartzCore_OBJCFLAGS += $(WARN_FLAGS)
  # Treat warnings as errors unless someone chooses to ignore them.
  #ifneq ($(nonstrict), yes)
+diff --git a/Headers/QuartzCore/CALayer.h b/Headers/QuartzCore/CALayer.h
+index 484ab05..b6a1802 100644
+--- a/Headers/QuartzCore/CALayer.h
++++ b/Headers/QuartzCore/CALayer.h
+@@ -231,4 +231,16 @@ extern NSString *const kCATransition;
+ - (void) layoutSublayersOfLayer: (CALayer*)layer;
+ @end
+ 
++/* The formal delegate protocol, as in Apple's QuartzCore.  AppKit's NSView
++ * adopts it, so it must exist whichever CALayer.h is installed.
++ */
++@protocol CALayerDelegate <NSObject>
++@optional
++- (void) displayLayer: (CALayer*)layer;
++- (void) drawLayer: (CALayer*)layer inContext: (CGContextRef)context;
++- (void) layerWillDraw: (CALayer*)layer;
++- (void) layoutSublayersOfLayer: (CALayer*)layer;
++- (id<CAAction>) actionForLayer: (CALayer*)layer forKey: (NSString*)eventKey;
++@end
++
+ /* vim: set cindent cinoptions=>4,n-2,{2,^-2,:2,=2,g0,h2,p5,t0,+2,(0,u0,w1,m1 expandtabs shiftwidth=2 tabstop=8: */
