@@ -942,7 +942,7 @@
   }
   NS_HANDLER
   {
-    NSRunAlertPanel(@"Problem Launching Debugger",
+    PCRunAlert(@"Problem Launching Debugger",
                     [localException reason],
                     @"OK", nil, nil, nil);
 

@@ -38,13 +38,13 @@
     infoDict = [NSDictionary dictionaryWithContentsOfFile:file];
     RETAIN(infoDict);
 
-    if ([NSBundle loadNibNamed:@"Info" owner:self] == NO)
+    if (PCLoadNib(@"Info", self) == NO)
     {
       return nil;
     }
     [versionField setStringValue:[NSString stringWithFormat:@"Version %@", [infoDict objectForKey:@"ApplicationRelease"]]];
     [copyrightField setStringValue:[infoDict objectForKey:@"Copyright"]];
-    [infoWindow center];
+    [(NSWindow *)infoWindow center];
   }
 
   return self;

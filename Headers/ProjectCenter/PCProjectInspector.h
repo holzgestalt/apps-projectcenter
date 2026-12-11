@@ -34,7 +34,7 @@
 @class PCProjectManager;
 @class PCProjectBrowser;
 
-@interface PCProjectInspector : NSObject
+@interface PCProjectInspector : NSObject <NSTableViewDataSource, NSTableViewDelegate>
 {
   PCProjectManager *projectManager;
   PCProject        *project;

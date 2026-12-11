@@ -231,7 +231,7 @@
 
 - (void)fileOpenQuickly:(id)sender
 {
-  NSRunAlertPanel(@"PCMenuController: Sorry!",
+  PCRunAlert(@"PCMenuController: Sorry!",
                   @"This feature is not finished yet",
                   @"OK",nil,nil);
 }
@@ -241,14 +241,14 @@
   // Show Inspector panel with "File Attributes" section
   [projectManager renameFile];
 
-  /*  NSRunAlertPanel(@"PCMenuController: Sorry!",
+  /*  PCRunAlert(@"PCMenuController: Sorry!",
    @"This feature is not finished yet",
    @"OK",nil,nil);*/
 }
 
 - (void)fileNewUntitled:(id)sender
 {
-  NSRunAlertPanel(@"PCMenuController: Sorry!",
+  PCRunAlert(@"PCMenuController: Sorry!",
                   @"This feature is not finished yet",
                   @"OK",nil,nil);
 }

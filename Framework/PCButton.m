@@ -37,7 +37,9 @@
   self = [super initWithCoder:coder];
   if (self)
   {
+#ifdef GNUSTEP
     [[self cell] setGradientType:NSGradientConcaveWeak];
+#endif
     [[self cell] setImageDimsWhenDisabled:YES];
     [self setImagePosition:NSImageOnly];
     [self setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];

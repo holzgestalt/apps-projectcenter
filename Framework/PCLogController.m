@@ -20,6 +20,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <ProjectCenter/PCLogController.h>
 
 /* A message color: the one given in a light appearance, the lighter one in
@@ -128,7 +130,7 @@ static PCLogController *_logCtrllr = nil;
     return nil;
   }
 
-  if ([NSBundle loadNibNamed:@"LogPanel" owner:self] == NO)
+  if (PCLoadNib(@"LogPanel", self) == NO)
   {
     NSLog(@"PCLogController[init]: error loading NIB file!");
     return nil;

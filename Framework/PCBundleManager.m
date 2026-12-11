@@ -409,7 +409,7 @@
   NSString     *bundleName;
   NSArray      *dir;
 
-  dir = [[NSFileManager defaultManager] directoryContentsAtPath:path];
+  dir = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:path error:NULL];
   enumerator = [dir objectEnumerator];
 
   while ((bundleName = [enumerator nextObject]))
@@ -437,7 +437,7 @@
   }
   else
   {
-    NSRunAlertPanel(@"Load Bundle",
+    PCRunAlert(@"Load Bundle",
                     @"Could not load bundle %@!",
                     @"OK", nil, nil, path);
     return NO;

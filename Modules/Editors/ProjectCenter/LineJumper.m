@@ -1,3 +1,5 @@
+#import <ProjectCenter/PCCompat.h>
+
 #import "LineJumper.h"
 
 static id sharedLineJumper = nil;
@@ -25,7 +27,7 @@ static id sharedLineJumper = nil;
 {
   if (!lineField)
   {
-    if (![NSBundle loadNibNamed:@"LineJumper" owner:self])
+    if (!PCLoadNib(@"LineJumper", self))
     {
       NSLog(@"Failed to load LineJumper.nib");
       NSBeep();

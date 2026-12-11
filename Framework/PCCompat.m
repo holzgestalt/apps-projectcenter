@@ -20,13 +20,12 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <AppKit/AppKit.h>
 #import <ProjectCenter/PCCompat.h>
+#include <stdarg.h>
 
 #ifndef GNUSTEP
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#endif
-
-#ifndef GNUSTEP
 
 @implementation NSFont (PCCompat)
 
@@ -145,3 +144,50 @@ static void PCRegisterGNUstepImageNames(void)
 @end
 
 #endif // GNUSTEP
+
+NSInteger PCRunAlert(NSString *title, NSString *format,
+                     NSString *firstButton, NSString *secondButton,
+                     NSString *thirdButton, ...)
+{
+  va_list arguments;
+  va_start(arguments, thirdButton);
+  NSString *message = format ? [[[NSString alloc] initWithFormat:format
+                                                       arguments:arguments] autorelease] : @"";
+  va_end(arguments);
+
+  NSAlert *alert = [[NSAlert alloc] init];
+  [alert setMessageText:title ?: @""];
+  [alert setInformativeText:message];
+  [alert addButtonWithTitle:firstButton ?: NSLocalizedString(@"OK", nil)];
+  if (secondButton != nil)
+  {
+    [alert addButtonWithTitle:secondButton];
+  }
+  if (thirdButton != nil)
+  {
+    [alert addButtonWithTitle:thirdButton];
+  }
+  NSInteger result = [alert runModal];
+  [alert release];
+  return result;
+}
+
+BOOL PCLoadNib(NSString *name, id owner)
+{
+  NSBundle *bundle = [NSBundle bundleForClass:[owner class]];
+  NSArray *objects = nil;
+  BOOL loaded = [bundle loadNibNamed:name owner:owner topLevelObjects:&objects];
+  if (!loaded && bundle != [NSBundle mainBundle])
+  {
+    loaded = [[NSBundle mainBundle] loadNibNamed:name owner:owner topLevelObjects:&objects];
+  }
+  if (loaded)
+  {
+    // Match the ownership of the former class method for callers' outlets.
+    for (id object in objects)
+    {
+      [object retain];
+    }
+  }
+  return loaded;
+}

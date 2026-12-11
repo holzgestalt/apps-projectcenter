@@ -60,7 +60,6 @@ static PCAddFilesPanel *addFilesPanel = nil;
   fileTypeAccessaryView = [[NSBox alloc] init];
   [fileTypeAccessaryView setTitle:@"File Types"];
   [fileTypeAccessaryView setTitlePosition:NSAtTop];
-  [fileTypeAccessaryView setBorderType:NSGrooveBorder];
   [fileTypeAccessaryView addSubview:fileTypePopup];
   [fileTypeAccessaryView sizeToFit];
   [fileTypeAccessaryView setAutoresizingMask:NSViewMinXMargin
@@ -90,18 +89,12 @@ static PCAddFilesPanel *addFilesPanel = nil;
   return [fileTypePopup titleOfSelectedItem];
 }
 
-- (void)setFileTypes:(NSArray *)fileTypes
+- (void)refreshFileList
 {
-  NSString  *path = nil;
-
-  [super setAllowedFileTypes: fileTypes];
-
 #ifdef GNUSTEP
-  path = [_browser path];
+  NSString *path = [_browser path];
   [self validateVisibleColumns];
   [_browser setPath:path];
-#else
-  (void)path;
 #endif
 
   [self display];
@@ -111,9 +104,10 @@ static PCAddFilesPanel *addFilesPanel = nil;
 {
   NSString  *category = [fileTypePopup titleOfSelectedItem];
 
-  if ([[self delegate] respondsToSelector:@selector(categoryChangedTo:)])
+  id<PCAddFilesPanelDelegate> delegate = (id<PCAddFilesPanelDelegate>)[self delegate];
+  if ([delegate respondsToSelector:@selector(categoryChangedTo:)])
   {
-    [[self delegate] categoryChangedTo:category];
+    [delegate categoryChangedTo:category];
   }
 }
 

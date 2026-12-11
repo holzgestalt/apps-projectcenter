@@ -33,7 +33,7 @@
 
 @class PCEditorView;
 
-@interface PCEditor : NSObject <CodeEditor>
+@interface PCEditor : NSObject <CodeEditor, NSWindowDelegate, NSTextViewDelegate>
 {
   id              _editorManager;
 

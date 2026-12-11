@@ -24,6 +24,8 @@
 // License along with this library; if not, write to the Free Software 
 // Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <AppKit/NSColorSpace.h>
 
 #import "PCEditorFSCPrefs.h"
@@ -62,7 +64,7 @@
 {
   self = [super init];
   
-  if ([NSBundle loadNibNamed:@"EditorFSCPrefs" owner:self] == NO)
+  if (PCLoadNib(@"EditorFSCPrefs", self) == NO)
   {
     NSLog(@"PCEditorFSCPrefs: error loading NIB file!");
   }
@@ -128,7 +130,7 @@
 - (void)changeFont:(id)sender
 {
   NSButton *button = (NSButton *)[[editorFSCView window] firstResponder];
-  int      buttonTag;
+  NSInteger      buttonTag;
   NSFont   *font;
   NSString *fontString;
   
@@ -203,10 +205,10 @@
   
   [showInvisiblesButton setState:
    ([prefs boolForKey:EditorShowInvisibles defaultValue:NO] == YES
-    ? NSOnState : NSOffState)];
+    ? NSControlStateValueOn : NSControlStateValueOff)];
   [showSideRulerButton setState:
    ([prefs boolForKey:EditorShowSideRuler defaultValue:YES]
-    ? NSOnState : NSOffState)];
+    ? NSControlStateValueOn : NSControlStateValueOff)];
   
   // Colors
   currentForegroundColor = PCEditorFSCColor(prefs, EditorForegroundColor);
@@ -285,14 +287,14 @@
 
 - (void)setRulerVisibility:(id)sender
 {
-  [prefs setBool:([sender state] == NSOnState) forKey:EditorShowSideRuler notify:YES];
+  [prefs setBool:([sender state] == NSControlStateValueOn) forKey:EditorShowSideRuler notify:YES];
 }
 
 /* Spaces, tabs and line ends drawn in the code editor (Edit → Show
  * Invisibles too). */
 - (void)setShowInvisibles:(id)sender
 {
-  [prefs setBool:([sender state] == NSOnState) forKey:EditorShowInvisibles notify:YES];
+  [prefs setBool:([sender state] == NSControlStateValueOn) forKey:EditorShowInvisibles notify:YES];
 }
 
 @end

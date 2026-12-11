@@ -39,13 +39,13 @@
 - (void)setCategories:(NSArray *)categories;
 - (void)selectCategory:(NSString *)category;
 - (NSString *)selectedCategory;
-- (void)setFileTypes:(NSArray *)fileTypes;
+- (void)refreshFileList;
 
 - (void)filesForAddPopupClicked:(id)sender;
 
 @end
 
-@interface NSObject (PCAddFilesPanelDelegate)
+@protocol PCAddFilesPanelDelegate <NSOpenSavePanelDelegate>
 
 - (void)categoryChangedTo:(NSString *)category;
 

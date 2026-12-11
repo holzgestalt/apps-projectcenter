@@ -28,6 +28,7 @@
 //       and Non Project Files
 
 #import <ProjectCenter/PCFileManager.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <ProjectCenter/PCProjectManager.h>
 #import <ProjectCenter/PCProject.h>
 #import "PCXcodeProject.h"
@@ -223,7 +224,7 @@ PCResourceArrayFromProjectValue(id value)
                                                      isDirectory: &isDir];
   if(isDir && exists)
   {
-    projectFileWrapper = [[NSFileWrapper alloc] initWithPath: aPath];
+    projectFileWrapper = [[NSFileWrapper alloc] initWithURL:[NSURL fileURLWithPath:aPath] options:0 error:NULL];
     if(projectFileWrapper != nil)
     {
       NSDictionary *wrappers = [projectFileWrapper fileWrappers];
@@ -279,8 +280,7 @@ PCResourceArrayFromProjectValue(id value)
                           initDirectoryWithFileWrappers:
                             [NSMutableDictionary dictionaryWithCapacity: 3]];
     [projectFileWrapper addRegularFileWithContents:
-     [NSData dataWithBytes: [[dict description] cString]
-                    length: [[dict description] length]]
+     [[dict description] dataUsingEncoding:NSUTF8StringEncoding]
                                  preferredFilename: @"PC.project"];
     [self assignProjectDict: dict
                      atPath: aPath];
@@ -407,7 +407,7 @@ PCResourceArrayFromProjectValue(id value)
   {
     [self updateProjectDict];
 
-    NSRunAlertPanel(@"Open Project!",
+    PCRunAlert(@"Open Project!",
                     @"The project file was converted from previous version!\n"
                     @"Please make sure that every project attribute contain"
                     @" valid values!",
@@ -596,12 +596,12 @@ PCResourceArrayFromProjectValue(id value)
   {
     if ([fm isWritableFileAtPath:bu])
     {
-      [fm removeFileAtPath:bu handler:nil];
+      [fm removeItemAtPath:bu error:NULL];
     }
 
-    if (![fm copyPath:mf toPath:bu handler:nil])
+    if (![fm copyItemAtPath:mf toPath:bu error:NULL])
     {
-      NSRunAlertPanel(@"Attention!",
+      PCRunAlert(@"Attention!",
                       @"Could not keep a backup of the GNUMakefile!",
                       @"OK",nil,nil);
       return NO;
@@ -691,17 +691,16 @@ PCResourceArrayFromProjectValue(id value)
   // Now save it directly to username.project file
   [projectFileDict setObject:windows forKey:PCWindows];
 
-  [projectFileDict setObject: [[NSCalendarDate date] description]
+  [projectFileDict setObject: [[NSDate date] description]
                       forKey: PCLastEditing];
 
   // add the file and write the wrapper.
   [projectFileWrapper addRegularFileWithContents:
-   [NSData dataWithBytes: [[projectFileDict description] cString]
-                  length: [[projectFileDict description] length]]
+   [[projectFileDict description] dataUsingEncoding:NSUTF8StringEncoding]
                                preferredFilename: projectFile];
-  [projectFileWrapper writeToFile: wrapperPath
-                       atomically: YES
-                  updateFilenames: YES];
+  [projectFileWrapper writeToURL:[NSURL fileURLWithPath:wrapperPath]
+                          options:NSFileWrapperWritingAtomic | NSFileWrapperWritingWithNameUpdating
+              originalContentsURL:nil error:NULL];
 
   // release
   [projectFileDict release];
@@ -740,9 +739,9 @@ PCResourceArrayFromProjectValue(id value)
   }
 
   // Remove backup file if exists
-  if ([fm fileExistsAtPath:backup] && ![fm removeFileAtPath:backup handler:nil])
+  if ([fm fileExistsAtPath:backup] && ![fm removeItemAtPath:backup error:NULL])
   {
-    NSRunAlertPanel(@"Save Project",
+    PCRunAlert(@"Save Project",
                     @"Couldn't remove the old project backup file",
                     @"OK",nil,nil);
     [dict release];
@@ -752,11 +751,10 @@ PCResourceArrayFromProjectValue(id value)
   // Save backup
   if ((keepBackup == YES) && [fm isReadableFileAtPath: wrapperPath])
   {
-    if ([fm copyPath: wrapperPath
-              toPath: backup
-             handler:nil] == NO)
+    if ([fm copyItemAtPath: wrapperPath
+              toPath: backup error:NULL] == NO)
     {
-      NSRunAlertPanel(@"Save Project",
+      PCRunAlert(@"Save Project",
                       @"Couldn't save project backup file",
                       @"OK",nil,nil);
       return NO;
@@ -764,19 +762,28 @@ PCResourceArrayFromProjectValue(id value)
   }
 
   // Save project file
-  dictData = [NSPropertyListSerialization dataFromPropertyList: dict
-                                                        format: NSPropertyListOpenStepFormat
-                                              errorDescription: NULL];
+#ifdef GNUSTEP
+  NSPropertyListFormat format = NSPropertyListOpenStepFormat;
+#else
+  // Foundation on macOS only reads OpenStep property lists.
+  NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
+#endif
+  dictData = [NSPropertyListSerialization dataWithPropertyList:dict
+                                                      format:format options:0 error:NULL];
+  if (dictData == nil)
+  {
+    PCRunAlert(@"Save Project", @"Couldn't serialize the project file.", @"OK", nil, nil);
+    return NO;
+  }
   [projectFileWrapper addRegularFileWithContents: dictData
                                preferredFilename: file];
-  if ([projectFileWrapper
-       writeToFile:wrapperPath
-       atomically:YES
-       updateFilenames: YES] == NO)
+  if ([projectFileWrapper writeToURL:[NSURL fileURLWithPath:wrapperPath]
+                          options:NSFileWrapperWritingAtomic | NSFileWrapperWritingWithNameUpdating
+              originalContentsURL:nil error:NULL] == NO)
   {
-    NSRunAlertPanel(@"Save Project",
+    PCRunAlert(@"Save Project",
                     @"Couldn't save project file",
-                    @"OK",nil,nil,projectName);
+                    @"OK",nil,nil);
     return NO;
   }
 
@@ -787,7 +794,7 @@ PCResourceArrayFromProjectValue(id value)
   // Save GNUmakefile
   if ([self writeMakefile] == NO)
   {
-    NSRunAlertPanel(@"Save Project",
+    PCRunAlert(@"Save Project",
                     @"Couldn't write GNUmakefile",
                     @"OK",nil,nil);
     return NO;
@@ -811,26 +818,25 @@ PCResourceArrayFromProjectValue(id value)
   // Project files (GNUmakefile, PC.project etc.)
   if (isSubproject == NO && [self isProjectChanged] == YES)
   {
-    int ret;
+    NSInteger ret;
 
-    ret = NSRunAlertPanel(@"Close Project",
+    ret = PCRunAlert(@"Close Project",
                           @"Project or subprojects are modified",
                           @"Save and Close",@"Don't save",@"Stop");
     switch (ret)
     {
-      case NSAlertDefaultReturn:
+      case NSAlertFirstButtonReturn:
         if ([self save] == NO)
         {
           return NO;
         }
         break;
 
-      case NSAlertAlternateReturn:
+      case NSAlertSecondButtonReturn:
         break;
 
-      case NSAlertOtherReturn:
+      default:
         return NO;
-        break;
     }
   }
 
@@ -1237,7 +1243,17 @@ PCResourceArrayFromProjectValue(id value)
   }
   else if ([key isEqualToString:PCImages])
   {
-    return [NSImage imageFileTypes];
+    NSMutableOrderedSet *extensions = [NSMutableOrderedSet orderedSet];
+    for (NSString *identifier in [NSImage imageTypes])
+    {
+      UTType *type = [UTType typeWithIdentifier:identifier];
+      NSArray *tags = [[type tags] objectForKey:UTTagClassFilenameExtension];
+      if (tags != nil)
+      {
+        [extensions addObjectsFromArray:tags];
+      }
+    }
+    return [extensions array];
   }
   else if ([key isEqualToString:PCSubprojects])
   {
@@ -1485,7 +1501,7 @@ PCResourceArrayFromProjectValue(id value)
   {
     if (![fileManager copyFiles:fileList intoDirectory:directory])
     {
-      NSRunAlertPanel(@"Add File(s)",
+      PCRunAlert(@"Add File(s)",
                       @"Error adding files %@ to project %@!",
                       @"OK", nil, nil, fileList, projectName);
       return NO;
@@ -1496,7 +1512,7 @@ PCResourceArrayFromProjectValue(id value)
     if (![fileManager copyFiles:complementaryFiles
                   intoDirectory:complementaryDir])
     {
-      NSRunAlertPanel(@"Add File(s)",
+      PCRunAlert(@"Add File(s)",
                       @"Error adding files %@ to project %@!",
                       @"OK", nil, nil, complementaryFiles, projectName);
       return NO;
@@ -1603,7 +1619,7 @@ PCResourceArrayFromProjectValue(id value)
   NSString            *_file = nil;
   NSMutableArray      *_array = nil;
   BOOL                saveToFile = NO;
-  int                 index = 0;
+  NSUInteger                 index = 0;
   id<CodeEditor>      _editor;
   NSString            *_editorPath = nil;
   NSMutableString     *_editorCategory = nil;
@@ -1618,19 +1634,18 @@ PCResourceArrayFromProjectValue(id value)
 
   if ([fm fileExistsAtPath:toPath])
   {
-    switch (NSRunAlertPanel(@"Rename file",
+    switch (PCRunAlert(@"Rename file",
                             @"File \"%@\" already exist",
                             @"Overwrite file",@"Stop",nil, toFile))
     {
-      case NSAlertDefaultReturn: // Overwrite
-        if ([fm removeFileAtPath:toPath handler:nil] == NO)
+      case NSAlertFirstButtonReturn: // Overwrite
+        if ([fm removeItemAtPath:toPath error:NULL] == NO)
         {
           return NO;
         }
         break;
-      case NSAlertAlternateReturn: // Stop rename
+      default:
         return NO;
-        break;
 
     }
   }
@@ -1655,7 +1670,7 @@ PCResourceArrayFromProjectValue(id value)
       langPath = [self resourceDirForLanguage:lang];
       fromPath = [langPath stringByAppendingPathComponent:fromFile];
       toPath = [langPath stringByAppendingPathComponent:toFile];
-      if ([fm movePath:fromPath toPath:toPath handler:nil] == NO)
+      if ([fm moveItemAtPath:fromPath toPath:toPath error:NULL] == NO)
       {
         return NO;
       }
@@ -1665,7 +1680,7 @@ PCResourceArrayFromProjectValue(id value)
     [projectDict setObject:localizedResources
                     forKey:PCLocalizedResources];
   }
-  else if ([fm movePath:fromPath toPath:toPath handler:nil] == NO)
+  else if ([fm moveItemAtPath:fromPath toPath:toPath error:NULL] == NO)
   {
     return NO;
   }
@@ -1778,8 +1793,8 @@ PCResourceArrayFromProjectValue(id value)
 
 - (PCProject *)subprojectWithName:(NSString *)name
 {
-  int       count = [loadedSubprojects count];
-  int       i;
+  NSUInteger       count = [loadedSubprojects count];
+  NSUInteger       i;
   PCProject *sp = nil;
   NSString  *spName = nil;
   NSString  *spPath = nil;
@@ -2217,7 +2232,7 @@ PCResourceArrayFromProjectValue(id value)
 // Key - the uppercase names located in PC.roject, e.g. "CLASS_FILES"
 - (NSString *)keyForCategory:(NSString *)category
 {
-  int index = -1;
+  NSUInteger index;
 
   if (activeSubproject)
   {
@@ -2261,7 +2276,7 @@ PCResourceArrayFromProjectValue(id value)
 {
   NSString *category = nil;
   NSString *key = nil;
-  int      index = -1;
+  NSUInteger      index;
 
   if (categoryPath == nil
       || [categoryPath isEqualToString:@""]

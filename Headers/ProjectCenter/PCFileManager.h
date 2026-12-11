@@ -28,10 +28,11 @@
 
 //#import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
+#import <ProjectCenter/PCAddFilesPanel.h>
 
 @class PCProject;
 @class PCProjectManager;
-@class PCAddFilesPanel;
+@class UTType;
 
 enum {
   PCOpenFileOperation,
@@ -117,10 +118,10 @@ enum {
 
 @end
 
-@interface PCFileManager (UInterface)
+@interface PCFileManager (UInterface) <PCAddFilesPanelDelegate>
 
 // Shows panel and return selected files if any
-- (NSMutableArray *)filesOfTypes:(NSArray *)types
+- (NSMutableArray *)filesOfTypes:(NSArray<UTType *> *)types
                        operation:(int)op
                         multiple:(BOOL)yn
                            title:(NSString *)title

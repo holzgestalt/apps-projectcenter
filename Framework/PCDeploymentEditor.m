@@ -224,7 +224,7 @@ static const CGFloat FieldSpacing = 8;
 {
   if (!done)
   {
-    NSRunAlertPanel(@"Deployment", @"%@", @"OK", nil, nil, error ? error : @"The project could not be changed.");
+    PCRunAlert(@"Deployment", @"%@", @"OK", nil, nil, error ? error : @"The project could not be changed.");
   }
   [self _projectChanged];
   return done;
@@ -399,7 +399,7 @@ static const CGFloat FieldSpacing = 8;
       return control;
     case PCDeploymentFieldCheck:
       control = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
-      [control setButtonType:NSSwitchButton];
+      [control setButtonType:NSButtonTypeSwitch];
       [control setTitle:@""];
       [control setAction:@selector(_checkChanged:)];
       return control;
@@ -417,8 +417,8 @@ static const CGFloat FieldSpacing = 8;
 {
   NSButton *button = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
 
-  [button setButtonType:NSMomentaryPushInButton];
-  [button setBezelStyle:NSRoundedBezelStyle];
+  [button setButtonType:NSButtonTypeMomentaryPushIn];
+  [button setBezelStyle:NSBezelStylePush];
   [button setTitle:@"Make Toolchain…"];
   [button setTarget:self];
   [button setAction:@selector(makeToolchain:)];
@@ -557,7 +557,7 @@ static const CGFloat FieldSpacing = 8;
     }
     else
     {
-      [control setState:[value boolValue] ? NSOnState : NSOffState];
+      [control setState:[value boolValue] ? NSControlStateValueOn : NSControlStateValueOff];
     }
     [control setEnabled:![unused containsObject:setting]];
   }
@@ -651,7 +651,7 @@ static const CGFloat FieldSpacing = 8;
     CGFloat rowHeight = inlineButton ? MAX(fieldHeight, buttonHeight) : fieldHeight;
 
     if (!stacked) rowHeight = MAX(rowHeight, labelHeight);
-    [label setAlignment:stacked ? NSLeftTextAlignment : NSRightTextAlignment];
+    [label setAlignment:stacked ? NSTextAlignmentLeft : NSTextAlignmentRight];
     [label setFrame:NSMakeRect(FormMargin, stacked ? y : y + floor((rowHeight - labelHeight) / 2),
                                stacked ? width : labelWidth, labelHeight)];
     if (stacked) y += labelHeight + 2;
@@ -710,7 +710,7 @@ ofDeploymentAtIndex:[self selectedIndex]];
 
   if (setting && [self selectedIndex] >= 0)
   {
-    [self setValue:[sender state] == NSOnState ? @"YES" : @"NO" forSetting:setting
+    [self setValue:[sender state] == NSControlStateValueOn ? @"YES" : @"NO" forSetting:setting
 ofDeploymentAtIndex:[self selectedIndex]];
   }
 }

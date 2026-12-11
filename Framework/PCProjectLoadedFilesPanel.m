@@ -44,10 +44,10 @@
   PCLogStatus(self, @"[init]");
 
   self = [super initWithContentRect: NSMakeRect (0, 300, 220, 322)
-                          styleMask: (NSTitledWindowMask
-                                      | NSClosableWindowMask
-                                      | NSResizableWindowMask)
-                            backing: NSBackingStoreRetained
+                          styleMask: (NSWindowStyleMaskTitled
+                                      | NSWindowStyleMaskClosable
+                                      | NSWindowStyleMaskResizable)
+                            backing: NSBackingStoreBuffered
                               defer: YES];
   //  [self setFloatingPanel:YES];
   [self setMinSize: NSMakeSize(120, 23)];
@@ -61,14 +61,16 @@
   contentBox = [[NSBox alloc] init];
   [contentBox setContentViewMargins:NSMakeSize(0.0, 0.0)];
   [contentBox setTitlePosition:NSNoTitle];
-  [contentBox setBorderType:NSNoBorder];
+  [contentBox setTransparent:YES];
   [self setContentView:contentBox];
 
   // Empty content view of contentBox
   emptyBox = [[NSBox alloc] init];
   [emptyBox setContentViewMargins:NSMakeSize(0.0, 0.0)];
   [emptyBox setTitlePosition:NSNoTitle];
+#ifdef GNUSTEP
   [emptyBox setBorderType:NSLineBorder];
+#endif
   [contentBox setContentView:emptyBox];
 
   // Track project switching

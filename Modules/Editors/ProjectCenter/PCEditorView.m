@@ -68,16 +68,16 @@
  * @return The ammount of spaces the last line containing text is offset
  *      from it's start.
  */
-static int ComputeIndentingOffset(NSString * string, NSUInteger start)
+static NSInteger ComputeIndentingOffset(NSString * string, NSUInteger start)
 {
   SEL sel = @selector(characterAtIndex:);
-  unichar (* charAtIndex)(NSString *, SEL, unsigned int) =
-  (unichar (*)(NSString *, SEL, unsigned int))
+  unichar (* charAtIndex)(NSString *, SEL, NSUInteger) =
+  (unichar (*)(NSString *, SEL, NSUInteger))
   [string methodForSelector: sel];
   unichar c;
-  int firstCharOffset = -1;
-  int offset;
-  int startOffsetFromLineStart = -1;
+  NSInteger firstCharOffset = -1;
+  NSInteger offset;
+  NSInteger startOffsetFromLineStart = -1;
 
   if ([string length] == 0 || start == 0)
   {
@@ -88,7 +88,7 @@ static int ComputeIndentingOffset(NSString * string, NSUInteger start)
     start = [string length];
   }
 
-  for (offset = start - 1; offset >= 0; offset--)
+  for (offset = (NSInteger)start - 1; offset >= 0; offset--)
   {
     c = charAtIndex(string, sel, offset);
 
@@ -166,11 +166,12 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 
 @interface PCEditorView ()
 - (void)_drawInvisiblesInRect:(NSRect)rect;
+- (void)insertEditorText:(NSString *)text;
 @end
 
 @interface PCEditorView (Private)
 
-- (void)insertSpaceFillAlignedAtTabsOfSize:(unsigned int)tabSize;
+- (void)insertSpaceFillAlignedAtTabsOfSize:(NSUInteger)tabSize;
 - (void)performIndentation;
 - (NSUInteger)editorTabWidth;
 - (NSUInteger)editorIndentWidth;
@@ -927,18 +928,18 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
  *
  * @argument tabSize Specifies how many spaces represent one tab.
  */
-- (void)insertSpaceFillAlignedAtTabsOfSize:(unsigned int)tabSize
+- (void)insertSpaceFillAlignedAtTabsOfSize:(NSUInteger)tabSize
 {
   char buf[tabSize];
   NSString * string = [self string];
-  unsigned int lineLength;
-  unsigned int tabWidth;
+  NSUInteger lineLength;
+  NSUInteger tabWidth;
   SEL sel = @selector(characterAtIndex:);
-  unichar (* charAtIndex)(NSString*, SEL, unsigned int) =
-  (unichar (*)(NSString*, SEL, unsigned int))
+  unichar (* charAtIndex)(NSString*, SEL, NSUInteger) =
+  (unichar (*)(NSString*, SEL, NSUInteger))
   [string methodForSelector: sel];
-  int i;
-  int skip;
+  NSInteger i;
+  NSUInteger skip;
 
   tabWidth = [self editorTabWidth];
   if (tabWidth == 0)
@@ -947,7 +948,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   }
 
   // computes the column width of the current line
-  for (i = [self selectedRange].location - 1;
+  for (i = (NSInteger)[self selectedRange].location - 1;
        i >= 0 && charAtIndex(string, sel, i) != '\n';
        i--)
   {
@@ -974,12 +975,14 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 
   if ([self editorUsesTabs] && skip == tabSize)
   {
-    [super insertText:@"\t"];
+    [self insertEditorText:@"\t"];
   }
   else
   {
     memset(buf, ' ', skip);
-    [super insertText: [NSString stringWithCString: buf length: skip]];
+    NSString *spaces = [[[NSString alloc] initWithBytes:buf length:skip
+                                              encoding:NSASCIIStringEncoding] autorelease];
+    [self insertEditorText:spaces];
   }
 }
 
@@ -1493,16 +1496,31 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 - (void) insertNewline: (id)sender
 {
   NSInteger location = [self selectedRange].location;
-  int  offset = [self indentAfterNewlineAtIndex:location
+  NSInteger  offset = [self indentAfterNewlineAtIndex:location
                                       forString:[self string]];
   NSMutableString *replacement;
 
   replacement = [NSMutableString stringWithString:@"\n"];
   [replacement appendString:[self indentStringForColumnCount:offset]];
-  [self insertText:replacement];
+  [self insertEditorText:replacement];
 }
 
+- (void)insertEditorText:(NSString *)text
+{
+  NSRange range = [self selectedRange];
+  if ([self shouldChangeTextInRange:range replacementString:text])
+  {
+    [[self textStorage] replaceCharactersInRange:range withString:text];
+    [self setSelectedRange:NSMakeRange(range.location + [text length], 0)];
+    [self didChangeText];
+  }
+}
+
+#ifdef GNUSTEP
 - (void)insertText:(id)insertString
+#else
+- (void)insertText:(id)insertString replacementRange:(NSRange)replacementRange
+#endif
 {
   NSString *text;
   NSString *string;
@@ -1522,6 +1540,16 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   }
 
   selected_range = [self selectedRange];
+#ifndef GNUSTEP
+  if (replacementRange.location != NSNotFound)
+  {
+    selected_range = replacementRange;
+  }
+  else if ([self hasMarkedText])
+  {
+    selected_range = [self markedRange];
+  }
+#endif
   should_indent = NO;
   if (text != nil && [text length] == 1
       && IsClosingDelimiter([text characterAtIndex:0]))
@@ -1540,7 +1568,11 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
     }
   }
 
+#ifdef GNUSTEP
   [super insertText:insertString];
+#else
+  [super insertText:insertString replacementRange:replacementRange];
+#endif
 
   if (should_indent)
   {
@@ -1737,7 +1769,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 {
   if ([menuItem action] == @selector(toggleInvisibles:))
   {
-    [menuItem setState:(showsInvisibles ? NSOnState : NSOffState)];
+    [menuItem setState:(showsInvisibles ? NSControlStateValueOn : NSControlStateValueOff)];
     return YES;
   }
   if ([NSTextView instancesRespondToSelector:@selector(validateMenuItem:)])
@@ -1831,8 +1863,8 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
       [head lineToPoint:NSMakePoint(left + width, middle)];
       [head lineToPoint:NSMakePoint(left, middle + height / 2)];
       [head setLineWidth:MAX(1.0, pointSize / 10)];
-      [head setLineCapStyle:NSRoundLineCapStyle];
-      [head setLineJoinStyle:NSRoundLineJoinStyle];
+      [head setLineCapStyle:NSLineCapStyleRound];
+      [head setLineJoinStyle:NSLineJoinStyleRound];
       [faint set];
       [head stroke];
       continue;

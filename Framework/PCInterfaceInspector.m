@@ -32,6 +32,8 @@
  * control has a PCInspectorBinding that says what in the XML it edits.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import "PCInterfaceEditor.h"
 #import "PCInterfaceDocument.h"
 #import "PCInterfaceRendering.h"
@@ -579,7 +581,7 @@ static void InspectorConstraint(NSView *owner, NSView *first, NSLayoutAttribute 
   {
     NSTextField *name = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
     [name setStringValue:label]; [name setEditable:NO]; [name setSelectable:NO];
-    [name setBezeled:NO]; [name setDrawsBackground:NO]; [name setAlignment:NSRightTextAlignment];
+    [name setBezeled:NO]; [name setDrawsBackground:NO]; [name setAlignment:NSTextAlignmentRight];
     [name setFont:[NSFont systemFontOfSize:11]];
     [[name cell] setLineBreakMode:NSLineBreakByTruncatingTail];
     [name setTranslatesAutoresizingMaskIntoConstraints:NO]; [band addSubview:name];
@@ -595,7 +597,7 @@ static void InspectorConstraint(NSView *owner, NSView *first, NSLayoutAttribute 
     [control setTranslatesAutoresizingMaskIntoConstraints:NO];
     if ([control isKindOfClass:[NSControl class]])
     {
-      [[(NSControl *)control cell] setControlSize:NSSmallControlSize];
+      [[(NSControl *)control cell] setControlSize:NSControlSizeSmall];
       if (![control isKindOfClass:[NSColorWell class]]) [(NSControl *)control setFont:[NSFont systemFontOfSize:11]];
     }
     [band addSubview:control];
@@ -801,9 +803,9 @@ static NSButton *CheckBox(NSString *title, BOOL on)
 {
   NSButton *button = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
 
-  [button setButtonType:NSSwitchButton];
+  [button setButtonType:NSButtonTypeSwitch];
   [button setTitle:title];
-  [button setState:on ? NSOnState : NSOffState];
+  [button setState:on ? NSControlStateValueOn : NSControlStateValueOff];
   return button;
 }
 
@@ -1189,7 +1191,7 @@ static NSString *ButtonTypeFlagsOf(NSXMLElement *behavior)
       menuItem = [menu addItemWithTitle:[PCInterfaceDocument titleOfConstraintAttribute:candidate]
                                  action:NULL keyEquivalent:@""];
       [menuItem setRepresentedObject:@[@"attribute", candidate]];
-      [menuItem setState:[candidate isEqualToString:attribute] ? NSOnState : NSOffState];
+      [menuItem setState:[candidate isEqualToString:attribute] ? NSControlStateValueOn : NSControlStateValueOff];
     }
     [menu addItem:[NSMenuItem separatorItem]];
   }
@@ -1198,13 +1200,13 @@ static NSString *ButtonTypeFlagsOf(NSXMLElement *behavior)
     menuItem = [menu addItemWithTitle:[self titleOfConstraintItem:candidate ofConstraint:constraint]
                                action:NULL keyEquivalent:@""];
     [menuItem setRepresentedObject:@[@"item", candidate]];
-    [menuItem setState:candidate == item ? NSOnState : NSOffState];
+    [menuItem setState:candidate == item ? NSControlStateValueOn : NSControlStateValueOff];
   }
   if (second)
   {
     menuItem = [menu addItemWithTitle:@"None" action:NULL keyEquivalent:@""];
     [menuItem setRepresentedObject:@[@"item", [NSNull null]]];
-    [menuItem setState:item == nil ? NSOnState : NSOffState];
+    [menuItem setState:item == nil ? NSControlStateValueOn : NSControlStateValueOff];
   }
   if ([_model secondItemOfConstraint:constraint])
   {
@@ -1320,10 +1322,10 @@ static NSString *ButtonTypeFlagsOf(NSXMLElement *behavior)
     }
   }
   disclosure = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
-  [disclosure setBezelStyle:NSRoundedBezelStyle];
+  [disclosure setBezelStyle:NSBezelStylePush];
   [disclosure setTitle:[NSString stringWithFormat:_showsOtherAttributes ? @"Hide (%lu)" : @"Show (%lu)",
                         (unsigned long)shown]];
-  [disclosure setState:_showsOtherAttributes ? NSOnState : NSOffState];
+  [disclosure setState:_showsOtherAttributes ? NSControlStateValueOn : NSControlStateValueOff];
   [self bind:PCBindToggleOther control:disclosure];
   [form addHeader:@"Other Attributes"];
   [form addRow:@"" views:@[disclosure] height:22];
@@ -1424,7 +1426,7 @@ static NSString *ButtonTypeFlagsOf(NSXMLElement *behavior)
         NSTextField *label = ReadOnlyText([names objectAtIndex:k]);
 
         [label setFrame:NSMakeRect(0, 0, 44, 0)];
-        [label setAlignment:NSRightTextAlignment];
+        [label setAlignment:NSTextAlignmentRight];
         [views addObject:label];
       }
       [self bind:PCBindFrame control:field];
@@ -1494,8 +1496,8 @@ static NSString *ButtonTypeFlagsOf(NSXMLElement *behavior)
       PCInspectorBinding *binding;
 
       [button setTitle:[_model descriptionOfConstraint:constraint]];
-      [button setBezelStyle:NSRecessedBezelStyle];
-      [button setAlignment:NSLeftTextAlignment];
+      [button setBezelStyle:NSBezelStyleAccessoryBar];
+      [button setAlignment:NSTextAlignmentLeft];
       [[button cell] setLineBreakMode:NSLineBreakByTruncatingTail];
       binding = [self bind:PCBindSelect control:button];
       binding->element = [constraint retain];
@@ -1663,16 +1665,16 @@ static BOOL IsNumber(NSString *text)
       ParseOptions(property->options, values, titles);
       if ([values count] > 1)
       {
-        value = [control state] == NSOnState ? [values objectAtIndex:1]
+        value = [control state] == NSControlStateValueOn ? [values objectAtIndex:1]
                 : [values count] > 2 ? [values objectAtIndex:2] : @"";
-        if ([control state] == NSOnState && [Attribute(element, attribute) length])
+        if ([control state] == NSControlStateValueOn && [Attribute(element, attribute) length])
         {
           value = Attribute(element, attribute);  // "borderAndBezel" stays
         }
       }
       else
       {
-        value = [control state] == NSOnState ? @"YES" : @"NO";
+        value = [control state] == NSControlStateValueOn ? @"YES" : @"NO";
         defaultValue = defaultValue ?: @"NO";
       }
       break;
@@ -1683,7 +1685,7 @@ static BOOL IsNumber(NSString *text)
       break;
     case PCColor:
     {
-      NSColor *color = [[control color] colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+      NSColor *color = [[control color] colorUsingColorSpace:[NSColorSpace genericRGBColorSpace]];
       CGFloat red, green, blue, alpha;
 
       if (color == nil)
@@ -1846,7 +1848,7 @@ static BOOL IsNumber(NSString *text)
     return;
   }
   mask = [_model childOfElement:binding->object withKey:@"autoresizingMask" creatingNamed:@"autoresizingMask"];
-  [_model setValue:[control state] == NSOnState ? @"YES" : @"" ofAttribute:binding->attribute ofElement:mask];
+  [_model setValue:[control state] == NSControlStateValueOn ? @"YES" : @"" ofAttribute:binding->attribute ofElement:mask];
   [self finishInspectorEdit:before named:@"Change Autoresizing"];
 }
 
@@ -1968,7 +1970,7 @@ static NSString *PriorityNumber(NSString *text)
   }
   else if ([which isEqualToString:@"placeholder"])
   {
-    [_model setValue:[control state] == NSOnState ? @"YES" : @"" ofAttribute:@"placeholder" ofElement:constraint];
+    [_model setValue:[control state] == NSControlStateValueOn ? @"YES" : @"" ofAttribute:@"placeholder" ofElement:constraint];
   }
   [self finishInspectorEdit:before named:@"Change Constraint"];
 }

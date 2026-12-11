@@ -23,6 +23,8 @@
 // License along with this library; if not, write to the Free Software
 // Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
 
+#import <ProjectCenter/PCCompat.h>
+
 #import "PCSavingPrefs.h"
 
 @implementation PCSavingPrefs
@@ -35,7 +37,7 @@
 {
   self = [super init];
 
-  if ([NSBundle loadNibNamed:@"SavingPrefs" owner:self] == NO)
+  if (PCLoadNib(@"SavingPrefs", self) == NO)
   {
     NSLog(@"PCSavingPrefs: error loading NIB file!");
   }
@@ -78,11 +80,11 @@
   [autosaveSlider setFloatValue:[val floatValue]];
 
   bVal = [prefs boolForKey:SaveOnQuit defaultValue:YES];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [saveOnQuit setState:state];
 
   bVal = [prefs boolForKey:KeepBackup defaultValue:YES];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [keepBackup setState:state];
 }
 
@@ -102,7 +104,7 @@
     return;
   }
 
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:SaveOnQuit notify:YES];
 }
 
@@ -116,7 +118,7 @@
     return;
   }
 
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:KeepBackup notify:YES];
 }
 

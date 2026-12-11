@@ -58,8 +58,8 @@ static NSButton *PushButton(NSRect frame, NSString *title, id target, SEL action
   NSButton *button = [[[NSButton alloc] initWithFrame:frame] autorelease];
 
   [button setTitle:title];
-  [button setButtonType:NSMomentaryPushInButton];
-  [button setBezelStyle:NSRoundedBezelStyle];
+  [button setButtonType:NSButtonTypeMomentaryPushIn];
+  [button setBezelStyle:NSBezelStylePush];
   [button setTarget:target];
   [button setAction:action];
   return button;
@@ -75,7 +75,7 @@ static NSButton *PushButton(NSRect frame, NSString *title, id target, SEL action
   NSUInteger   i;
 
   panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 580, 400)
-                                     styleMask:NSTitledWindowMask | NSResizableWindowMask
+                                     styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
                                        backing:NSBackingStoreBuffered
                                          defer:YES];
   [panel setTitle:@"Convert to XIB"];
@@ -112,7 +112,7 @@ static NSButton *PushButton(NSRect frame, NSString *title, id target, SEL action
     if (i == 0)
     {
       check = [[[NSButtonCell alloc] init] autorelease];
-      [check setButtonType:NSSwitchButton];
+      [check setButtonType:NSButtonTypeSwitch];
       [check setTitle:@""];
       [column setDataCell:check];
       [column setResizingMask:NSTableColumnNoResizing];
@@ -168,7 +168,7 @@ static NSButton *PushButton(NSRect frame, NSString *title, id target, SEL action
   interfaces = [PCGormXIBWriter gormInterfacesInDirectory:root];
   if ([interfaces count] == 0)
   {
-    NSRunAlertPanel(@"Convert to XIB",
+    PCRunAlert(@"Convert to XIB",
                     @"%@ has no Gorm interfaces (.gorm) to convert.",
                     @"OK", nil, nil, [project projectName]);
     return;
@@ -261,7 +261,7 @@ static NSButton *PushButton(NSRect frame, NSString *title, id target, SEL action
     message = [message stringByAppendingString:
                @"\n\nAdd the new XIB files to the targets that use the interfaces."];
   }
-  NSRunAlertPanel(@"Convert to XIB", @"%@", @"OK", nil, nil, message);
+  PCRunAlert(@"Convert to XIB", @"%@", @"OK", nil, nil, message);
 }
 
 // --- Table

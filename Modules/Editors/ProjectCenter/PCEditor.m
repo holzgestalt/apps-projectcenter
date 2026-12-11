@@ -24,6 +24,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import "PCEditor.h"
 #import <ProjectCenter/PCLaunchPath.h>
 #import "PCEditorView.h"
@@ -151,10 +153,10 @@
 
   //  PCLogInfo(self, @"[_createWindow]");
 
-  style = NSTitledWindowMask
-  | NSClosableWindowMask
-  | NSMiniaturizableWindowMask
-  | NSResizableWindowMask;
+  style = NSWindowStyleMaskTitled
+  | NSWindowStyleMaskClosable
+  | NSWindowStyleMaskMiniaturizable
+  | NSWindowStyleMaskResizable;
 
 
   windowWidth = [[NSFont userFixedPitchFontOfSize:0.0] widthOfString:@"A"];
@@ -420,7 +422,7 @@
         || ([entry objectForKey:@"Directory"] && [current containsObject:[entry objectForKey:@"Directory"]])
         || ([entry objectForKey:@"File"] && [current containsObject:[entry objectForKey:@"File"]]))
     {
-      [item setState:NSOnState];
+      [item setState:NSControlStateValueOn];
     }
     if ([[entry objectForKey:@"Group"] boolValue])
     {
@@ -508,7 +510,7 @@
   }
   for (i = 0; i < [menu numberOfItems]; i++)
   {
-    if ([[menu itemAtIndex:i] state] == NSOnState)
+    if ([[menu itemAtIndex:i] state] == NSControlStateValueOn)
     {
       checked = [menu itemAtIndex:i];
       break;
@@ -901,7 +903,7 @@ static NSData *PCEditorTextData(NSString *text,
   RELEASE(attributedString);
 
   fm = [NSFileManager defaultManager];
-  ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate]);
+  ASSIGN(_lastSaveDate, [[fm attributesOfItemAtPath:[_path stringByResolvingSymlinksInPath] error:NULL] fileModificationDate]);
 
   //  [self _createInternalView];
   /*  if (categoryPath) // category == nil if we're non project editor
@@ -1245,25 +1247,25 @@ static NSData *PCEditorTextData(NSString *text,
 
   fm = [NSFileManager defaultManager];
 
-  fileModDate = [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate];
+  fileModDate = [[fm attributesOfItemAtPath:[_path stringByResolvingSymlinksInPath] error:NULL] fileModificationDate];
   // Check if the file was ever written and its time is the same as the current file modification date
   if (!(_lastSaveDate && [fileModDate isEqualToDate:_lastSaveDate]))
   {
     NSInteger choice;
 
     PCLogInfo(self, @"File modified externally. %@ - %@", _lastSaveDate, fileModDate);
-    choice = NSRunAlertPanel(@"Overwrite File?",
+    choice = PCRunAlert(@"Overwrite File?",
                              @"File %@ was modified externally. Overwrite?",
                              @"Cancel", @"Reload", @"Proceed", [_path lastPathComponent]);
-    if (choice == NSAlertDefaultReturn)
-    {
-      return NO;
-    }
-    else if (choice == NSAlertAlternateReturn)
+    if (choice == NSAlertSecondButtonReturn)
     {
       if ([self revertFileToSaved] == YES)
         return NO;
       NSLog(@"reload failed");
+      return NO;
+    }
+    if (choice != NSAlertThirdButtonReturn)
+    {
       return NO;
     }
   }
@@ -1280,7 +1282,7 @@ static NSData *PCEditorTextData(NSString *text,
     [self setIsEdited:NO];
 
     // re-read date just saved
-    ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate]);
+    ASSIGN(_lastSaveDate, [[fm attributesOfItemAtPath:[_path stringByResolvingSymlinksInPath] error:NULL] fileModificationDate]);
     // Send the notification to Gorm...
     if([[_path pathExtension] isEqual: @"h"])
     {
@@ -1295,7 +1297,7 @@ static NSData *PCEditorTextData(NSString *text,
   }
   else
   {
-    NSRunAlertPanel(@"Save File",
+    PCRunAlert(@"Save File",
                     @"Couldn't save file '%@'!",
                     @"OK", nil, nil, [_path lastPathComponent]);
   }
@@ -1324,8 +1326,8 @@ static NSData *PCEditorTextData(NSString *text,
     return YES;
   }
 
-  if (NSAlertDefaultReturn !=
-      NSRunAlertPanel(@"Revert",
+  if (NSAlertFirstButtonReturn !=
+      PCRunAlert(@"Revert",
                       @"%@ has been modified.  "
                       @"Are you sure you want to undo changes?",
                       @"Revert", @"Cancel", nil,
@@ -1365,7 +1367,7 @@ static NSData *PCEditorTextData(NSString *text,
   [_extEditorView setNeedsDisplay:YES];
 
   fm = [NSFileManager defaultManager];
-  ASSIGN(_lastSaveDate, [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate]);
+  ASSIGN(_lastSaveDate, [[fm attributesOfItemAtPath:[_path stringByResolvingSymlinksInPath] error:NULL] fileModificationDate]);
 
   [[NSNotificationCenter defaultCenter]
    postNotificationName:PCEditorDidRevertNotification
@@ -1456,7 +1458,7 @@ static NSData *PCEditorTextData(NSString *text,
     return;
   }
   // No date: the file was removed, or is just being replaced
-  date = [[fm fileAttributesAtPath:_path traverseLink:YES] fileModificationDate];
+  date = [[fm attributesOfItemAtPath:[_path stringByResolvingSymlinksInPath] error:NULL] fileModificationDate];
   if (date == nil || [date isEqualToDate:_lastSaveDate])
   {
     return;
@@ -1536,32 +1538,31 @@ static NSData *PCEditorTextData(NSString *text,
 {
   if (_isEdited)
   {
-    int ret;
+    NSInteger ret;
 
     if (_isWindowed && [_window isVisible])
     {
       [_window makeKeyAndOrderFront:self];
     }
 
-    ret = NSRunAlertPanel(@"Close File",
+    ret = PCRunAlert(@"Close File",
                           @"File %@ has been modified. Save?",
                           @"Save and Close", @"Don't save", @"Cancel",
                           [_path lastPathComponent]);
     switch (ret)
     {
-      case NSAlertDefaultReturn: // Save And Close
+      case NSAlertFirstButtonReturn: // Save And Close
         if ([self saveFile] == NO)
         {
           return NO;
         }
         break;
 
-      case NSAlertAlternateReturn: // Don't save
+      case NSAlertSecondButtonReturn: // Don't save
         break;
 
-      case NSAlertOtherReturn: // Cancel
+      default:
         return NO;
-        break;
     }
 
     [self setIsEdited:NO];
@@ -1932,14 +1933,14 @@ willChangeSelectionFromCharacterRange:(NSRange)oldSelectedCharRange
                autorelease];
   if ([task terminationStatus] != 0)
   {
-    if (NSRunAlertPanel(_(@"Error running command"),
+    if (PCRunAlert(_(@"Error running command"),
                         _(@"The command returned with a non-zero exit status"
                           @" -- aborting pipe.\n"
                           @"Do you want to see the command's output?\n"),
-                        _(@"No"), _(@"Yes"), nil) == NSAlertAlternateReturn)
+                        _(@"No"), _(@"Yes"), nil) == NSAlertSecondButtonReturn)
     {
-      NSRunAlertPanel(_(@"The command's output"),
-                      outString, nil, nil, nil);
+      PCRunAlert(_(@"The command's output"),
+                      @"%@", nil, nil, nil, outString);
     }
   }
   else

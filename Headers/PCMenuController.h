@@ -114,7 +114,7 @@
 //==== Delegate stuff
 //============================================================================
 
-- (BOOL)validateMenuItem:(id <NSMenuItem>)menuItem;
+- (BOOL)validateMenuItem:(NSMenuItem *)menuItem;
 
 - (void)editorDidBecomeActive:(NSNotification *)aNotif;
 - (void)editorDidResignActive:(NSNotification *)aNotif;

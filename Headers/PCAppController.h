@@ -41,7 +41,6 @@
   PCPrefController *prefController;
   PCLogController  *logController;
 
-  NSConnection     *doConnection;
 }
 
 //============================================================================

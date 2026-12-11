@@ -28,6 +28,18 @@
 #import <ProjectCenter/PCFileNameIcon.h>
 #import <ProjectCenter/PCProjectBrowser.h>
 
+static NSArray *DraggedFilePaths(NSPasteboard *pasteboard)
+{
+  NSArray *urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
+                                           options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+  NSMutableArray *paths = [NSMutableArray arrayWithCapacity:[urls count]];
+  for (NSURL *url in urls)
+  {
+    [paths addObject:[url path]];
+  }
+  return paths;
+}
+
 @implementation PCFileNameIcon
 
 - (void)awakeFromNib
@@ -36,8 +48,11 @@
   [self setRefusesFirstResponder:YES];
   //  [self setEditable:NO]; // prevents dragging
   //  [self setImage:[NSImage imageNamed:@"ProjectCenter"]];
-  [self
-   registerForDraggedTypes:[NSArray arrayWithObject:NSFilenamesPboardType]];
+#ifdef GNUSTEP
+  [self registerForDraggedTypes:@[NSFilenamesPboardType]];
+#else
+  [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+#endif
 }
 
 - (id)initWithFrame:(NSRect)frameRect
@@ -101,7 +116,12 @@
 
 - (void)mouseDown:(NSEvent *)theEvent
 {
-  NSArray      *fileList = [NSArray arrayWithObjects:filePath, nil];
+  if ([filePath length] == 0)
+  {
+    return;
+  }
+#ifdef GNUSTEP
+  NSArray      *fileList = @[filePath];
   NSPasteboard *pboard = [NSPasteboard pasteboardWithName:NSDragPboard];
   NSPoint      dragPosition;
 
@@ -122,6 +142,14 @@
        pasteboard:pboard
            source:self
         slideBack:YES];
+#else
+  NSURL *url = [NSURL fileURLWithPath:filePath];
+  NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
+  NSPoint point = [self convertPoint:[theEvent locationInWindow] fromView:nil];
+  [item setDraggingFrame:NSMakeRect(point.x - 16, point.y - 16, 32, 32) contents:[self image]];
+  [self beginDraggingSessionWithItems:@[item] event:theEvent source:self];
+  [item release];
+#endif
 }
 
 // --- NSDraggingDestination protocol methods
@@ -129,7 +157,7 @@
 - (NSDragOperation)draggingEntered:(id <NSDraggingInfo>)sender
 {
   NSPasteboard *pb = [sender draggingPasteboard];
-  NSArray      *paths = [pb propertyListForType:NSFilenamesPboardType];
+  NSArray      *paths = DraggedFilePaths(pb);
   NSDragOperation draggingOp = NSDragOperationNone;
 
   //  NSLog(@"Dragging entered: %@", paths);
@@ -162,7 +190,7 @@
 - (BOOL)prepareForDragOperation:(id <NSDraggingInfo>)sender
 {
   NSPasteboard *pb = [sender draggingPasteboard];
-  NSArray      *paths = [pb propertyListForType:NSFilenamesPboardType];
+  NSArray      *paths = DraggedFilePaths(pb);
 
   NSLog(@"Prepare for drag operation");
 
@@ -177,7 +205,7 @@
 - (BOOL)performDragOperation:(id <NSDraggingInfo>)sender
 {
   NSPasteboard *pb = [sender draggingPasteboard];
-  NSArray      *paths = [pb propertyListForType:NSFilenamesPboardType];
+  NSArray      *paths = DraggedFilePaths(pb);
 
   NSLog(@"performDragOperation: %@", paths);
 
@@ -193,7 +221,7 @@
 - (void)concludeDragOperation:(id <NSDraggingInfo>)sender
 {
   NSPasteboard *pb = [sender draggingPasteboard];
-  NSArray      *paths = [pb propertyListForType:NSFilenamesPboardType];
+  NSArray      *paths = DraggedFilePaths(pb);
 
   NSLog(@"Conclude drag operation");
 
@@ -206,7 +234,12 @@
 
 // --- NSDraggingSource protocol methods
 
+#ifdef GNUSTEP
 - (NSDragOperation)draggingSourceOperationMaskForLocal:(BOOL)isLocal
+#else
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session
+ sourceOperationMaskForDraggingContext:(NSDraggingContext)context
+#endif
 {
   return NSDragOperationCopy;
 }

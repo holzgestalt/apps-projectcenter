@@ -41,7 +41,7 @@ typedef enum _PHSortType
   PHSortByName
 } PHSortType;
 
-@interface PCProjectLoadedFiles : NSObject
+@interface PCProjectLoadedFiles : NSObject <NSTableViewDataSource>
 {
   PCProject      *project;
   NSTableView    *filesList;

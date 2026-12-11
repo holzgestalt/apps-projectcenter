@@ -73,8 +73,8 @@ static NSRange
 RangeOfWordInString(NSString * string, NSRange startRange)
 {
   SEL sel = @selector(characterAtIndex:);
-  unichar (*characterAtIndex)(id, SEL, unsigned int) =
-  (unichar (*)(id, SEL, unsigned int)) [string methodForSelector: sel];
+  unichar (*characterAtIndex)(id, SEL, NSUInteger) =
+  (unichar (*)(id, SEL, NSUInteger)) [string methodForSelector: sel];
   NSInteger ahead, after;
   NSUInteger length = [string length];
 
@@ -168,7 +168,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   while (i < r.length)
   {
     // marks the beginning of the currently processed range
-    unsigned int mark = i;
+    NSUInteger mark = i;
 
     // default context - look for beginning symbols
     if (context == 0)
@@ -249,7 +249,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
       if (ctxtRange.length > 0)
       {
         [textStorage addAttribute: ContextAttributeName
-                            value: [NSNumber numberWithInt: j]
+                            value: [NSNumber numberWithUnsignedInteger: j]
                             range: ctxtRange];
         [self assignGraphicalAttributesOfContext: j
                                          toRange: ctxtRange];
@@ -646,7 +646,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
 - (NSUInteger) contextAtEndOfRange: (NSRange) r
 {
   NSRange tmp;
-  NSInteger i = (int) NSMaxRange(r) - 1;
+  NSInteger i = (NSInteger)NSMaxRange(r) - 1;
 
   if (i < 0)
   {

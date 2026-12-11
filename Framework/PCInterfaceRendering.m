@@ -20,6 +20,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import "PCInterfaceRendering.h"
 
 static NSString *Attribute(NSXMLElement *element, NSString *name)
@@ -210,21 +212,21 @@ static NSTextAlignment Alignment(NSString *value)
 {
   if ([value isEqualToString:@"center"])
   {
-    return NSCenterTextAlignment;
+    return NSTextAlignmentCenter;
   }
   if ([value isEqualToString:@"right"])
   {
-    return NSRightTextAlignment;
+    return NSTextAlignmentRight;
   }
   if ([value isEqualToString:@"justified"])
   {
-    return NSJustifiedTextAlignment;
+    return NSTextAlignmentJustified;
   }
   if ([value isEqualToString:@"natural"])
   {
-    return NSNaturalTextAlignment;
+    return NSTextAlignmentNatural;
   }
-  return NSLeftTextAlignment;
+  return NSTextAlignmentLeft;
 }
 
 static NSLineBreakMode LineBreak(NSString *value)
@@ -268,12 +270,12 @@ static void ConfigureCell(NSCell *cell, NSXMLElement *element)
   }
   if ([state isEqualToString:@"on"])
   {
-    [cell setState:NSOnState];
+    [cell setState:NSControlStateValueOn];
   }
   else if ([state isEqualToString:@"mixed"])
   {
     [cell setAllowsMixedState:YES];
-    [cell setState:NSMixedState];
+    [cell setState:NSControlStateValueMixed];
   }
   if ([Attribute(element, @"enabled") isEqualToString:@"NO"])
   {
@@ -281,11 +283,11 @@ static void ConfigureCell(NSCell *cell, NSXMLElement *element)
   }
   if ([Attribute(element, @"controlSize") isEqualToString:@"small"])
   {
-    [cell setControlSize:NSSmallControlSize];
+    [cell setControlSize:NSControlSizeSmall];
   }
   else if ([Attribute(element, @"controlSize") isEqualToString:@"mini"])
   {
-    [cell setControlSize:NSMiniControlSize];
+    [cell setControlSize:NSControlSizeMini];
   }
 }
 
@@ -297,8 +299,8 @@ static NSBezelStyle BezelStyle(NSString *value)
                       @"recessed", @"roundedDisclosure"];
   NSInteger index = IndexOf(value, styles, 0);
 
-  /* NSRoundedBezelStyle is 1, and the others follow it in both AppKits. */
-  return index > 0 ? (NSBezelStyle)index : NSRoundedBezelStyle;
+  /* NSBezelStylePush is 1, and the others follow it in both AppKits. */
+  return index > 0 ? (NSBezelStyle)index : NSBezelStylePush;
 }
 
 static NSButtonCell *ButtonCell(NSXMLElement *cellElement, NSXMLElement *control)
@@ -312,15 +314,15 @@ static NSButtonCell *ButtonCell(NSXMLElement *cellElement, NSXMLElement *control
 
   if ([type isEqualToString:@"check"])
   {
-    [cell setButtonType:NSSwitchButton];
+    [cell setButtonType:NSButtonTypeSwitch];
   }
   else if ([type isEqualToString:@"radio"])
   {
-    [cell setButtonType:NSRadioButton];
+    [cell setButtonType:NSButtonTypeRadio];
   }
   else
   {
-    [cell setButtonType:IsYes(behavior, @"pushIn") ? NSMomentaryPushInButton : NSMomentaryLightButton];
+    [cell setButtonType:IsYes(behavior, @"pushIn") ? NSButtonTypeMomentaryPushIn : NSButtonTypeMomentaryLight];
     [cell setBezelStyle:BezelStyle(Attribute(cellElement, @"bezelStyle"))];
     [cell setBordered:Attribute(cellElement, @"borderStyle") != nil
                       || Attribute(cellElement, @"bezelStyle") != nil];
@@ -401,7 +403,7 @@ static NSPopUpButtonCell *PopUpCell(NSXMLElement *cellElement)
   [cell setBezelStyle:BezelStyle(Attribute(cellElement, @"bezelStyle"))];
   [cell setBordered:Attribute(cellElement, @"borderStyle") != nil];
   ConfigureCell(cell, cellElement);
-  [cell setState:NSOffState];
+  [cell setState:NSControlStateValueOff];
   return cell;
 }
 
@@ -494,7 +496,7 @@ static void DrawSlider(NSXMLElement *object, NSRect frame, NSView *view)
   if ([Attribute(cellElement, @"tickMarkPosition") isEqualToString:@"above"]
       || [Attribute(cellElement, @"tickMarkPosition") isEqualToString:@"leading"])
   {
-    [cell setTickMarkPosition:NSTickMarkAbove];
+    [cell setTickMarkPosition:NSTickMarkPositionAbove];
   }
   ConfigureCell(cell, cellElement);
   [cell drawWithFrame:frame inView:view];
@@ -571,7 +573,7 @@ static void DrawColorWell(NSXMLElement *object, NSRect frame, NSView *view)
   NSDrawButton(frame, frame);
   [color set];
   NSRectFill(NSInsetRect(frame, 6, 6));
-  [[NSColor controlShadowColor] set];
+  [[NSColor separatorColor] set];
   NSFrameRect(NSInsetRect(frame, 6, 6));
 }
 
@@ -586,7 +588,7 @@ static void DrawProgress(NSXMLElement *object, NSRect frame, NSView *view)
     NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:
                           NSInsetRect(NSMakeRect(NSMidX(frame) - 8, NSMidY(frame) - 8, 16, 16), 1, 1)];
     [ring setLineWidth:2];
-    [[NSColor controlShadowColor] set];
+    [[NSColor separatorColor] set];
     [ring stroke];
     return;
   }
@@ -594,7 +596,7 @@ static void DrawProgress(NSXMLElement *object, NSRect frame, NSView *view)
   NSRect done = track;
 
   done.size.width = max > min ? NSWidth(track) * MAX(0, MIN(1, (value - min) / (max - min))) : 0;
-  [[NSColor controlShadowColor] set];
+  [[NSColor separatorColor] set];
   [[NSBezierPath bezierPathWithRoundedRect:track xRadius:3 yRadius:3] fill];
   [[NSColor selectedControlColor] set];
   [[NSBezierPath bezierPathWithRoundedRect:done xRadius:3 yRadius:3] fill];
@@ -604,7 +606,7 @@ static void DrawLevelIndicator(NSXMLElement *object, NSRect frame, NSView *view)
 {
   NSXMLElement         *cellElement = CellOf(object);
   NSLevelIndicatorCell *cell = [[[NSLevelIndicatorCell alloc]
-                                 initWithLevelIndicatorStyle:NSContinuousCapacityLevelIndicatorStyle] autorelease];
+                                 initWithLevelIndicatorStyle:NSLevelIndicatorStyleContinuousCapacity] autorelease];
 
   [cell setMinValue:[Attribute(cellElement, @"minValue") doubleValue]];
   [cell setMaxValue:Attribute(cellElement, @"maxValue") ? [Attribute(cellElement, @"maxValue") doubleValue] : 100];
@@ -673,7 +675,7 @@ static void DrawBox(NSXMLElement *object, NSRect frame, NSView *view)
 
   if ([type isEqualToString:@"separator"])
   {
-    [[NSColor controlShadowColor] set];
+    [[NSColor separatorColor] set];
     NSRectFill(NSWidth(frame) >= NSHeight(frame)
                ? NSMakeRect(NSMinX(frame), floor(NSMidY(frame)), NSWidth(frame), 1)
                : NSMakeRect(floor(NSMidX(frame)), NSMinY(frame), 1, NSHeight(frame)));
@@ -740,7 +742,7 @@ static void DrawBox(NSXMLElement *object, NSRect frame, NSView *view)
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(body, 0.5, 0.5)
                                                          xRadius:5 yRadius:5];
 
-    [[[NSColor controlShadowColor] colorWithAlphaComponent:0.08] set];
+    [[[NSColor separatorColor] colorWithAlphaComponent:0.08] set];
     [path fill];
     [[NSColor gridColor] set];
     [path stroke];
@@ -777,7 +779,7 @@ static void DrawScroller(NSXMLElement *object, NSRect frame)
   {
     return;
   }
-  [[[NSColor controlShadowColor] colorWithAlphaComponent:0.15] set];
+  [[[NSColor separatorColor] colorWithAlphaComponent:0.15] set];
   NSRectFill(frame);
   if (vertical)
   {
@@ -790,7 +792,7 @@ static void DrawScroller(NSXMLElement *object, NSRect frame)
     knob.size.width = MAX(16, NSWidth(knob) * proportion);
     knob.origin.x += value * (NSWidth(NSInsetRect(frame, 3, 3)) - NSWidth(knob));
   }
-  [[[NSColor controlShadowColor] colorWithAlphaComponent:0.6] set];
+  [[[NSColor separatorColor] colorWithAlphaComponent:0.6] set];
   [[NSBezierPath bezierPathWithRoundedRect:knob xRadius:MIN(NSWidth(knob), NSHeight(knob)) / 2
                                    yRadius:MIN(NSWidth(knob), NSHeight(knob)) / 2] fill];
 }
@@ -815,7 +817,7 @@ static void DrawTable(NSXMLElement *object, NSRect frame, NSView *view)
   {
     if (alternating && row % 2 == 1)
     {
-      [[[NSColor controlAlternatingRowBackgroundColors] lastObject] set];
+      [(NSColor *)[[NSColor alternatingContentBackgroundColors] lastObject] set];
       NSRectFill(NSIntersectionRect(frame, NSMakeRect(NSMinX(frame), y, NSWidth(frame), rowHeight)));
     }
   }
@@ -884,9 +886,9 @@ static void DrawTabView(NSXMLElement *object, NSRect frame, NSView *view)
     return;
   }
   body.size.height -= 12;
-  [[[NSColor controlShadowColor] colorWithAlphaComponent:0.12] set];
+  [[[NSColor separatorColor] colorWithAlphaComponent:0.12] set];
   [[NSBezierPath bezierPathWithRoundedRect:body xRadius:5 yRadius:5] fill];
-  [[[NSColor controlShadowColor] colorWithAlphaComponent:0.5] set];
+  [[[NSColor separatorColor] colorWithAlphaComponent:0.5] set];
   [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(body, 0.5, 0.5) xRadius:5 yRadius:5] stroke];
   if ([items count] == 0 || [[Attribute(object, @"type") lowercaseString] hasPrefix:@"notabs"])
   {
@@ -1095,7 +1097,7 @@ NSRect PCInterfaceDrawWindowFrame(NSXMLElement *window, NSRect content, NSView *
   {
     NSWindowButton buttons[3] = {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton};
     BOOL           shown[3] = {IsYes(mask, @"closable"), IsYes(mask, @"miniaturizable"), IsYes(mask, @"resizable")};
-    NSUInteger     style = NSTitledWindowMask | NSClosableWindowMask | NSMiniaturizableWindowMask | NSResizableWindowMask;
+    NSUInteger     style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
     CGFloat        x = NSMinX(title) + 8;
     NSUInteger     i;
     NSFont         *font = [NSFont titleBarFontOfSize:0];
@@ -1104,7 +1106,7 @@ NSRect PCInterfaceDrawWindowFrame(NSXMLElement *window, NSRect content, NSView *
                                   [NSColor windowFrameTextColor], NSForegroundColorAttributeName, nil];
     NSSize         size = [text sizeWithAttributes:attributes];
 
-    [[[NSColor controlShadowColor] colorWithAlphaComponent:0.12] set];
+    [[[NSColor separatorColor] colorWithAlphaComponent:0.12] set];
     NSRectFill(title);
     [[NSColor gridColor] set];
     NSRectFill(NSMakeRect(NSMinX(title), NSMinY(title), NSWidth(title), 1));

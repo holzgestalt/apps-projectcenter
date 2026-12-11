@@ -41,9 +41,9 @@ FreeTextPatternItem (TextPatternItem *item)
 }
 
 static TextPatternItem *
-ParseTextPatternItem (NSString *string, unsigned int *index)
+ParseTextPatternItem (NSString *string, NSUInteger *index)
 {
-  unsigned int i = *index, n = [string length];
+  NSUInteger i = *index, n = [string length];
   TextPatternItem * newItem;
   unichar c;
 
@@ -68,8 +68,8 @@ ParseTextPatternItem (NSString *string, unsigned int *index)
           if (i + 1 >= n)
           {
             NSLog(_(@"Text pattern item parse error in text "
-                    @"pattern \"%@\" at index %i: unexpected end of "
-                    @"pattern. Escape sequence expected."), string, i);
+                    @"pattern \"%@\" at index %lu: unexpected end of "
+                    @"pattern. Escape sequence expected."), string, (unsigned long)i);
 
             free (buf);
             free (newItem);
@@ -94,8 +94,8 @@ ParseTextPatternItem (NSString *string, unsigned int *index)
       if (i == n)
       {
         NSLog(_(@"Text pattern item parse error in text pattern "
-                @"\"%@\" at index %i: unexpected end of character class."),
-              string, i);
+                @"\"%@\" at index %lu: unexpected end of character class."),
+              string, (unsigned long)i);
 
         free (buf);
         free (newItem);
@@ -127,8 +127,8 @@ ParseTextPatternItem (NSString *string, unsigned int *index)
       if (i >= n)
       {
         NSLog(_(@"Text pattern item parse error in text pattern "
-                @"\"%@\" at index %i: unexpected end of pattern. Escape "
-                @"sequence expected."), string, i);
+                @"\"%@\" at index %lu: unexpected end of pattern. Escape "
+                @"sequence expected."), string, (unsigned long)i);
 
         free (newItem);
         return NULL;
@@ -160,8 +160,8 @@ ParseTextPatternItem (NSString *string, unsigned int *index)
             newItem->type != AnyCharacterTextPatternItem)
         {
           NSLog(_(@"Text pattern item parse error in text pattern "
-                  @"\"%@\" at index %i: no cardinality indication in "
-                  @"'<', '>', '^' or '$' allowed."), string, i);
+                  @"\"%@\" at index %lu: no cardinality indication in "
+                  @"'<', '>', '^' or '$' allowed."), string, (unsigned long)i);
 
           FreeTextPatternItem(newItem);
 
@@ -225,7 +225,7 @@ ParseTextPatternItem (NSString *string, unsigned int *index)
         if (c != '}')
         {
           NSLog(_(@"Text pattern item parse error in text pattern "
-                  @"\"%@\" at index %i: '}' expected."), string, i);
+                  @"\"%@\" at index %lu: '}' expected."), string, (unsigned long)i);
 
           FreeTextPatternItem(newItem);
 
@@ -302,7 +302,7 @@ TextPattern *
 CompileTextPattern (NSString *string)
 {
   TextPattern * pattern;
-  unsigned int i, n;
+  NSUInteger i, n;
 
   pattern = (TextPattern *) calloc(1, sizeof(TextPattern));
 
@@ -385,14 +385,14 @@ my_isalnum (unichar c)
 static inline BOOL
 CheckTextPatternItemPresence(TextPatternItem *item,
                              unichar *string,
-                             unsigned int stringLength,
-                             unsigned int *offset)
+                             NSUInteger stringLength,
+                             NSUInteger *offset)
 {
   switch (item->type)
   {
     case SingleCharacterTextPatternItem:
     {
-      unsigned int i;
+      NSUInteger i;
       unsigned int n;
 
       // read characters while they are equal to our letter
@@ -419,7 +419,7 @@ CheckTextPatternItemPresence(TextPatternItem *item,
       break;
     case MultipleCharactersTextPatternItem:
     {
-      unsigned int i;
+      NSUInteger i;
       unsigned int n;
 
       for (n = 0, i = *offset;
@@ -447,7 +447,8 @@ CheckTextPatternItemPresence(TextPatternItem *item,
       break;
     case AnyCharacterTextPatternItem:
     {
-      unsigned int i, n;
+      NSUInteger i;
+      unsigned int n;
 
       for (i = *offset, n = 0; n < item->minCount; i++, n++)
       {
@@ -463,7 +464,7 @@ CheckTextPatternItemPresence(TextPatternItem *item,
       break;
     case BeginningOfWordTextPatternItem:
     {
-      unsigned int i = *offset;
+      NSUInteger i = *offset;
 
       if (i >= stringLength)
       {
@@ -489,7 +490,7 @@ CheckTextPatternItemPresence(TextPatternItem *item,
       break;
     case EndingOfWordTextPatternItem:
     {
-      unsigned int i = *offset;
+      NSUInteger i = *offset;
 
       if (i >= stringLength)
       {
@@ -508,7 +509,7 @@ CheckTextPatternItemPresence(TextPatternItem *item,
       break;
     case BeginningOfLineTextPatternItem:
     {
-      unsigned int i = *offset;
+      NSUInteger i = *offset;
 
       if (i > 0)
       {
@@ -522,7 +523,7 @@ CheckTextPatternItemPresence(TextPatternItem *item,
       break;
     case EndingOfLineTextPatternItem:
     {
-      unsigned int i = *offset;
+      NSUInteger i = *offset;
 
       if (i + 1 < stringLength)
       {
@@ -543,13 +544,13 @@ CheckTextPatternItemPresence(TextPatternItem *item,
   return NO;
 }
 
-unsigned int
+NSUInteger
 CheckTextPatternPresenceInString(TextPattern *pattern,
                                  unichar *string,
-                                 unsigned int stringLength,
-                                 unsigned int index)
+                                 NSUInteger stringLength,
+                                 NSUInteger index)
 {
-  unsigned int i, off;
+  NSUInteger i, off;
 
   off = index;
 

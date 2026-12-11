@@ -46,9 +46,9 @@
   else
   {
     if ([value isEqualToString:@"YES"])
-      state = NSOnState;
+      state = NSControlStateValueOn;
     else
-      state = NSOffState;
+      state = NSControlStateValueOff;
   }
   [button setState:state];
 }
@@ -97,7 +97,7 @@
 
   if (!optionsPanel)
   {
-    if ([NSBundle loadNibNamed:@"BuilderOptions" owner:self] == NO)
+    if (PCLoadNib(@"BuilderOptions", self) == NO)
     {
       PCLogError(self, @"error loading BuilderOptions NIB file!");
       return;
@@ -137,7 +137,7 @@
     NSInteger tag;
 
     tag = [[parallelismPopup selectedItem] tag];
-    [project setProjectDictObject:[NSNumber numberWithInt:tag] forKey: PCBuilderParallelism notify:NO];
+    [project setProjectDictObject:[NSNumber numberWithInteger:tag] forKey: PCBuilderParallelism notify:NO];
   }
 }
 
@@ -161,7 +161,7 @@
 
 - (void)optionsButtonClicked:(id)sender
 {
-  NSString *value = [sender state] == NSOnState ? @"YES" : @"NO";
+  NSString *value = [sender state] == NSControlStateValueOn ? @"YES" : @"NO";
   NSString *key;
 
   if (sender == verboseButton)
@@ -205,16 +205,16 @@
   // Setup option buttons
   [self _setStateForButton:verboseButton
                        key:PCBuilderVerbose
-              defaultState:NSOffState];
+              defaultState:NSControlStateValueOff];
   [self _setStateForButton:debugButton
                        key:PCBuilderDebug
-              defaultState:NSOnState];
+              defaultState:NSControlStateValueOn];
   [self _setStateForButton:stripButton
                        key:PCBuilderStrip
-              defaultState:NSOffState];
+              defaultState:NSControlStateValueOff];
   [self _setStateForButton:sharedLibsButton
                        key:PCBuilderSharedLibs
-              defaultState:NSOnState];
+              defaultState:NSControlStateValueOn];
 }
 
 @end

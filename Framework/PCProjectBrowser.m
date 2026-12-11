@@ -605,7 +605,7 @@ static NSTableCellView *SourceCell(void)
     [self setPath:item->path];
     if (([item->category isEqual:@"Interfaces"] && ![[[item->file pathExtension] lowercaseString] isEqual:@"xib"])
         || [item->category isEqual:@"Images"])
-      [[NSWorkspace sharedWorkspace] openFile:[item->owner pathForFile:item->file forKey:[item->owner keyForCategory:item->category]]];
+      [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:[item->owner pathForFile:item->file forKey:[item->owner keyForCategory:item->category]]]];
     else [[item->owner projectEditor] openEditorForCategoryPath:item->path windowed:YES];
   }
 }
@@ -756,11 +756,11 @@ static NSTableCellView *SourceCell(void)
 {
   NSString *categoryName = [self nameOfSelectedCategory];
   NSString *fileName = [self nameOfSelectedFile];
-  int      filesCount = [[self selectedFiles] count];
+  NSUInteger filesCount = [[self selectedFiles] count];
 
   if (filesCount > 1)
   {
-    return [NSString stringWithFormat:@"%i files", filesCount];
+    return [NSString stringWithFormat:@"%lu files", (unsigned long)filesCount];
   }
   else if (fileName)
   {

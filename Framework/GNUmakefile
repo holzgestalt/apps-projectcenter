@@ -66,6 +66,7 @@ ProjectCenter_HEADER_FILES = \
 #
 
 ProjectCenter_OBJC_FILES = \
+  PCCompat.m \
   PCBundleManager.m \
   PCEditorManager.m \
   PCDefinitionFinder.m \

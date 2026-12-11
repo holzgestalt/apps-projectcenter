@@ -27,7 +27,11 @@
 
 @class NSImageView;
 
+#ifdef GNUSTEP
 @interface PCFileNameIcon : NSImageView
+#else
+@interface PCFileNameIcon : NSImageView <NSDraggingSource>
+#endif
 {
   NSString     *filePath;
   NSTextField  *fileNameField;

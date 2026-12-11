@@ -23,6 +23,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <ProjectCenter/PCEditorManager.h>
 
 #import <ProjectCenter/PCSaveModified.h>
@@ -57,7 +59,7 @@ BOOL PCRunSaveModifiedFilesPanel(PCEditorManager *manager,
                alternateButtonText:(NSString *)alternateText
                    otherButtonText:(NSString *)otherText
 {
-  if ([NSBundle loadNibNamed:@"SaveModified" owner:self] == NO)
+  if (PCLoadNib(@"SaveModified", self) == NO)
   {
     NSLog(@"Error loading SaveModified NIB file!");
     return NO;

@@ -740,7 +740,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     if (PCRunAlert(@"Project Clean",
                         @"Do you really want to clean project '%@'?",
                         @"Clean", @"Stop", nil, [project projectName])
-        == NSAlertSecondButtonReturn)
+        != NSAlertFirstButtonReturn)
     {
       [cleanButton setState:NSControlStateValueOff];
       return;
@@ -967,13 +967,12 @@ static NSString *IssueFile(NSString *path, NSString *folder)
                           @"Stop Build", @"Save and Build", nil);
     switch (ret)
     {
-      case NSAlertFirstButtonReturn: // Stop Build
-        return NO;
-        break;
-
       case NSAlertSecondButtonReturn: // Save Project
         [project save];
         break;
+
+      default:
+        return NO;
     }
   }
   else

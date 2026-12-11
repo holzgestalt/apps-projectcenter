@@ -3,7 +3,12 @@
  * editing a property must not instantiate application classes or connections.
  * Distributed under the GNU General Public License, version 2 or later.
  */
+#import <ProjectCenter/PCCompat.h>
+
 #import "PCInterfaceEditor.h"
+#ifndef GNUSTEP
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#endif
 #import "PCGormArchive.h"
 #import "PCGormXIBWriter.h"
 #import "PCInterfaceDocument.h"
@@ -89,8 +94,13 @@ static NSString *ObjectTitle(NSXMLElement *element)
 - (NSImage *)icon
 {
   if (!element) return [[NSWorkspace sharedWorkspace] iconForFile:filePath];
-  return [children count] ? [NSImage imageNamed:@"common_Folder"]
-  : [[NSWorkspace sharedWorkspace] iconForFileType:@"h"];
+  if ([children count])
+    return [NSImage imageNamed:@"common_Folder"];
+#ifdef GNUSTEP
+  return [[NSWorkspace sharedWorkspace] iconForFileType:@"h"];
+#else
+  return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeCHeader];
+#endif
 }
 - (PCInterfaceItem *)itemForObject:(NSXMLElement *)object
 {
@@ -147,7 +157,8 @@ static NSString *ObjectTitle(NSXMLElement *element)
   [super collapseItem:item collapseChildren:children];
   [self restoreSelection:selected]; rowUpdateDepth--;
   if (!rowUpdateDepth && [self itemAtRow:[self selectedRow]] != selected)
-    [[self delegate] outlineViewSelectionDidChange:nil];
+    [[self delegate] outlineViewSelectionDidChange:
+     [NSNotification notificationWithName:NSOutlineViewSelectionDidChangeNotification object:self]];
   [selected release];
 }
 @end
@@ -378,13 +389,13 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
       if ([elements objectAtIndex:i] == selection)
       {
         NSRect rect = [[rects objectAtIndex:i] rectValue];
-        [[NSColor alternateSelectedControlColor] set]; NSFrameRectWithWidth(NSInsetRect(rect,-1,-1),1);
+        [[NSColor selectedContentBackgroundColor] set]; NSFrameRectWithWidth(NSInsetRect(rect,-1,-1),1);
         if (selection != root && [editor canMoveObject:selection])
           for (NSUInteger h=0; h<8; h++)
           {
             NSRect handle = [self handle:h ofRect:rect];
             [[NSColor whiteColor] set]; NSRectFill(handle);
-            [[NSColor alternateSelectedControlColor] set]; NSFrameRect(handle);
+            [[NSColor selectedContentBackgroundColor] set]; NSFrameRect(handle);
           }
       }
   }
@@ -405,7 +416,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
       y -= 22; NSRect row = NSMakeRect(41,y,298,22);
       BOOL selected = item == selection;
       NSColor *text = selected ? [NSColor selectedMenuItemTextColor] : [NSColor controlTextColor];
-      if (selected) { [[NSColor selectedMenuItemColor] set]; NSRectFill(row); }
+      if (selected) { [[NSColor selectedContentBackgroundColor] set]; NSRectFill(row); }
       [elements addObject:item]; [rects addObject:[NSValue valueWithRect:row]];
       if ([Attribute(item,@"isSeparatorItem") isEqual:@"YES"])
       { [[NSColor gridColor] set]; NSRectFill(NSMakeRect(48,y+11,284,1)); continue; }
@@ -459,8 +470,8 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
   NSRect frame = ObjectFrame(object);
   while (YES)
   {
-    NSEvent *next = [[self window] nextEventMatchingMask:NSLeftMouseDraggedMask|NSLeftMouseUpMask];
-    if ([next type] == NSLeftMouseUp) break;
+    NSEvent *next = [[self window] nextEventMatchingMask:NSEventMaskLeftMouseDragged|NSEventMaskLeftMouseUp];
+    if ([next type] == NSEventTypeLeftMouseUp) break;
     NSPoint point = [self convertPoint:[next locationInWindow] fromView:nil];
     CGFloat dx = round(point.x-start.x), dy = round(point.y-start.y);
     if (!dragged)
@@ -604,7 +615,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
 
   if (model == nil)
   {
-    NSRunAlertPanel(@"Interface Editor",
+    PCRunAlert(@"Interface Editor",
                     [self isGorm] ? @"Cannot open %@. %@" : @"Cannot open %@ as a modern Cocoa XIB. %@",
                     @"OK",nil,nil,[_path lastPathComponent], problem ?: @"");
     return NO;
@@ -789,7 +800,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
   _editable = editable;
   _undoManager = [[NSUndoManager alloc] init];
   if (![self loadDocument]) return nil;
-  if (![NSBundle loadNibNamed:@"InterfaceEditor" owner:self] || _component == nil)
+  if (!PCLoadNib(@"InterfaceEditor", self) || _component == nil)
   {
     NSLog(@"PCInterfaceEditor: error loading InterfaceEditor");
     return nil;
@@ -1039,7 +1050,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
 {
   if ([_manager respondsToSelector:@selector(project)] || !windowed || _window) return;
   _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100,100,1000,600)
-                                        styleMask:NSTitledWindowMask|NSClosableWindowMask|NSResizableWindowMask|NSMiniaturizableWindowMask
+                                        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable
                                           backing:NSBackingStoreBuffered defer:NO];
   [_window setReleasedWhenClosed:NO]; [_window setTitle:[_path lastPathComponent]];
   [_window setContentView:_component]; [_window setDelegate:(id)self];
@@ -1058,11 +1069,11 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
 
   if (date && ![date isEqual:_fileDate])
   {
-    NSInteger choice = NSRunAlertPanel(@"Overwrite File?",
+    NSInteger choice = PCRunAlert(@"Overwrite File?",
                                        @"File %@ was modified externally. Overwrite?",
                                        @"Cancel", @"Reload", @"Proceed", [_path lastPathComponent]);
-    if (choice == NSAlertAlternateReturn) [self revertFileToSaved];
-    if (choice != NSAlertOtherReturn) return NO;
+    if (choice == NSAlertSecondButtonReturn) [self revertFileToSaved];
+    if (choice != NSAlertThirdButtonReturn) return NO;
   }
   return [self saveFileTo:_path];
 }
@@ -1090,7 +1101,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
     path = [path stringByAppendingPathComponent:@"objects.gorm"];
   }
   if (![data writeToFile:path options:NSDataWritingAtomic error:&error])
-  { NSRunAlertPanel(@"Save Interface",@"%@",@"OK",nil,nil,[error localizedDescription]); return NO; }
+  { PCRunAlert(@"Save Interface",@"%@",@"OK",nil,nil,[error localizedDescription]); return NO; }
   _edited = NO;
   if (ownFile) ASSIGN(_fileDate, [self modificationDate]);
   [[NSNotificationCenter defaultCenter] postNotificationName:PCEditorDidSaveNotification object:self];
@@ -1115,8 +1126,12 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
 {
   if (_edited)
   {
-    NSInteger result = NSRunAlertPanel(@"Save Interface",@"Save changes to %@?",@"Save",@"Cancel",@"Don't Save",[_path lastPathComponent]);
-    if (result == NSAlertAlternateReturn || (result == NSAlertDefaultReturn && ![self saveFile])) return NO;
+    NSInteger result = PCRunAlert(@"Save Interface",@"Save changes to %@?",@"Save",@"Cancel",@"Don't Save",[_path lastPathComponent]);
+    if (result == NSAlertFirstButtonReturn)
+    {
+      if (![self saveFile]) return NO;
+    }
+    else if (result != NSAlertThirdButtonReturn) return NO;
   }
   return [self closeFile:sender save:NO];
 }

@@ -29,6 +29,8 @@
 
 #endif
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <AppKit/AppKit.h>
 #import "PCDebugger.h"
 #import "PCDebuggerView.h"
@@ -156,7 +158,7 @@ NSString *PCDBDebuggerStartedNotification = @"PCDBDebuggerStartedNotification";
   if((self = [super init]) != nil)
   {
     // initialization here...
-    if([NSBundle loadNibNamed: @"PCDebugger" owner: self] == NO)
+    if(PCLoadNib(@"PCDebugger", self) == NO)
     {
       return nil;
     }
@@ -801,7 +803,7 @@ NSString *PCDBDebuggerStartedNotification = @"PCDBDebuggerStartedNotification";
 static NSButton *DebugBarButton(NSString *image, NSString *toolTip, SEL action, id target, CGFloat x)
 {
   NSButton *button = [[[NSButton alloc] initWithFrame:NSMakeRect(x, 3, 28, 24)] autorelease];
-  [button setBezelStyle:NSTexturedRoundedBezelStyle];
+  [button setBezelStyle:NSBezelStyleToolbar];
   [button setBordered:NO];
   [button setImagePosition:NSImageOnly];
   [button setImage:[NSImage imageNamed:image]];

@@ -41,10 +41,10 @@
   activeProject = [projectManager rootActiveProject];
 
   self = [super initWithContentRect: NSMakeRect (0, 300, 480, 322)
-                          styleMask: (NSTitledWindowMask
-                                      | NSClosableWindowMask
-                                      | NSResizableWindowMask)
-                            backing: NSBackingStoreRetained
+                          styleMask: (NSWindowStyleMaskTitled
+                                      | NSWindowStyleMaskClosable
+                                      | NSWindowStyleMaskResizable)
+                            backing: NSBackingStoreBuffered
                               defer: YES];
   [self setMinSize: NSMakeSize(440, 222)];
   [self setFrameAutosaveName: @"ProjectLauncher"];
@@ -56,14 +56,16 @@
   contentBox = [[NSBox alloc] init];
   [contentBox setContentViewMargins:NSMakeSize(8.0, 0.0)];
   [contentBox setTitlePosition:NSNoTitle];
-  [contentBox setBorderType:NSNoBorder];
+  [contentBox setTransparent:YES];
   [super setContentView:contentBox];
 
   // Empty content view of contentBox
   emptyBox = [[NSBox alloc] init];
   [emptyBox setContentViewMargins:NSMakeSize(0.0, 0.0)];
   [emptyBox setTitlePosition:NSNoTitle];
+#ifdef GNUSTEP
   [emptyBox setBorderType:NSLineBorder];
+#endif
   [contentBox setContentView:emptyBox];
 
   // Track project switching

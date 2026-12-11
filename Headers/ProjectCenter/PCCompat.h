@@ -21,9 +21,8 @@
  */
 
 /*
- * GNUstep-base conveniences that Apple's Foundation does not provide.
- * Included by PCDefines.h and used as the prefix header of the Xcode
- * project; it does nothing when building against GNUstep.
+ * Cocoa and GNUstep compatibility for ProjectCenter. Included by
+ * PCDefines.h and used as the prefix header of the Xcode project.
  */
 
 #ifndef _PCCompat_h_
@@ -163,5 +162,26 @@
 #endif
 
 #endif // GNUSTEP
+
+#ifdef __OBJC__
+#import <Foundation/Foundation.h>
+
+extern NSInteger PCRunAlert(NSString *title, NSString *format,
+                            NSString *firstButton, NSString *secondButton,
+                            NSString *thirdButton, ...) NS_FORMAT_FUNCTION(2, 6);
+extern BOOL PCLoadNib(NSString *name, id owner);
+
+#ifdef GNUSTEP
+/* These AppKit constants have older names in GNUstep. */
+#define NSButtonTypeMomentaryLight NSMomentaryLightButton
+#define NSButtonTypeToggle NSToggleButton
+#define NSButtonTypeSwitch NSSwitchButton
+#define NSButtonTypeRadio NSRadioButton
+#define NSButtonTypeMomentaryChange NSMomentaryChangeButton
+#define NSButtonTypeMomentaryPushIn NSMomentaryPushInButton
+#define NSTickMarkPositionAbove NSTickMarkAbove
+#define NSLevelIndicatorStyleContinuousCapacity NSContinuousCapacityLevelIndicatorStyle
+#endif
+#endif
 
 #endif // _PCCompat_h_

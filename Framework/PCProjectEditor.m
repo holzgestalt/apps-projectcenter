@@ -52,7 +52,7 @@
   frame = NSMakeRect(0,0,562,248);
   _componentView = [[NSBox alloc] initWithFrame:frame];
   [_componentView setTitlePosition:NSNoTitle];
-  [_componentView setBorderType:NSNoBorder];
+  [_componentView setTransparent:YES];
   [_componentView setAutoresizingMask:NSViewWidthSizable|NSViewHeightSizable];
   [_componentView setContentViewMargins:NSMakeSize(0.0,0.0)];
 

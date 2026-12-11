@@ -22,6 +22,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <ProjectCenter/PCProjectManager.h>
 #import <ProjectCenter/PCProject.h>
 #import <ProjectCenter/PCProjectBuilder.h>
@@ -64,7 +66,7 @@
 {
   projectManager = aManager;
 
-  if ([NSBundle loadNibNamed:@"BuilderPanel" owner:self] == NO)
+  if (PCLoadNib(@"BuilderPanel", self) == NO)
   {
     PCLogError(self, @"error loading BuilderPanel NIB file!");
     return nil;

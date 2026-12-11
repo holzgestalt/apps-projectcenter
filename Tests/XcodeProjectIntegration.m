@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "PCAppController.h"
 #import <ProjectCenter/PCProjectManager.h>
 #import <ProjectCenter/PCProject.h>
@@ -260,7 +261,9 @@ int main(int argc, char **argv)
     driver->projectPath = bundle;
     NSTimer *chooserTimer = [NSTimer timerWithTimeInterval:0.15 target:driver selector:@selector(advance:) userInfo:nil repeats:YES];
     [[NSRunLoop currentRunLoop] addTimer:chooserTimer forMode:NSModalPanelRunLoopMode];
-    NSArray *selected = [[manager fileManager] filesOfTypes:@[@"pcproj", @"project", @"xcodeproj"]
+    NSArray *selected = [[manager fileManager] filesOfTypes:@[[UTType typeWithFilenameExtension:@"pcproj"],
+                                                             [UTType typeWithFilenameExtension:@"project"],
+                                                             [UTType typeWithFilenameExtension:@"xcodeproj"]]
                                                   operation:PCOpenProjectOperation multiple:NO title:@"Open Project" accView:nil];
     [chooserTimer invalidate];
     Check(driver->navigated && driver->selectedProject, @"browsing parent did not dismiss chooser");

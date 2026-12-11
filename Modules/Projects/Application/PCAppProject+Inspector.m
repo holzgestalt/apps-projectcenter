@@ -23,6 +23,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <Foundation/NSFileManager.h>
 #import <ProjectCenter/PCMakefileFactory.h>
 
@@ -105,7 +107,7 @@ cleanup(NSMutableDictionary *m, NSString *k)
 
   [docBasedAppButton setState:
    ([[projectDict objectForKey:PCDocumentBasedApp]
-     isEqualToString:@"YES"]) ? NSOnState : NSOffState];
+     isEqualToString:@"YES"]) ? NSControlStateValueOn : NSControlStateValueOff];
   [self setDocBasedApp:docBasedAppButton];
 
   [self updateInspectorValues:nil];
@@ -119,7 +121,7 @@ cleanup(NSMutableDictionary *m, NSString *k)
 {
   if (!projectAttributesView)
   {
-    if ([NSBundle loadNibNamed: @"Inspector" owner: self] == NO)
+    if (PCLoadNib(@"Inspector", self) == NO)
     {
       NSLog(@"PCAppProject: error loading Inspector NIB!");
       return nil;
@@ -273,7 +275,7 @@ cleanup(NSMutableDictionary *m, NSString *k)
 {
   NSString *docBased = [projectDict objectForKey: PCDocumentBasedApp];
 
-  if ([docBasedAppButton state] == NSOnState)
+  if ([docBasedAppButton state] == NSControlStateValueOn)
   {
     [docTypeLabel setTextColor: [NSColor blackColor]];
     [docTypeField setBackgroundColor: [NSColor whiteColor]];
@@ -374,7 +376,7 @@ cleanup(NSMutableDictionary *m, NSString *k)
   }
   [docTypesList reloadData];
 
-  [docTypesList selectRow: row byExtendingSelection: NO];
+  [docTypesList selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
 
   [self fillFieldsForRow: row];
 
@@ -385,7 +387,7 @@ cleanup(NSMutableDictionary *m, NSString *k)
 
 - (IBAction)removeDocType: (id)sender
 {
-  int selectedRow = [docTypesList selectedRow];
+  NSInteger selectedRow = [docTypesList selectedRow];
 
   if (selectedRow >= 0)
   {
@@ -395,8 +397,7 @@ cleanup(NSMutableDictionary *m, NSString *k)
 
   if (([docTypesList selectedRow] < 0) && ([docTypesItems count] > 0))
   {
-    [docTypesList selectRow: [docTypesItems count]-1
-       byExtendingSelection: NO];
+    [docTypesList selectRowIndexes:[NSIndexSet indexSetWithIndex:[docTypesItems count]-1] byExtendingSelection:NO];
     [self fillFieldsForRow: [docTypesItems count]-1];
   }
 

@@ -197,7 +197,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
   image = [NSImage imageNamed:NSImageNameStopProgressTemplate];
 #endif
   [button setBordered:NO];
-  [button setButtonType:NSMomentaryChangeButton];
+  [button setButtonType:NSButtonTypeMomentaryChange];
   if (image)
   {
     [button setImage:image];
@@ -398,7 +398,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
     [filesList setHeaderView:nil];
     [filesList addTableColumn:filesColumn];
     [filesList setDataSource:self];
-    [filesList setDrawsGrid:NO];
+    [filesList setGridStyleMask:NSTableViewGridNone];
     [filesList setTarget:self];
     [filesList setDoubleAction:@selector(doubleClick:)];
     [filesList setAction:@selector(click:)];
@@ -577,7 +577,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
 
 - (void)setSortType:(PHSortType)type
 {
-  int      row;
+  NSInteger      row;
   NSString *filePath = nil;
 
   if ([editedFiles count] > 0)
@@ -609,7 +609,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
 
 - (void)selectNextFile
 {
-  int row = [filesList selectedRow];
+  NSInteger row = [filesList selectedRow];
 
   if (row == ([filesList numberOfRows]-1))
   {
@@ -624,7 +624,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
 
 - (void)selectPreviousFile
 {
-  int row = [filesList selectedRow];
+  NSInteger row = [filesList selectedRow];
 
   if (row == 0)
   {
@@ -639,7 +639,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
 
 - (void)click:(id)sender
 {
-  int       row = [filesList selectedRow];
+  NSInteger       row = [filesList selectedRow];
   NSString  *path = [[self editedFilesRep] objectAtIndex:row];
 
   [[project projectEditor] orderFrontEditorForFile:path];
@@ -659,7 +659,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
 {
   id<CodeEditor> editor = [aNotif object];
   NSString       *filePath = nil;
-  int            row;
+  NSInteger            row;
 
   if ([editor editorManager] != [project projectEditor])
   {
@@ -702,7 +702,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
 
     if ([editedFiles count] > 0)
     {
-      unsigned row;
+      NSUInteger row;
 
       filePath = [editedFiles objectAtIndex:0];
       row = [[self editedFilesRep] indexOfObject:filePath];
@@ -715,8 +715,8 @@ static const CGFloat PCEditorTabMinWidth = 60;
 {
   id<CodeEditor> editor = [aNotif object];
   NSString       *filePath = nil;
-  unsigned       index;
-  unsigned       filesCount;
+  NSUInteger       index;
+  NSUInteger       filesCount;
 
   if ([editor editorManager] != [project projectEditor])
   {
@@ -740,7 +740,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
   id<CodeEditor> _editor = [_editorDict objectForKey:@"Editor"];
   NSString       *_oldFileName = nil;
   NSString       *_newFileName = nil;
-  unsigned       index;
+  NSUInteger       index;
 
   if ([_editor editorManager] != [project projectEditor])
   {

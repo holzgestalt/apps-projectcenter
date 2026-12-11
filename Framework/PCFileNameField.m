@@ -58,7 +58,7 @@ NSString *PCFileNameFieldNoFiles = @"No files selected";
   if (yn == YES)
   {
     frame.size.width += 4;
-    if ([self alignment] != NSRightTextAlignment)
+    if ([self alignment] != NSTextAlignmentRight)
     {
       frame.origin.x -= 4;
     }
@@ -73,7 +73,7 @@ NSString *PCFileNameFieldNoFiles = @"No files selected";
   else
   {
     frame.size.width -= 4;
-    if ([self alignment] != NSRightTextAlignment)
+    if ([self alignment] != NSTextAlignmentRight)
     {
       frame.origin.x += 4;
     }

@@ -14,6 +14,7 @@
 #include <math.h>
 
 #import "PCNavigators.h"
+#import <ProjectCenter/PCCompat.h>
 
 #import <ProjectCenter/PCProject.h>
 #import <ProjectCenter/PCProjectEditor.h>
@@ -75,8 +76,9 @@ void PCAlignNavigatorCell(NSTableCellView *cell) {
 
 void PCMakeSourceList(NSTableView *table, NSScrollView *scrollView)
 {
+#ifdef GNUSTEP
   [table setSelectionHighlightStyle:NSTableViewSelectionHighlightStyleSourceList];
-#ifndef GNUSTEP
+#else
   /* The source list draws no background of its own; the sidebar's visual
    * effect view shows through. */
   [table setStyle:NSTableViewStyleSourceList];
@@ -468,7 +470,7 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
 - (void)addSymbolicBreakpoint:(id)sender
 {
   NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 380, 120)
-                                              styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
+                                              styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
   NSTextField *label = [[[NSTextField alloc] initWithFrame:NSMakeRect(16, 80, 348, 20)] autorelease];
   NSTextField *field = [[[NSTextField alloc] initWithFrame:NSMakeRect(16, 50, 348, 24)] autorelease];
   NSButton *ok = [[[NSButton alloc] initWithFrame:NSMakeRect(274, 12, 90, 28)] autorelease];
@@ -488,7 +490,7 @@ static NSString *SourceLine(NSString *file, NSUInteger line)
   [[panel contentView] addSubview:cancel];
   [panel setInitialFirstResponder:field];
   [panel center];
-  if ([NSApp runModalForWindow:panel] == NSRunStoppedResponse)
+  if ([NSApp runModalForWindow:panel] == NSModalResponseStop)
   {
     [self addSymbolicBreakpointForSymbol:[field stringValue]];
   }
@@ -893,7 +895,7 @@ static NSImage *FilterMenuIcon(BOOL filtering)
       CGFloat      inset = 4 + 1.5 * i;
 
       [line setLineWidth:1.3];
-      [line setLineCapStyle:NSRoundLineCapStyle];
+      [line setLineCapStyle:NSLineCapStyleRound];
       [line moveToPoint:NSMakePoint(1.5 + inset, 11 - 3 * i)];
       [line lineToPoint:NSMakePoint(14.5 - inset, 11 - 3 * i)];
       [line stroke];
@@ -921,7 +923,7 @@ static NSImage *ErrorsOnlyIcon(BOOL on)
     }
     [octagon closePath];
     [octagon setLineWidth:1.2];
-    [octagon setLineJoinStyle:NSRoundLineJoinStyle];
+    [octagon setLineJoinStyle:NSLineJoinStyleRound];
     if (on)
     {
       [color setFill];
@@ -934,7 +936,7 @@ static NSImage *ErrorsOnlyIcon(BOOL on)
       [octagon stroke];
     }
     [mark setLineWidth:1.6];
-    [mark setLineCapStyle:NSRoundLineCapStyle];
+    [mark setLineCapStyle:NSLineCapStyleRound];
     [mark moveToPoint:NSMakePoint(8, 11.2)];
     [mark lineToPoint:NSMakePoint(8, 7.4)];
     [color set];
@@ -961,7 +963,7 @@ static NSImage *BuildLogIcon(void)
       NSBezierPath *line = [NSBezierPath bezierPath];
 
       [line setLineWidth:1.2];
-      [line setLineCapStyle:NSRoundLineCapStyle];
+      [line setLineCapStyle:NSLineCapStyleRound];
       [line moveToPoint:NSMakePoint(6, 11 - 3 * i)];
       [line lineToPoint:NSMakePoint(i == 2 ? 8.5 : 10, 11 - 3 * i)];
       [line stroke];
@@ -1101,11 +1103,7 @@ static NSButton *IconButton(CGFloat x, CGFloat barHeight, NSImage *image, NSStri
     {
       [bar addSubview:filterField];
     }
-#ifdef GNUSTEP
-    [errorsOnlyButton setButtonType:NSToggleButton];
-#else
     [errorsOnlyButton setButtonType:NSButtonTypeToggle];
-#endif
     [errorsOnlyButton setAlternateImage:ErrorsOnlyImage(YES)];
     [errorsOnlyButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
     [bar addSubview:errorsOnlyButton];

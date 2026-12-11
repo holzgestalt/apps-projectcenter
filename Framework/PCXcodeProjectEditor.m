@@ -12,6 +12,8 @@
  (at your option) any later version.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import "PCXcodeProjectEditor.h"
 #import "PCXcodeProject.h"
 #import "PCXcodeTarget.h"
@@ -189,7 +191,7 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
     NSView *list;
 
     project = aProject;
-    if ([NSBundle loadNibNamed:@"ProjectEditor" owner:self] == NO || view == nil)
+    if (PCLoadNib(@"ProjectEditor", self) == NO || view == nil)
     {
       NSLog(@"PCXcodeProjectEditor: error loading ProjectEditor");
       [self release];
@@ -943,7 +945,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   }
   if (![PCXcodeProject setGNUstepSetting:value forKey:key ofProjectAtPath:path error:&error])
   {
-    NSRunAlertPanel(@"GNUstep Settings", @"%@", @"OK", nil, nil, error);
+    PCRunAlert(@"GNUstep Settings", @"%@", @"OK", nil, nil, error);
     return NO;
   }
   /* Build and Run read the settings from the project dictionary; a nested
@@ -963,7 +965,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   }
   if (fresh == nil)
   {
-    NSRunAlertPanel(@"GNUstep Settings", @"%@", @"OK", nil, nil, error);
+    PCRunAlert(@"GNUstep Settings", @"%@", @"OK", nil, nil, error);
   }
   return YES;
 }
@@ -1013,7 +1015,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   }
   if (!done && error)
   {
-    NSRunAlertPanel(@"Project Settings", @"%@", @"OK", nil, nil, error);
+    PCRunAlert(@"Project Settings", @"%@", @"OK", nil, nil, error);
   }
   /* Show what the files say now, once the field has finished editing. */
   [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reload) object:nil];
@@ -1182,7 +1184,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   if (optionCell == nil)
   {
     optionCell = [[NSButtonCell alloc] initTextCell:@""];
-    [optionCell setButtonType:NSSwitchButton];
+    [optionCell setButtonType:NSButtonTypeSwitch];
     [optionCell setControlSize:NSControlSizeSmall];
   }
   return optionCell;
@@ -1274,7 +1276,7 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   if (![PCXcodeProject setBuildSetting:key to:value inConfigurations:[NSArray arrayWithObject:identifier]
                        ofProjectAtPath:path error:&error])
   {
-    NSRunAlertPanel(@"Build Settings", @"%@", @"OK", nil, nil, error);
+    PCRunAlert(@"Build Settings", @"%@", @"OK", nil, nil, error);
     return NO;
   }
   [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reload) object:nil];

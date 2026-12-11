@@ -987,9 +987,9 @@ static void TestDeployment(void)
     NSRange  end = [script rangeOfString:@"\ndone\n" options:0
                                    range:NSMakeRange(NSMaxRange(start), [script length] - NSMaxRange(start))];
     NSString *lookup = [script substringWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)];
-    NSArray  *cases = @[@[@"Xml", @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n"
+    NSArray  *cases = @[@[@"Xml", (@"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n"
                           @"\t<key>CFBundleIconFile</key>\n\t<string></string>\n"
-                          @"\t<key>NSIcon</key>\n\t<string>AppIcon.png</string>\n</dict>\n</plist>\n",
+                          @"\t<key>NSIcon</key>\n\t<string>AppIcon.png</string>\n</dict>\n</plist>\n"),
                           @"AppIcon.png"],
                         @[@"Step", @"{\n    NSExecutable = Step;\n    NSIcon = \"Step.svg\";\n}\n", @"Step.svg"],
                         @[@"Own", @"{\n    CFBundleIconFile = \"Own.png\";\n    NSIcon = \"Step.svg\";\n}\n", @"Own.png"],

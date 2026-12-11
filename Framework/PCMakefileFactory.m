@@ -252,9 +252,9 @@ static PCMakefileFactory *_factory = nil;
 
   // Write the new file to disc!
   mfl = [projectPath stringByAppendingPathComponent: @"GNUmakefile.preamble"];
-  if (![mfp writeToFile:mfl atomically:YES])
+  if (![mfp writeToFile:mfl atomically:YES encoding:NSUTF8StringEncoding error:NULL])
   {
-    NSRunAlertPanel(@"Create Makefile",
+    PCRunAlert(@"Create Makefile",
                     @"Couldn't create %@",
                     @"Ok",nil,nil, mfl);
     return NO;
@@ -275,9 +275,9 @@ static PCMakefileFactory *_factory = nil;
   postamble = [[project projectPath]
                stringByAppendingPathComponent: @"GNUmakefile.postamble"];
 
-  if (![fm copyPath:template toPath:postamble handler:nil])
+  if (![fm copyItemAtPath:template toPath:postamble error:NULL])
   {
-    NSRunAlertPanel(@"Create Makefile",
+    PCRunAlert(@"Create Makefile",
                     @"Couldn't create %@",
                     @"Ok",nil,nil, postamble);
     return NO;
@@ -495,8 +495,8 @@ static PCMakefileFactory *_factory = nil;
 
 - (void)appendResources:(NSArray *)array inDir:(NSString *)dir
 {
-  int      i = 0;
-  int      count = [array count];
+  NSUInteger      i = 0;
+  NSUInteger      count = [array count];
   NSString *string = nil;
   NSString *item = nil;
   NSString *eol = @"\\\n";
@@ -542,8 +542,8 @@ static PCMakefileFactory *_factory = nil;
   NSString *string = nil;
   NSString *item = nil;
   NSString *eol = @"\\\n";
-  int      i = 0;
-  int      count = [resources count];
+  NSUInteger      i = 0;
+  NSUInteger      count = [resources count];
 
   if (resources == nil || count <= 0)
   {

@@ -92,7 +92,7 @@ install_gnustep_base() {
     . $HOME/staging/share/GNUstep/Makefiles/GNUstep.sh
 
     cd $DEP_SRC
-    git clone https://github.com/gnustep/libs-base.git
+    git clone https://github.com/holzgestalt/libs-base.git
     cd libs-base
     ./configure
     make
@@ -104,7 +104,7 @@ install_gnustep_gui() {
     . $HOME/staging/share/GNUstep/Makefiles/GNUstep.sh
 
     cd $DEP_SRC
-    git clone https://github.com/gnustep/libs-gui.git
+    git clone https://github.com/holzgestalt/libs-gui.git
     cd libs-gui
     ./configure
     make
@@ -116,7 +116,7 @@ install_gnustep_back() {
     . $HOME/staging/share/GNUstep/Makefiles/GNUstep.sh
 
     cd $DEP_SRC
-    git clone https://github.com/gnustep/libs-back.git
+    git clone https://github.com/holzgestalt/libs-back.git
     cd libs-back
     ./configure
     make

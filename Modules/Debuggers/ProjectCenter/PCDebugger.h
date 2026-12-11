@@ -38,7 +38,7 @@ extern NSString *PCBreakLineNumber;
 
 extern NSString *PCDBDebuggerStartedNotification;
 
-@interface PCDebugger : NSObject <CodeDebugger>
+@interface PCDebugger : NSObject <CodeDebugger, NSToolbarDelegate>
 {
   id             debuggerView;
   id             debuggerWindow;

@@ -350,7 +350,7 @@
 {
   if (projectAttributesView == nil)
   {
-    if ([NSBundle loadNibNamed:@"Inspector" owner:self] == NO)
+    if (PCLoadNib(@"Inspector", self) == NO)
     {
       NSLog(@"PCFrameworkProject: error loading Inspector NIB!");
       return nil;

@@ -49,7 +49,7 @@ NSImage *PCFileTypeIcon(NSString *extension)
     /* Crossed brush and pencil, matching the reference's yellow tools. */
     NSBezierPath *handle = [NSBezierPath bezierPath];
     [handle moveToPoint:NSMakePoint(7,40)]; [handle lineToPoint:NSMakePoint(31,16)];
-    [handle setLineWidth:4.5]; [handle setLineCapStyle:NSRoundLineCapStyle]; [handle stroke];
+    [handle setLineWidth:4.5]; [handle setLineCapStyle:NSLineCapStyleRound]; [handle stroke];
     NSBezierPath *brush = [NSBezierPath bezierPath];
     [brush moveToPoint:NSMakePoint(31,17)];
     [brush curveToPoint:NSMakePoint(42,8) controlPoint1:NSMakePoint(39,18) controlPoint2:NSMakePoint(35,10)];
@@ -60,7 +60,7 @@ NSImage *PCFileTypeIcon(NSString *extension)
     [pencil moveToPoint:NSMakePoint(11,11)]; [pencil lineToPoint:NSMakePoint(38,38)];
     /* Clear a small gap at the crossing without painting a background. */
     NSGraphicsContext *context = [NSGraphicsContext currentContext];
-    [context saveGraphicsState]; [context setCompositingOperation:NSCompositeClear];
+    [context saveGraphicsState]; [context setCompositingOperation:NSCompositingOperationClear];
     [pencil setLineWidth:8]; [pencil stroke]; [context restoreGraphicsState];
     [accent set]; [pencil setLineWidth:4.5]; [pencil stroke];
     NSBezierPath *tip = [NSBezierPath bezierPath];

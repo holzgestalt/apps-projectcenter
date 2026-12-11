@@ -23,9 +23,43 @@
 // License along with this library; if not, write to the Free Software
 // Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <ProjectCenter/PCFileManager.h>
 
 #import "PCMiscPrefs.h"
+
+static BOOL IsEditorApplication(NSString *name)
+{
+  if ([name length] == 0)
+  {
+    return NO;
+  }
+  NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+#ifdef GNUSTEP
+  return [workspace fullPathForApplication:name] != nil;
+#else
+  if ([workspace URLForApplicationWithBundleIdentifier:name] != nil)
+  {
+    return YES;
+  }
+  if ([name isAbsolutePath])
+  {
+    return [[[NSBundle bundleWithPath:name] bundlePath].pathExtension isEqualToString:@"app"];
+  }
+  NSString *appName = [[name pathExtension] isEqualToString:@"app"]
+    ? name : [name stringByAppendingPathExtension:@"app"];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  for (NSURL *directory in [manager URLsForDirectory:NSApplicationDirectory inDomains:NSAllDomainsMask])
+  {
+    if ([manager fileExistsAtPath:[[directory URLByAppendingPathComponent:appName] path]])
+    {
+      return YES;
+    }
+  }
+  return NO;
+#endif
+}
 
 @implementation PCMiscPrefs
 
@@ -37,7 +71,7 @@
 {
   self = [super init];
 
-  if ([NSBundle loadNibNamed:@"MiscPrefs" owner:self] == NO)
+  if (PCLoadNib(@"MiscPrefs", self) == NO)
   {
     NSLog(@"PCMiscPrefs: error loading NIB file!");
   }
@@ -114,25 +148,25 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
   NSLog(@"Debugger tool found: %@", debuggerToolDefault);
 
   bVal = [prefs boolForKey:PromptOnQuit defaultValue:YES];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [promptWhenQuit setState:state];
 
   bVal = [prefs boolForKey:FullPathInFilePanels defaultValue:YES];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [fullPathInFilePanels setState:state];
 
   bVal = [prefs boolForKey:RememberWindows defaultValue:YES];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [rememberWindows setState:state];
 
   bVal = [prefs boolForKey:DisplayLog defaultValue:NO];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [displayLog setState:state];
 
   /* Build and run output open in the project window unless the user chooses
    * separate panels (PCProjectManager registers the same default). */
   bVal = [prefs boolForKey:UseTearOffWindows defaultValue:NO];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [useTearOffWindows setState:state];
 
   val = [prefs stringForKey:Debugger defaultValue:debuggerToolDefault];
@@ -161,7 +195,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
     return;
   }
 
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:PromptOnQuit notify:YES];
 }
 
@@ -175,7 +209,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
     return;
   }
 
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:FullPathInFilePanels notify:YES];
 }
 
@@ -189,7 +223,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
     return;
   }
 
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:RememberWindows notify:YES];
 }
 
@@ -203,7 +237,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
     return;
   }
 
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:DisplayLog notify:YES];
 }
 
@@ -217,7 +251,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
     return;
   }
 
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:UseTearOffWindows notify:YES];
 }
 
@@ -252,7 +286,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
   // Check
   if (path && ![fm fileExistsAtPath:path])
   {
-    NSRunAlertPanel(@"Set Debugger Tool",
+    PCRunAlert(@"Set Debugger Tool",
                     @"File %@ doesn't exist!\n"
                     @"Setting field to default value.",
                     @"Close", nil, nil, path);
@@ -260,7 +294,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
   }
   else if (path && ![fm isExecutableFileAtPath:path])
   {
-    NSRunAlertPanel(@"Set Debugger Tool",
+    PCRunAlert(@"Set Debugger Tool",
                     @"File %@ exists but is not executable!\n"
                     @"Setting field to default value.",
                     @"Close", nil, nil, path);
@@ -283,14 +317,10 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
   NSString      *path;
   NSString      *editorPath;
   NSFileManager *fm = [NSFileManager defaultManager];
-  NSWorkspace   *ws = [NSWorkspace sharedWorkspace];
 
   // Choose
-  if (sender == editorField)
-  {
-    path = [editorField stringValue];
-  }
-  else if ([path = [editorField stringValue] isEqualToString:@""])
+  path = [editorField stringValue];
+  if (sender != editorField && [path length] == 0)
   {
     files = [[PCFileManager defaultManager]
              filesOfTypes:nil
@@ -308,13 +338,13 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
   }
 
   // Check
-  if (path && ![ws fullPathForApplication:path])
+  if ([path length] && ![path isEqualToString:@"ProjectCenter"] && !IsEditorApplication(path))
   {
     editorPath = [[path componentsSeparatedByString:@" "] objectAtIndex:0];
     if (![fm fileExistsAtPath:editorPath])
     {
       [editorField selectText:self];
-      NSRunAlertPanel(@"Set Editor",
+      PCRunAlert(@"Set Editor",
                       @"Editor %@ doesn't exist!\n"
                       @"Setting field to default value.",
                       @"Close", nil, nil, path);
@@ -323,7 +353,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
     else if (path && ![fm isExecutableFileAtPath:editorPath])
     {
       [editorField selectText:self];
-      NSRunAlertPanel(@"Set Editor",
+      PCRunAlert(@"Set Editor",
                       @"File %@ exists but is not executable!\n"
                       @"Setting field to default value.",
                       @"Close", nil, nil, path);
@@ -364,7 +394,7 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
   path = [path stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
   if ([path length] && GNUstepMakefiles(@selector(GNUstepMakefilesInFolder:), path) == nil)
   {
-    NSRunAlertPanel(@"Choose GNUstep",
+    PCRunAlert(@"Choose GNUstep",
                     @"There is no GNUstep.sh in %@.\n"
                     @"Choose the prefix GNUstep is installed in, or the folder of GNUstep.sh.",
                     @"OK", nil, nil, path);

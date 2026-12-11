@@ -35,7 +35,7 @@
 @class PCProjectLoadedFiles;
 @class PCButton;
 
-@interface PCProjectWindow : NSObject
+@interface PCProjectWindow : NSObject <NSSplitViewDelegate>
 {
   PCProject   *project;
 

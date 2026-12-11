@@ -290,20 +290,19 @@ static NSDictionary  *dict = nil;
                     withProject:(PCProject *)aProject
 {
   NSString *projectName = [aProject projectName];
-  NSString *date = [[NSCalendarDate calendarDate] description];
-  int      year = [[NSCalendarDate calendarDate] yearOfCommonEra];
+  NSDate *now = [NSDate date];
+  NSDateFormatter *formatter = [[[NSDateFormatter alloc] init] autorelease];
+  [formatter setLocale:[[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"] autorelease]];
+  [formatter setDateFormat:@"yyyy-MM-dd HH:mm:ss Z"];
+  NSString *date = [formatter stringFromDate:now];
+  NSInteger year = [[[formatter calendar] components:NSCalendarUnitYear fromDate:now] year];
   NSString *aFile = [newFile lastPathComponent];
   NSString *UCfn = [[aFile stringByDeletingPathExtension] uppercaseString];
   NSString *fn = [aFile stringByDeletingPathExtension];
   NSRange  subRange;
 
-#ifdef WIN32
-  file = [[NSMutableString stringWithContentsOfFile: newFile
-                                           encoding: NSUTF8StringEncoding
-                                              error: NULL] retain];
-#else
-  file = [[NSMutableString stringWithContentsOfFile:newFile] retain];
-#endif
+  NSStringEncoding encoding = NSUTF8StringEncoding;
+  file = [[NSMutableString stringWithContentsOfFile:newFile usedEncoding:&encoding error:NULL] retain];
 
   while ((subRange = [file rangeOfString:@"$FULLFILENAME$"]).length)
   {
@@ -343,17 +342,10 @@ static NSDictionary  *dict = nil;
   while ((subRange = [file rangeOfString:@"$YEAR$"]).length)
   {
     [file replaceCharactersInRange:subRange
-                        withString:[[NSNumber numberWithInt:year] stringValue]];
+                        withString:[[NSNumber numberWithInteger:year] stringValue]];
   }
 
-#ifdef WIN32
-  [file writeToFile: newFile
-         atomically: YES
-           encoding: NSUTF8StringEncoding
-              error: NULL];
-#else
-  [file writeToFile:newFile atomically:YES];
-#endif
+  [file writeToFile:newFile atomically:YES encoding:encoding error:NULL];
 
   [file release];
 }
@@ -370,7 +362,7 @@ static NSDictionary  *dict = nil;
 {
   if (!newFilePanel)
   {
-    if ([NSBundle loadNibNamed:@"NewFile" owner:self] == NO)
+    if (PCLoadNib(@"NewFile", self) == NO)
     {
       PCLogError(self, @"error loading NewFile NIB!");
       return;
@@ -434,7 +426,7 @@ static NSDictionary  *dict = nil;
   }
 
   [nfDescriptionTV setString:[fileType objectForKey:@"TypeDescription"]];
-  [nfAddHeaderButton setState:NSOffState];
+  [nfAddHeaderButton setState:NSControlStateValueOff];
   if ([typeTitle isEqualToString:ObjCClass] ||
       [typeTitle isEqualToString:CFile])
   {
@@ -481,7 +473,7 @@ static NSDictionary  *dict = nil;
   if (path)
   {
     // Get file list for creation
-    complementary = [nfAddHeaderButton state]==NSOnState ? YES : NO;
+    complementary = [nfAddHeaderButton state]==NSControlStateValueOn ? YES : NO;
     newFiles = [self filesToCreateForFileOfType:fileType
                                            path:path
                               withComplementary:complementary];
@@ -494,7 +486,7 @@ static NSDictionary  *dict = nil;
       fileName = [filePath lastPathComponent];
       if (![activeProject doesAcceptFile:fileName forKey:key])
       {
-        NSRunAlertPanel(@"New File in Project",
+        PCRunAlert(@"New File in Project",
                         @"Project %@ already has file %@ in %@",
                         @"OK", nil, nil,
                         [activeProject projectName], fileName, key);
@@ -502,9 +494,9 @@ static NSDictionary  *dict = nil;
       }
       if ([fm fileExistsAtPath:filePath])
       {
-        int  ret;
+        NSInteger  ret;
 
-        ret = NSRunAlertPanel
+        ret = PCRunAlert
         (@"New File in Project",
          @"Project directory %@ already has file %@.\n"
          @"Do you want to overwrite it?",
@@ -512,13 +504,13 @@ static NSDictionary  *dict = nil;
          [filePath stringByDeletingLastPathComponent],
          fileName);
 
-        if (ret == NSAlertDefaultReturn) // Stop
+        if (ret != NSAlertSecondButtonReturn)
         {
           return NO;
         }
         else // Overwrite. Remove destination of copy operation
         {
-          [fm removeFileAtPath:filePath handler:nil];
+          [fm removeItemAtPath:filePath error:NULL];
         }
       }
     }

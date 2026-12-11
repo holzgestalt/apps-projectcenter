@@ -33,7 +33,7 @@ BOOL PCRunSaveModifiedFilesPanel(PCEditorManager *manager,
                                  NSString *alternateText,
                                  NSString *otherText);
 
-@interface PCSaveModified : NSObject
+@interface PCSaveModified : NSObject <NSTableViewDataSource>
 {
   PCEditorManager *editorManager;
 

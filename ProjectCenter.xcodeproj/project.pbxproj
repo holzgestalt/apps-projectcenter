@@ -696,7 +696,7 @@
 		226F99B122257059EB32209C /* PCFrameworkProject.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCFrameworkProject.h; sourceTree = "<group>"; };
 		22A6161417857453A713C79A /* PCProjectLoadedFilesPanel.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProjectLoadedFilesPanel.m; sourceTree = "<group>"; };
 		245EF09527E869DFE6CE03E7 /* PCProjectBrowser.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProjectBrowser.m; sourceTree = "<group>"; };
-		24D5B396778757CB0A48D060 /* AppController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppController.m; sourceTree = "<group>"; };
+		24D5B396778757CB0A48D060 /* AppController.m */ = {isa = PBXFileReference; explicitFileType = text; path = AppController.m; sourceTree = "<group>"; };
 		253C506F440469C7D59474A0 /* XcodeProjectIntegration.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = XcodeProjectIntegration.m; sourceTree = "<group>"; };
 		288DC2196AEBC045EC1A5BCA /* PCLibProject.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCLibProject.h; sourceTree = "<group>"; };
 		28F69B456E534DFB89D9116A /* GSNavigatorProjectTemplate.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = GSNavigatorProjectTemplate.tiff; sourceTree = "<group>"; };
@@ -747,7 +747,7 @@
 		498390ECF6A851B2270E2D8F /* PCInfoController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCInfoController.m; sourceTree = "<group>"; };
 		4A1C7E2C6B06CBE24CACF915 /* PCEditorView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCEditorView.m; sourceTree = "<group>"; };
 		4B42232E4A3AFBB9D08CEF4D /* ObjCClassHandler.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ObjCClassHandler.h; sourceTree = "<group>"; };
-		4C4B9BEF3EE201BA93158B58 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		4C4B9BEF3EE201BA93158B58 /* main.m */ = {isa = PBXFileReference; explicitFileType = text; path = main.m; sourceTree = "<group>"; };
 		4D7D3F303286603CAD4C66FB /* headerSuitcaseH.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = headerSuitcaseH.tiff; sourceTree = "<group>"; };
 		4DA7C4C899F6F448D94BBB93 /* PCEditor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCEditor.h; sourceTree = "<group>"; };
 		4E74A335671AC7C202789537 /* BuilderPanel.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = BuilderPanel.xib; sourceTree = "<group>"; };
@@ -932,7 +932,7 @@
 		D2B5075DC412F6B71219B82D /* TextFinder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TextFinder.h; sourceTree = "<group>"; };
 		D3B1117445E17F7D29837AE2 /* CodeParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CodeParser.h; sourceTree = "<group>"; };
 		D4E7B9F40C3AA37C134A8DBF /* TextPattern.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TextPattern.h; sourceTree = "<group>"; };
-		D5294BFF51128EE1D33AC427 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		D5294BFF51128EE1D33AC427 /* main.m */ = {isa = PBXFileReference; explicitFileType = text; path = main.m; sourceTree = "<group>"; };
 		DA47E5ACEEAF8EC02930CB05 /* Info.table */ = {isa = PBXFileReference; lastKnownFileType = text; path = Info.table; sourceTree = "<group>"; };
 		DC2483CA3DF566B049575F09 /* PCProject.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProject.m; sourceTree = "<group>"; };
 		DC27B2B1678CD49A56C870E0 /* subprojectSuitcaseH.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = subprojectSuitcaseH.tiff; sourceTree = "<group>"; };

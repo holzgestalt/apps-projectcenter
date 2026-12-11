@@ -65,10 +65,10 @@ TextPatternsEqual(TextPattern * pattern1, TextPattern * pattern2)
   return [pattern1->string isEqualToString: pattern2->string];
 }
 
-unsigned int
+NSUInteger
 CheckTextPatternPresenceInString(TextPattern * pattern,
                                  unichar * string,
-                                 unsigned int stringLength,
-                                 unsigned int index);
+                                 NSUInteger stringLength,
+                                 NSUInteger index);
 
 unichar * PermissibleCharactersAtPatternBeginning(TextPattern * pattern);

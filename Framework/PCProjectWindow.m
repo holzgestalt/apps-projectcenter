@@ -134,7 +134,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 {
   customView = [[NSBox alloc] initWithFrame:NSMakeRect(-1,-1,562,252)];
   [customView setTitlePosition:NSNoTitle];
-  [customView setBorderType:NSNoBorder];
+  [customView setTransparent:YES];
   [customView setContentViewMargins:NSMakeSize(0.0,0.0)];
   [customView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
 
@@ -166,7 +166,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 
   bottomView = [[NSBox alloc] initWithFrame:NSMakeRect(0,0,562,220)];
   [bottomView setTitlePosition:NSNoTitle];
-  [bottomView setBorderType:NSNoBorder];
+  [bottomView setTransparent:YES];
   [bottomView setContentViewMargins:NSMakeSize(0.0,0.0)];
   bottomHeight = 220;
 
@@ -520,8 +520,10 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
                                  PCToolbarStop, PCToolbarBuild, PCToolbarClean,
                                  PCToolbarFind, PCToolbarNavigator, PCToolbarBottomArea,
                                  PCToolbarInspector, NSToolbarFlexibleSpaceItemIdentifier,
-                                 NSToolbarSpaceItemIdentifier,
-                                 NSToolbarSeparatorItemIdentifier, nil];
+                                 NSToolbarSpaceItemIdentifier, nil];
+#ifdef GNUSTEP
+  [identifiers addObject:NSToolbarSeparatorItemIdentifier];
+#endif
 
   if ([self _hasBuildSelection])
   {
@@ -781,7 +783,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
 
     if (projectWindow == nil)
     {
-      if ([NSBundle loadNibNamed:@"ProjectWindow" owner:self] == NO)
+      if (PCLoadNib(@"ProjectWindow", self) == NO)
       {
         PCLogError(self, @"error loading ProjectWindow NIB file!");
         return nil;
@@ -1406,7 +1408,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   responder = [window firstResponder];
   if ([responder conformsToProtocol: @protocol(CodeEditorView)])
   {
-    return [[responder editor] windowWillReturnUndoManager: window];
+    return [(id<NSWindowDelegate>)[responder editor] windowWillReturnUndoManager:window];
   }
   return nil;
 }

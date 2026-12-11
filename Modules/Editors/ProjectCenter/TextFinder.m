@@ -21,6 +21,8 @@
 
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <AppKit/AppKit.h>
 #import "TextFinder.h"
 
@@ -74,7 +76,7 @@ static id sharedFindObject = nil;
 
 - (void)loadUI {
   if (!findTextField) {
-    if (![NSBundle loadNibNamed:@"FindPanel" owner:self])  {
+    if (!PCLoadNib(@"FindPanel", self))  {
       NSLog(@"Failed to load FindPanel.nib");
       NSBeep();
     }

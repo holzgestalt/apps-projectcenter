@@ -167,7 +167,7 @@ NSString *PCEditorDidResignActiveNotification =
   // Determine if file does not exist or file is directory
   if (!exists)
   {
-    NSRunAlertPanel(@"Open Editor",
+    PCRunAlert(@"Open Editor",
                     @"Couldn't open editor for file '%@'.\n"
                     @"File doesn't exist.",
                     @"Close", nil, nil, filePath);
@@ -183,7 +183,7 @@ NSString *PCEditorDidResignActiveNotification =
 
   if (isGorm && windowed
       && [[NSWorkspace sharedWorkspace] getBestAppInRole:@"Editor" forExtension:extension] != nil
-      && [[NSWorkspace sharedWorkspace] openFile:filePath])
+      && [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:filePath]])
   {
     return nil;
   }
@@ -209,7 +209,7 @@ NSString *PCEditorDidResignActiveNotification =
     {
       // TODO: Do not open alert panel for now. Internal editor
       // for non text files must not be opened. Review PCProjectBrowser.
-      /*      NSRunAlertPanel(@"Open Editor",
+      /*      PCRunAlert(@"Open Editor",
        @"Couldn't open editor for file '%@'.\n"
        @"File is not plain text.",
        @"Close", nil, nil, filePath);*/
@@ -229,7 +229,7 @@ NSString *PCEditorDidResignActiveNotification =
     app = [[NSWorkspace sharedWorkspace] getBestAppInRole:@"Editor" forExtension:[fileName pathExtension]];
     if (windowed && app != nil)
     {
-      if ([[NSWorkspace sharedWorkspace] openFile: filePath])
+      if ([[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:filePath]])
         return nil;
     }
   }
@@ -273,7 +273,7 @@ NSString *PCEditorDidResignActiveNotification =
       // If we don't have an editor, we fall back to opening the
       // file with the editor designated by the system.
       //
-      [[NSWorkspace sharedWorkspace] openFile: filePath];
+      [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:filePath]];
     }
   }
 
@@ -413,7 +413,6 @@ NSString *PCEditorDidResignActiveNotification =
   NSEnumerator   *enumerator = [_editorsDict keyEnumerator];
   id<CodeEditor> editor;
   NSString       *key;
-  BOOL           ret = YES;
 
   while ((key = [enumerator nextObject]))
   {
@@ -421,15 +420,15 @@ NSString *PCEditorDidResignActiveNotification =
 
     if ([editor saveFileIfNeeded] == NO)
     {
-      ret = NSRunAlertPanel(@"Save Files",
+      PCRunAlert(@"Save Files",
                             @"Couldn't save file '%@'.\n"
                             @"Operation stopped.",
-                            @"Ok",nil,nil);
+                            @"Ok", nil, nil, key);
       return NO;
     }
   }
 
-  return ret;
+  return YES;
 }
 
 - (BOOL)saveFile

@@ -127,7 +127,7 @@
   }
   [projectDict setObject:projectName forKey:PCProjectName];
   [projectDict setObject:projectName forKey:PCPrincipalClass];
-  [projectDict setObject:[[NSCalendarDate date] description]
+  [projectDict setObject:[[NSDate date] description]
                   forKey:PCCreationDate];
   [projectDict setObject:NSFullUserName() forKey:PCProjectCreator];
   [projectDict setObject:NSFullUserName() forKey:PCProjectMaintainer];
@@ -285,7 +285,7 @@
 {
   if (projectAttributesView == nil)
   {
-    if ([NSBundle loadNibNamed:@"Inspector" owner:self] == NO)
+    if (PCLoadNib(@"Inspector", self) == NO)
     {
       NSLog(@"PCBundleProject: error loading Inspector NIB!");
       return nil;

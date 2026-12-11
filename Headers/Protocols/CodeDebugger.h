@@ -74,6 +74,9 @@
 - (void)stepInto:(id)sender;
 - (void)stepOut:(id)sender;
 
+@optional
+- (void)setProgramArguments:(NSArray *)arguments;
+
 @end
 
 #endif

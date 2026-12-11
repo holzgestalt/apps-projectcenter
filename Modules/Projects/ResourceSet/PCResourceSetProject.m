@@ -23,6 +23,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <ProjectCenter/PCMakefileFactory.h>
 
 #import "PCResourceSetProject.h"
@@ -100,7 +102,7 @@
     projectName = [projectName stringByDeletingPathExtension];
   }
   [projectDict setObject:projectName forKey:PCProjectName];
-  [projectDict setObject:[[NSCalendarDate date] description]
+  [projectDict setObject:[[NSDate date] description]
                   forKey:PCCreationDate];
   [projectDict setObject:NSFullUserName() forKey:PCProjectCreator];
   [projectDict setObject:NSFullUserName() forKey:PCProjectMaintainer];
@@ -212,7 +214,7 @@
 {
   if (projectAttributesView == nil)
   {
-    if ([NSBundle loadNibNamed:@"Inspector" owner:self] == NO)
+    if (PCLoadNib(@"Inspector", self) == NO)
     {
       NSLog(@"PCLibraryProject: error loading Inspector NIB!");
       return nil;

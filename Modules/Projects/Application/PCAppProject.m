@@ -24,6 +24,8 @@
  Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
  */
 
+#import <ProjectCenter/PCCompat.h>
+
 #import <ProjectCenter/PCMakefileFactory.h>
 #import <ProjectCenter/PCProjectBrowser.h>
 #import <ProjectCenter/PCFileManager.h>
@@ -174,7 +176,7 @@
   }
 
   [projectDict setObject:projectName forKey:PCProjectName];
-  [projectDict setObject:[[NSCalendarDate date] description]
+  [projectDict setObject:[[NSDate date] description]
                   forKey:PCCreationDate];
   [projectDict setObject:NSFullUserName() forKey:PCProjectCreator];
   [projectDict setObject:NSFullUserName() forKey:PCProjectMaintainer];
@@ -314,12 +316,12 @@
   // Check for main NIB file
   if ([key isEqualToString:PCInterfaces] && [files containsObject:mainNibFile])
   {
-    int ret;
-    ret = NSRunAlertPanel(@"Remove",
+    NSInteger ret;
+    ret = PCRunAlert(@"Remove",
                           @"You've selected to remove main interface file.\nDo you still want to remove it?",
                           @"Remove", @"Leave", nil);
 
-    if (ret == NSAlertAlternateReturn) // Leave
+    if (ret != NSAlertFirstButtonReturn)
     {
       [filesToRemove removeObject:mainNibFile];
     }
@@ -331,12 +333,12 @@
   // Check for application icon files
   else if ([key isEqualToString:PCImages] && [files containsObject:appIcon])
   {
-    int ret;
-    ret = NSRunAlertPanel(@"Remove",
+    NSInteger ret;
+    ret = PCRunAlert(@"Remove",
                           @"You've selected to remove application icon file.\nDo you still want to remove it?",
                           @"Remove", @"Leave", nil);
 
-    if (ret == NSAlertAlternateReturn) // Leave
+    if (ret != NSAlertFirstButtonReturn)
     {
       [filesToRemove removeObject:appIcon];
     }

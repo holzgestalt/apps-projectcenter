@@ -75,7 +75,7 @@ enum {
 
   componentView = [[NSBox alloc] initWithFrame:NSMakeRect(8,-1,464,322)];
   [componentView setTitlePosition:NSNoTitle];
-  [componentView setBorderType:NSNoBorder];
+  [componentView setTransparent:YES];
   [componentView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
   [componentView setContentViewMargins: NSMakeSize(0.0,0.0)];
 
@@ -88,7 +88,7 @@ enum {
   [runButton setTarget: self];
   [runButton setAction: @selector(run:)];
   [runButton setAutoresizingMask: (NSViewMaxXMargin | NSViewMinYMargin)];
-  [runButton setButtonType: NSToggleButton];
+  [runButton setButtonType: NSButtonTypeToggle];
   [componentView addSubview: runButton];
   RELEASE (runButton);
 
@@ -98,7 +98,7 @@ enum {
   [debugButton setTarget: self];
   [debugButton setAction: @selector(debug:)];
   [debugButton setAutoresizingMask: (NSViewMaxXMargin | NSViewMinYMargin)];
-  [debugButton setButtonType: NSToggleButton];
+  [debugButton setButtonType: NSButtonTypeToggle];
   [componentView addSubview: debugButton];
   RELEASE (debugButton);
 
@@ -109,7 +109,7 @@ enum {
 
   [scrollView setHasHorizontalScroller:NO];
   [scrollView setHasVerticalScroller:YES];
-  [scrollView setBorderType: NSNoBorder];
+  [scrollView setBorderType:NSNoBorder];
   [scrollView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
 
   stdOut=[[NSTextView alloc] initWithFrame:[[scrollView contentView] frame]];
@@ -371,7 +371,7 @@ enum {
   if ([[[aNotif userInfo] objectForKey:@"State"] isEqual:PCDebuggerStateExited])
   {
     _isDebugging = NO;
-    [debugButton setState:NSOffState];
+    [debugButton setState:NSControlStateValueOff];
     [runButton setEnabled:YES];
   }
 }
@@ -389,20 +389,20 @@ enum {
   }
   else
   {
-    NSRunAlertPanel(@"Debug",
+    PCRunAlert(@"Debug",
                     @"The project is not executable",
                     @"Close", nil, nil, nil);
-    [debugButton setState:NSOffState];
+    [debugButton setState:NSControlStateValueOff];
     return;
   }
 
   NSLog(@"debug executable launch path: %@", executablePath);
   if ([fm isExecutableFileAtPath:executablePath] == NO)
   {
-    NSRunAlertPanel(@"Debug",
+    PCRunAlert(@"Debug",
                     @"No executable! Please build the project first.",
                     @"Close",nil,nil);
-    [debugButton setState:NSOffState];
+    [debugButton setState:NSControlStateValueOff];
     return;
   }
 
@@ -412,10 +412,10 @@ enum {
 
   if ([fm isExecutableFileAtPath:gdbPath] == NO)
   {
-    NSRunAlertPanel(@"Debug",
+    PCRunAlert(@"Debug",
                     @"Specified debugger `%@` cannot be executed!",
                     @"Close",nil,nil,gdbPath);
-    [debugButton setState:NSOffState];
+    [debugButton setState:NSControlStateValueOff];
     return;
   }
 
@@ -438,25 +438,25 @@ enum {
   if (nil == debugger)
   {
     NSLog(@"No debugger module found");
-    [debugButton setState:NSOffState];
+    [debugButton setState:NSControlStateValueOff];
     return;
   }
   [[NSNotificationCenter defaultCenter] addObserver:self
                                            selector:@selector(debuggerStateDidChange:)
                                                name:PCDebuggerStateDidChangeNotification object:debugger];
   _isDebugging = YES;
-  [debugButton setState:NSOnState];
+  [debugButton setState:NSControlStateValueOn];
   [runButton setEnabled:NO];
   [[project projectWindow] showDebugArea:[debugger debugAreaView]];
   [debugger setProject:project];
-  if ([(id)debugger respondsToSelector:@selector(setProgramArguments:)])
+  if ([debugger respondsToSelector:@selector(setProgramArguments:)])
   {
-    [(id)debugger setProgramArguments:[PCXcodeProject launchArgumentsForProject:[project projectDict]]];
+    [debugger setProgramArguments:[PCXcodeProject launchArgumentsForProject:[project projectDict]]];
   }
   [debugger runExecutableAtPath:executablePath withDebugger:gdbPath];
 
   // turn debug button off...
-  // [debugButton setState:NSOffState];
+  // [debugButton setState:NSControlStateValueOff];
 }
 
 - (void)run:(id)sender
@@ -481,10 +481,10 @@ enum {
   }
   else
   {
-    NSRunAlertPanel(@"Run",
+    PCRunAlert(@"Run",
                     @"The project is not executable",
                     @"Close", nil, nil, nil);
-    [runButton setState:NSOffState];
+    [runButton setState:NSControlStateValueOff];
     return;
   }
 
@@ -495,14 +495,14 @@ enum {
   if (![fm isExecutableFileAtPath:executablePath])
   {
     if ([executablePath length])
-      NSRunAlertPanel(@"Run",
+      PCRunAlert(@"Run",
                       @"The executable is missing or cannot be run at:\n%@\n\nCheck the Build Log for the current configuration.",
                       @"Close", nil, nil, executablePath);
     else
-      NSRunAlertPanel(@"Run",
+      PCRunAlert(@"Run",
                       @"ProjectCenter could not find an executable for the selected scheme.",
                       @"Close", nil, nil);
-    [runButton setState:NSOffState];
+    [runButton setState:NSControlStateValueOff];
     RELEASE(args);
     return;
   }
@@ -598,8 +598,8 @@ enum {
                              beforeDate: [NSDate distantFuture]];
   }
 
-  [runButton setState:NSOffState];
-  [debugButton setState:NSOffState];
+  [runButton setState:NSControlStateValueOff];
+  [debugButton setState:NSControlStateValueOff];
   [runButton setEnabled:YES];
   [debugButton setEnabled:YES];
   [componentView display];

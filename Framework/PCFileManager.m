@@ -35,6 +35,8 @@
 #import <Protocols/Preferences.h>
 #import <ProjectCenter/PCLogController.h>
 
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
 @implementation PCFileManager
 
 // ===========================================================================
@@ -81,61 +83,13 @@ static PCFileManager *_mgr = nil;
 }
 
 // ===========================================================================
-// ==== NSFileManager delegate methods
-// ===========================================================================
-- (BOOL)     fileManager:(NSFileManager *)manager
- shouldProceedAfterError:(NSDictionary *)errorDict
-{
-  NSLog(@"FM error is: %@", [errorDict objectForKey:@"Error"]);
-
-  return YES;
-}
-
-// ===========================================================================
 // ==== File handling
 // ===========================================================================
 - (BOOL)createDirectoriesIfNeededAtPath:(NSString *)path
 {
-  NSString       *_path = [NSString stringWithString:path];
-  NSString       *_oldPath = nil;
-  NSMutableArray *pathArray = [NSMutableArray array];
-  NSFileManager  *fm = [NSFileManager defaultManager];
-  BOOL           isDir;
-  int            i;
-
-  /* We stop when we find a file, or when we can't remove any path
-   * component any more.  Else, you may end up in an infinite loop if
-   * _path = @"".
-   */
-  isDir = NO;
-  while (_path != nil
-         &&  ![_path isEqualToString: _oldPath]
-         &&  ![fm fileExistsAtPath:_path isDirectory:&isDir])
-  {
-    [pathArray addObject:[_path lastPathComponent]];
-    _oldPath = _path;
-    _path = [_path stringByDeletingLastPathComponent];
-  }
-
-  if (!isDir)
-  {
-    return NO;
-  }
-
-  if ([_path length] != [path length])
-  {
-    for (i = [pathArray count]-1; i >= 0; i--)
-    {
-      _path =
-      [_path stringByAppendingPathComponent:[pathArray objectAtIndex:i]];
-      if ([fm createDirectoryAtPath:_path attributes:nil] == NO)
-      {
-        return NO;
-      }
-    }
-  }
-
-  return YES;
+  return [[NSFileManager defaultManager] createDirectoryAtPath:path
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil error:NULL];
 }
 
 - (BOOL)copyFile:(NSString *)file toFile:(NSString *)toFile
@@ -153,15 +107,15 @@ static PCFileManager *_mgr = nil;
     directoryPath = [toFile stringByDeletingLastPathComponent];
     if ([self createDirectoriesIfNeededAtPath:directoryPath] == NO)
     {
-      NSRunAlertPanel(@"Copy File",
+      PCRunAlert(@"Copy File",
                       @"Couldn't create directories at path %@",
                       @"Ok",nil,nil, directoryPath);
       return NO;
     }
 
-    if ([fm copyPath:file toPath:toFile handler:self] == NO)
+    if ([fm copyItemAtPath:file toPath:toFile error:NULL] == NO)
     {
-      NSRunAlertPanel(@"Copy File",
+      PCRunAlert(@"Copy File",
                       @"Couldn't copy file %@ to %@",
                       @"Ok",nil,nil, file, toFile);
       return NO;
@@ -237,11 +191,11 @@ static PCFileManager *_mgr = nil;
 {
   NSFileManager *fm = [NSFileManager defaultManager];
 
-  while ([[fm directoryContentsAtPath:path] count] == 0)
+  while ([[fm contentsOfDirectoryAtPath:path error:NULL] count] == 0)
   {
-    if ([fm removeFileAtPath:path handler:nil] == NO)
+    if ([fm removeItemAtPath:path error:NULL] == NO)
     {
-      NSRunAlertPanel(@"Remove Directory",
+      PCRunAlert(@"Remove Directory",
                       @"Couldn't remove empty directory at path %@",
                       @"Ok",nil,nil, path);
       return NO;
@@ -265,9 +219,9 @@ static PCFileManager *_mgr = nil;
   }
 
   path = [directory stringByAppendingPathComponent:file];
-  if (![fm removeFileAtPath:path handler:nil])
+  if (![fm removeItemAtPath:path error:NULL])
   {
-    NSRunAlertPanel(@"Remove File",
+    PCRunAlert(@"Remove File",
                     @"Couldn't remove file at path %@",
                     @"Ok",nil,nil, path);
     return NO;
@@ -322,7 +276,7 @@ static PCFileManager *_mgr = nil;
   }
   else
   {
-    NSRunAlertPanel(@"Move File",
+    PCRunAlert(@"Move File",
                     @"Couldn't move file %@ to %@",
                     @"Ok",nil,nil, file, directory);
     return NO;
@@ -449,7 +403,7 @@ static PCFileManager *_mgr = nil;
   {
     lastOpenDir = NSHomeDirectory();
   }
-  [panel setDirectory:lastOpenDir];
+  [panel setDirectoryURL:[NSURL fileURLWithPath:lastOpenDir isDirectory:YES]];
   [panel setDelegate:(op == PCAddFileOperation ? self : nil)];
 
   if (title != nil)
@@ -487,76 +441,71 @@ static PCFileManager *_mgr = nil;
 
   if (key != nil)
   {
-    [prefs setString:[panel directory] forKey:key notify:NO];
+    [prefs setString:[[panel directoryURL] path] forKey:key notify:NO];
   }
 }
 
-- (NSMutableArray *)filesOfTypes:(NSArray *)types
+- (NSMutableArray *)filesOfTypes:(NSArray<UTType *> *)types
                        operation:(int)op
                         multiple:(BOOL)yn
                            title:(NSString *)title
                          accView:(NSView *)accessoryView
 {
-  id             panel;
-  NSMutableArray *fileList = [[NSMutableArray alloc] init];
-  int            result = -10;
-
-  panel = [self _panelForOperation:op title:title accView:accessoryView];
-  [panel setAllowedFileTypes:types];
-
-  if ((op == PCOpenFileOperation) ||
-      (op == PCOpenProjectOperation) ||
-      (op == PCOpenDirectoryOperation))
+  NSSavePanel *panel = [self _panelForOperation:op title:title accView:accessoryView];
+  if (panel == nil)
   {
-    if ((result = [panel runModalForTypes:types]) == NSOKButton)
-    {
-      [fileList addObjectsFromArray:[panel filenames]];
-      if (op == PCOpenProjectOperation)
-      {
-        NSString *path = [fileList firstObject];
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSString *extension = [path pathExtension];
-        BOOL valid = ([extension isEqual:@"xcodeproj"] &&
-                      [fm isReadableFileAtPath:[path stringByAppendingPathComponent:@"project.pbxproj"]]) ||
-        [fm isReadableFileAtPath:[path stringByAppendingPathComponent:@"PC.project"]];
-        if (!valid)
-        {
-          NSRunAlertPanel(@"Open Project", @"Choose an .xcodeproj or .pcproj folder, or a folder containing PC.project.", @"OK", nil, nil);
-          [fileList release];
-          return nil;
-        }
-      }
-    }
+    return nil;
   }
-  else if (op == PCSaveFileOperation)
-  {
-    if ((result = [panel runModal]) == NSOKButton)
-    {
-      [fileList addObject:[panel filename]];
-    }
-  }
-  else if (op == PCAddFileOperation)
+
+  panel.allowedContentTypes = types ?: @[];
+  if (op == PCAddFileOperation)
   {
     PCProject *project = [projectManager activeProject];
-    NSString  *selectedCategory = nil;
+    [addFilesPanel setCategories:[project rootCategories]];
+    [addFilesPanel selectCategory:[[project projectBrowser] nameOfSelectedCategory]];
+  }
+  if ([panel isKindOfClass:[NSOpenPanel class]])
+  {
+    [(NSOpenPanel *)panel setAllowsMultipleSelection:yn && op != PCOpenProjectOperation];
+  }
+  if ([panel runModal] != NSModalResponseOK)
+  {
+    return nil;
+  }
 
-    [panel setCategories:[project rootCategories]];
-    selectedCategory = [[project projectBrowser] nameOfSelectedCategory];
-    [panel selectCategory:selectedCategory];
+  NSArray *urls;
+  if (op == PCSaveFileOperation)
+  {
+    NSURL *url = [panel URL];
+    urls = url ? @[url] : @[];
+  }
+  else
+  {
+    urls = [(NSOpenPanel *)panel URLs];
+  }
+  NSMutableArray *fileList = [NSMutableArray arrayWithCapacity:[urls count]];
+  for (NSURL *url in urls)
+  {
+    [fileList addObject:[url path]];
+  }
 
-    if ((result = [panel runModalForTypes:types]) == NSOKButton)
+  if (op == PCOpenProjectOperation)
+  {
+    NSString *path = [fileList firstObject];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    BOOL valid = ([[path pathExtension] isEqual:@"xcodeproj"] &&
+                  [fm isReadableFileAtPath:[path stringByAppendingPathComponent:@"project.pbxproj"]]) ||
+                  (path && [fm isReadableFileAtPath:[path stringByAppendingPathComponent:@"PC.project"]]);
+    if (!valid)
     {
-      [fileList addObjectsFromArray:[panel filenames]];
+      PCRunAlert(@"Open Project", @"Choose an .xcodeproj or .pcproj folder, or a folder containing PC.project.",
+                 @"OK", nil, nil);
+      return nil;
     }
   }
 
-  if (result == NSOKButton)
-  {
-    [self _saveLastDirectoryForPanel:panel];
-    return [fileList autorelease];
-  }
-
-  return nil;
+  [self _saveLastDirectoryForPanel:panel];
+  return fileList;
 }
 
 // ============================================================================
@@ -566,15 +515,23 @@ static PCFileManager *_mgr = nil;
 - (void)categoryChangedTo:(NSString *)category
 {
   PCProject        *project = [projectManager activeProject];
-  NSArray          *fileTypes = nil;
   PCProjectBrowser *browser = [project projectBrowser];
   NSString         *path = [browser path];
 
   [addFilesPanel setTitle:[NSString stringWithFormat:@"Add %@",category]];
 
-  fileTypes = [project
-               fileTypesForCategoryKey:[project keyForCategory:category]];
-  [addFilesPanel setFileTypes:fileTypes];
+  NSArray *extensions = [project fileTypesForCategoryKey:[project keyForCategory:category]];
+  NSMutableArray<UTType *> *types = [NSMutableArray arrayWithCapacity:[extensions count]];
+  for (NSString *extension in extensions)
+  {
+    UTType *type = [UTType typeWithFilenameExtension:extension];
+    if (type != nil)
+    {
+      [types addObject:type];
+    }
+  }
+  addFilesPanel.allowedContentTypes = types;
+  [addFilesPanel refreshFileList];
 
   // Set project browser path
   path = [path stringByDeletingLastPathComponent];
@@ -590,7 +547,7 @@ static PCFileManager *_mgr = nil;
 - (BOOL)panel:(id)sender shouldShowFilename:(NSString *)filename
 {
   NSFileManager *fileManager = [NSFileManager defaultManager];
-  BOOL          isDir;
+  BOOL          isDir = NO;
   PCProject     *project = nil;
   NSArray       *fileTypes = nil;
   NSString      *category = nil;
@@ -618,41 +575,6 @@ static PCFileManager *_mgr = nil;
     // File is already in project
     if (![project doesAcceptFile:filename forKey:categoryKey])
     {
-      return NO;
-    }
-  }
-
-  return YES;
-}
-
-// Test if we should accept file name selected or entered
-- (BOOL)panel:(id)sender isValidFilename:(NSString *)filename
-{
-  NSFileManager *fm = [NSFileManager defaultManager];
-  BOOL          isDir;
-  NSEnumerator  *e = nil;
-  NSArray       *tempList = nil;
-  NSString      *tempExtension = nil;
-
-  if (operation == PCOpenProjectOperation)
-  {
-    if ([[filename pathExtension] isEqual:@"xcodeproj"] &&
-        [fm fileExistsAtPath:[filename stringByAppendingPathComponent:@"project.pbxproj"]])
-      return YES;
-    if ([fm fileExistsAtPath:filename isDirectory:&isDir] && isDir)
-    {
-      e = [[sender allowedFileTypes] objectEnumerator];
-      while ((tempExtension = [e nextObject]) != nil)
-      {
-        tempList = [self filesWithExtension:tempExtension
-                                     atPath:filename
-                                includeDirs:YES];
-        if ([tempList count] > 0)
-        {
-          return YES;
-        }
-      }
-
       return NO;
     }
   }
@@ -696,7 +618,8 @@ static PCFileManager *_mgr = nil;
     return YES;
   }
 
-  content = [NSString stringWithContentsOfFile: filename];
+  NSStringEncoding encoding;
+  content = [NSString stringWithContentsOfFile:filename usedEncoding:&encoding error:NULL];
   for (i = 0; i < [content length]; i++)
   {
     if ([alpha characterIsMember: [content characterAtIndex: i]] ||
@@ -720,7 +643,7 @@ static PCFileManager *_mgr = nil;
   NSString       *temp = nil;
   BOOL           isDir;
 
-  e = [[fm directoryContentsAtPath:dirPath] objectEnumerator];
+  e = [[fm contentsOfDirectoryAtPath:dirPath error:NULL] objectEnumerator];
   while ((temp = [e nextObject]) != nil)
   {
     if ([fm fileExistsAtPath:temp isDirectory:&isDir] && isDir && !incDirs)

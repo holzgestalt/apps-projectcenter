@@ -108,15 +108,15 @@ static PCPrefController *_prefCtrllr = nil;
   NSString *colorString;
 
   colorString = nil;
-  if ([[color colorSpaceName] isEqualToString:NSCalibratedWhiteColorSpace])
+  if ([color type] == NSColorTypeComponentBased &&
+      [[color colorSpace] colorSpaceModel] == NSColorSpaceModelGray)
   {
     colorString = [NSString stringWithFormat:@"White %0.1f",
                    [color whiteComponent]];
   }
   else
   {
-    if (![[color colorSpaceName] isEqualToString:NSCalibratedRGBColorSpace])
-      color = [color colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+    color = [color colorUsingColorSpace:[NSColorSpace genericRGBColorSpace]];
     colorString = [NSString stringWithFormat:@"RGB %0.1f %0.1f %0.1f",
                    [color redComponent],
                    [color greenComponent],
@@ -323,7 +323,7 @@ static PCPrefController *_prefCtrllr = nil;
 - (void)showPanel:(id)sender
 {
   if (panel == nil
-      && [NSBundle loadNibNamed:@"Preferences" owner:self] == NO)
+      && PCLoadNib(@"Preferences", self) == NO)
   {
     PCLogError(self, @"error loading NIB file!");
     return;

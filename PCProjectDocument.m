@@ -60,16 +60,7 @@
 
 - (void)showWindows
 {
-  NSURL *url = nil;
-
-  if ([self respondsToSelector:@selector(fileURL)])
-  {
-    url = [self fileURL];
-  }
-  if (url == nil && [self fileName] != nil)
-  {
-    url = [NSURL fileURLWithPath:[self fileName]];
-  }
+  NSURL *url = [self fileURL];
 
   if (url != nil)
   {

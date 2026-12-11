@@ -23,6 +23,9 @@
 // License along with this library; if not, write to the Free Software 
 // Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
 
+#import <ProjectCenter/PCCompat.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
 #import <ProjectCenter/PCFileManager.h>
 #import <ProjectCenter/PCLaunchPath.h>
 
@@ -38,7 +41,7 @@
 {
   self = [super init];
   
-  if ([NSBundle loadNibNamed:@"BuildPrefs" owner:self] == NO)
+  if (PCLoadNib(@"BuildPrefs", self) == NO)
   {
     NSLog(@"PCBuildPrefs: error loading NIB file!");
   }
@@ -113,11 +116,11 @@
     [buildToolField setStringValue:val];
   
   bVal = [prefs boolForKey:DeleteCacheWhenQuitting defaultValue:YES];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [deleteCache setState:state];
   
   bVal = [prefs boolForKey:PromptOnClean defaultValue:YES];
-  state = bVal ? NSOnState : NSOffState;
+  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [promptOnClean setState:state];
 }
 
@@ -129,7 +132,6 @@
 // Actions
 - (void)setSuccessSound:(id)sender
 {
-  NSArray  *types = [NSArray arrayWithObjects:@"snd",@"au",@"wav",nil];
   NSArray  *files;
   NSString *path;
   
@@ -140,7 +142,8 @@
   else
   {
     files = [[PCFileManager defaultManager] 
-             filesOfTypes:types
+             filesOfTypes:@[[UTType typeWithFilenameExtension:@"snd"],
+                            [UTType typeWithFilenameExtension:@"au"], UTTypeWAV]
              operation:PCOpenFileOperation
              multiple:NO
              title:@"Choose Success Sound"
@@ -167,7 +170,6 @@
 
 - (void)setFailureSound:(id)sender
 {
-  NSArray  *types = [NSArray arrayWithObjects:@"snd",@"au",@"wav",nil];
   NSArray  *files;
   NSString *path;
   
@@ -178,7 +180,8 @@
   else
   {
     files = [[PCFileManager defaultManager] 
-             filesOfTypes:types
+             filesOfTypes:@[[UTType typeWithFilenameExtension:@"snd"],
+                            [UTType typeWithFilenameExtension:@"au"], UTTypeWAV]
              operation:PCOpenFileOperation
              multiple:NO
              title:@"Choose Failure Sound"
@@ -263,7 +266,7 @@
     return;
   }
   
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:DeleteCacheWhenQuitting notify:YES];
 }
 
@@ -277,7 +280,7 @@
     return;
   }
   
-  state = ([sender state] == NSOffState) ? NO : YES;
+  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:PromptOnClean notify:YES];
 }
 

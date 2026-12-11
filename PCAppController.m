@@ -34,12 +34,21 @@
 
 #import <ProjectCenter/ProjectCenter.h>
 
+static BOOL UsesWindowsMenuStyle(void)
+{
+#ifdef GNUSTEP
+  return NSInterfaceStyleForKey(@"NSMenuInterfaceStyle", nil) == NSWindows95InterfaceStyle;
+#else
+  return NO;
+#endif
+}
+
 @implementation PCAppController
 
 static BOOL
 PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 {
-  NSArray      *contents = [fm directoryContentsAtPath:path];
+  NSArray      *contents = [fm contentsOfDirectoryAtPath:path error:NULL];
   NSEnumerator *enumerator = [contents objectEnumerator];
   NSString     *name;
   BOOL          isDir = NO;
@@ -190,8 +199,7 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
    postNotificationName:PCAppDidInitNotification
    object:nil];
 
-  if (NSInterfaceStyleForKey(@"NSMenuInterfaceStyle", nil) ==
-      NSWindows95InterfaceStyle)
+  if (UsesWindowsMenuStyle())
   {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:
@@ -221,12 +229,11 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
   NSApplicationTerminateReply quit = NSTerminateNow;
 
   if ([prefController boolForKey:PromptOnQuit] &&
-      NSInterfaceStyleForKey(@"NSMenuInterfaceStyle", nil) !=
-      NSWindows95InterfaceStyle)
+      !UsesWindowsMenuStyle())
   {
-    if (NSRunAlertPanel(@"Quit",
+    if (PCRunAlert(@"Quit",
                         @"Do you really want to quit ProjectCenter?",
-                        @"Cancel", @"Quit", nil))
+                        @"Cancel", @"Quit", nil) != NSAlertSecondButtonReturn)
     {
       return NSTerminateCancel;
     }
@@ -278,7 +285,7 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
     pcfm = [PCFileManager defaultManager];
 
     rootBuildDir = [prefController stringForKey:RootBuildDirectory];
-    rootBuildDirList = [fm directoryContentsAtPath:rootBuildDir];
+    rootBuildDirList = [fm contentsOfDirectoryAtPath:rootBuildDir error:NULL];
 
     enumerator = [rootBuildDirList objectEnumerator];
     while ((buildItem = [enumerator nextObject]))
@@ -294,15 +301,7 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 
   }
 
-  //--- Cleanup
-  if (doConnection)
-  {
-    [doConnection invalidate];
-    RELEASE(doConnection);
-  }
-
-  if (NSInterfaceStyleForKey(@"NSMenuInterfaceStyle", nil) ==
-      NSWindows95InterfaceStyle)
+  if (UsesWindowsMenuStyle())
   {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:
@@ -310,7 +309,7 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 
     if ([fm fileExistsAtPath: path])
     {
-      [fm removeFileAtPath: path handler: nil];
+      [fm removeItemAtPath: path error:NULL];
     }
   }
 

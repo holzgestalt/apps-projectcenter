@@ -26,6 +26,7 @@
 
 #import <ProjectCenter/PCDefines.h>
 #import <ProjectCenter/PCLogController.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #import <ProjectCenter/PCBundleManager.h>
 #import <ProjectCenter/PCFileManager.h>
@@ -266,7 +267,6 @@ PCNoteRecentProjectPath(NSString *projectPath)
   projectTypeAccessaryView = [[NSBox alloc] init];
   [projectTypeAccessaryView setTitle:@"Project Types"];
   [projectTypeAccessaryView setTitlePosition:NSAtTop];
-  [projectTypeAccessaryView setBorderType:NSGrooveBorder];
   [projectTypeAccessaryView addSubview:projectTypePopup];
   [projectTypeAccessaryView sizeToFit];
   [projectTypeAccessaryView setAutoresizingMask:NSViewMinXMargin
@@ -568,7 +568,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
   if ([projectClassName length] == 0)
   {
-    NSRunAlertPanel(@"Open Project",
+    PCRunAlert(@"Open Project",
                     @"Project type for '%@' is not supported!\n"
                     @"Report the bug, please!",
                     @"OK", nil, nil,
@@ -579,7 +579,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   // Handling directory layout
   _projectPath = [aPath stringByDeletingLastPathComponent];
   _resPath = [_projectPath stringByAppendingPathComponent:@"Resources"];
-  [fm createDirectoryAtPath:_resPath attributes:nil];
+  [fm createDirectoryAtPath:_resPath withIntermediateDirectories:NO attributes:nil error:NULL];
 
   // Documents
   _fromDirPath = [_projectPath stringByAppendingPathComponent:@"Documentation"];
@@ -589,9 +589,9 @@ PCNoteRecentProjectPath(NSString *projectPath)
     _resFile = [_fromDirArray objectAtIndex:i];
     _file = [_fromDirPath stringByAppendingPathComponent:_resFile];
     _2file = [_resPath stringByAppendingPathComponent:_resFile];
-    [fm movePath:_file toPath:_2file handler:nil];
+    [fm moveItemAtPath:_file toPath:_2file error:NULL];
   }
-  [fm removeFileAtPath:_fromDirPath handler:nil];
+  [fm removeItemAtPath:_fromDirPath error:NULL];
 
   // Images
   _fromDirPath = [_projectPath stringByAppendingPathComponent:@"Images"];
@@ -601,9 +601,9 @@ PCNoteRecentProjectPath(NSString *projectPath)
     _resFile = [_fromDirArray objectAtIndex:i];
     _file = [_fromDirPath stringByAppendingPathComponent:_resFile];
     _2file = [_resPath stringByAppendingPathComponent:_resFile];
-    [fm movePath:_file toPath:_2file handler:nil];
+    [fm moveItemAtPath:_file toPath:_2file error:NULL];
   }
-  [fm removeFileAtPath:_fromDirPath handler:nil];
+  [fm removeItemAtPath:_fromDirPath error:NULL];
 
   // Interfaces
   _fromDirArray = [pDict objectForKey:PCInterfaces];
@@ -612,7 +612,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
     _resFile = [_fromDirArray objectAtIndex:i];
     _file = [_projectPath stringByAppendingPathComponent:_resFile];
     _2file = [_resPath stringByAppendingPathComponent:_resFile];
-    [fm movePath:_file toPath:_2file handler:nil];
+    [fm moveItemAtPath:_file toPath:_2file error:NULL];
   }
 
   // Other resources
@@ -636,7 +636,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
     {
       _2file = [_resPath stringByAppendingPathComponent:_resFile];
     }
-    [fm movePath:_file toPath:_2file handler:nil];
+    [fm moveItemAtPath:_file toPath:_2file error:NULL];
   }
 
   /* remove non meaningful keys */
@@ -660,7 +660,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
   if ([pDict writeToFile:pPath atomically:YES] == YES)
   {
-    //      [[NSFileManager defaultManager] removeFileAtPath:aPath handler:nil];
+    //      [[NSFileManager defaultManager] removeItemAtPath:aPath error:NULL];
   }
 
   return project;
@@ -690,13 +690,13 @@ PCNoteRecentProjectPath(NSString *projectPath)
       [aPath rangeOfString: @"\r"].location != NSNotFound ||
       [aPath rangeOfString: @"\n"].location != NSNotFound)
   {
-    if (NSRunAlertPanel
+    if (PCRunAlert
         (@"Open Project",
          @"Project path contains whitespaces.\n"
          @"GNUstep's build environment currently "
          @"can't handle that reliably.\n"
          @"Do you want to open a project anyway?\n",
-         @"Open", @"Don't open", nil) != NSAlertDefaultReturn)
+         @"Open", @"Don't open", nil) != NSAlertFirstButtonReturn)
     {
       return nil;
     }
@@ -743,7 +743,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
       projectFile = [[[PCXcodeProject projectAtPath:aPath error:&error] mutableCopy] autorelease];
       if (!projectFile)
       {
-        NSRunAlertPanel(@"Open Xcode Project", @"%@", @"OK", nil, nil, error);
+        PCRunAlert(@"Open Xcode Project", @"%@", @"OK", nil, nil, error);
         return nil;
       }
     }
@@ -806,14 +806,14 @@ PCNoteRecentProjectPath(NSString *projectPath)
       projectClassName = [projectTypes objectForKey:projectTypeName];
       if ([projectTypeName length] == 0)
       {
-        NSRunAlertPanel(@"Open Project",
+        PCRunAlert(@"Open Project",
                         @"Project file '%@' has no project type.",
                         @"OK", nil, nil, aPath);
         return nil;
       }
       if ([projectClassName length] == 0)
       {
-        NSRunAlertPanel(@"Open Project",
+        PCRunAlert(@"Open Project",
                         @"Project type '%@' is not supported!\n"
                         @"Report the bug, please!",
                         @"OK", nil, nil, projectTypeName);
@@ -832,7 +832,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
     if (!project || ![project openWithWrapperAt:projectPathToOpen])
     {
-      NSRunAlertPanel(@"Open Project",
+      PCRunAlert(@"Open Project",
                       @"Unable to open project '%@'.\nReport bug, please!",
                       @"OK",nil,nil,projectPathToOpen);
       return nil;
@@ -891,12 +891,12 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
 - (void)openProject
 {
-  NSArray       *fileTypes = nil;
   NSArray       *files = nil;
   NSString      *filePath = nil;
 
-  fileTypes = [NSArray arrayWithObjects:@"pcproj",@"project",@"xcodeproj",nil];
-  files = [fileManager filesOfTypes:fileTypes
+  files = [fileManager filesOfTypes:@[[UTType typeWithFilenameExtension:@"pcproj"],
+                                     [UTType typeWithFilenameExtension:@"project"],
+                                     [UTType typeWithFilenameExtension:@"xcodeproj"]]
                           operation:PCOpenProjectOperation
                            multiple:NO
                               title:@"Open Project"
@@ -940,7 +940,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   //  NSLog(@"%@ CLASS: %@", className, projectCreator);
   if (!projectCreator)
   {
-    NSRunAlertPanel(@"New Project",
+    PCRunAlert(@"New Project",
                     @"Could not create project directory %@.\n"
                     @"No project creator. Report the bug, please!",
                     @"OK", nil, nil, aPath);
@@ -950,7 +950,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   // Create project directory
   if (![[PCFileManager defaultManager] createDirectoriesIfNeededAtPath:aPath])
   {
-    NSRunAlertPanel(@"New Project",
+    PCRunAlert(@"New Project",
                     @"Could not create project directory %@.\n"
                     @"Check permissions of the directory where you"
                     @" want to create a project",
@@ -961,7 +961,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   // Create project
   if (!(project = [projectCreator createProjectAt:aPath withOption:subType]))
   {
-    NSRunAlertPanel(@"New Project",
+    PCRunAlert(@"New Project",
                     @"Project %@ could not be created.\nReport bug, please!",
                     @"OK",nil,nil,[project projectName]);
     return nil;
@@ -975,7 +975,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
 - (void)newProject: (id)sender
 {
-  NSArray   *files, *types = nil;
+  NSArray   *files;
   NSString  *filePath;
   NSString  *projectType;
   PCProject *project;
@@ -983,7 +983,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
   [self createProjectTypeAccessaryView];
 
-  files = [fileManager filesOfTypes:types
+  files = [fileManager filesOfTypes:nil
                           operation:PCSaveFileOperation
                            multiple:NO
                               title:@"New Project"
@@ -1001,11 +1001,11 @@ PCNoteRecentProjectPath(NSString *projectPath)
         [filePath rangeOfString: @"\r"].location != NSNotFound ||
         [filePath rangeOfString: @"\n"].location != NSNotFound)
     {
-      if (NSRunAlertPanel
+      if (PCRunAlert
           (@"New Project",
            @"Are you sure you want to create a project with whitespace in it's path?\n"
            @"GNUstep's build environment currently can't handle that reliably.",
-           @"OK", @"Cancel", nil) != NSAlertDefaultReturn)
+           @"OK", @"Cancel", nil) != NSAlertFirstButtonReturn)
       {
         return;
       }
@@ -1042,7 +1042,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   // Save PC.project and the makefiles!
   if ([rootProject save] == NO)
   {
-    NSRunAlertPanel(@"Save Project",
+    PCRunAlert(@"Save Project",
                     @"Couldn't save project %@!",
                     @"OK", nil, nil, [rootProject projectName]);
     return NO;
@@ -1059,9 +1059,8 @@ PCNoteRecentProjectPath(NSString *projectPath)
   NSMutableArray *files = nil;
   NSString       *file = nil;
   NSString       *projectFile = nil;
-  NSArray        *fileTypes = [project fileTypesForCategoryKey:categoryKey];
 
-  files = [fileManager filesOfTypes:fileTypes
+  files = [fileManager filesOfTypes:nil
                           operation:PCAddFileOperation
                            multiple:NO
                               title:nil
@@ -1139,11 +1138,12 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
   if (files)
   {
-    int ret;
+    NSInteger ret;
 
-    if ([categoryKey isEqualToString:PCLibraries])
+    BOOL removingLibraries = [categoryKey isEqualToString:PCLibraries];
+    if (removingLibraries)
     {
-      ret = NSRunAlertPanel(@"Remove File",
+      ret = PCRunAlert(@"Remove File",
                             @"Remove libraries from Project?",
                             @"Remove",
                             @"Cancel",
@@ -1151,23 +1151,24 @@ PCNoteRecentProjectPath(NSString *projectPath)
     }
     else
     {
-      ret = NSRunAlertPanel(@"Remove File",
-                            removeString,
+      ret = PCRunAlert(@"Remove File",
+                            @"%@",
                             @"...from Project and Disk",
                             @"...from Project only",
-                            @"Cancel");
+                            @"Cancel", removeString);
     }
 
-    if (ret == NSAlertDefaultReturn || ret == NSAlertAlternateReturn)
+    if (ret == NSAlertFirstButtonReturn
+        || (!removingLibraries && ret == NSAlertSecondButtonReturn))
     {
-      BOOL flag = (ret == NSAlertDefaultReturn) ? YES : NO;
+      BOOL flag = (ret == NSAlertFirstButtonReturn) ? YES : NO;
 
       // Remove from projectDict
       // If files localizable make them not localizable
       ret = [project removeFiles:files forKey:categoryKey notify:YES];
 
       // Remove files from disk
-      if (flag && ret && ![categoryKey isEqualToString:PCLibraries])
+      if (flag && ret && !removingLibraries)
       {
         if ([categoryKey isEqualToString:PCSubprojects])
         {
@@ -1186,7 +1187,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
       if (!ret)
       {
-        NSRunAlertPanel(@"Remove File",
+        PCRunAlert(@"Remove File",
                         @"Error removing files from project %@!",
                         @"OK", nil, nil, [activeProject projectName]);
         return NO;
@@ -1368,7 +1369,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
   if (filePath != nil && ![[activeProject projectEditor] saveFileAs:filePath])
   {
-    NSRunAlertPanel(@"Save File As",
+    PCRunAlert(@"Save File As",
                     @"Unable to save file as\n%@!",
                     @"OK", nil, nil, filePath);
     return NO;
@@ -1411,7 +1412,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
   if (filePath != nil && ![[activeProject projectEditor] saveFileTo:filePath])
   {
-    NSRunAlertPanel(@"Save File To",
+    PCRunAlert(@"Save File To",
                     @"Unable to save file to\n%@!",
                     @"OK", nil, nil, filePath);
     return NO;
@@ -1449,9 +1450,9 @@ PCNoteRecentProjectPath(NSString *projectPath)
 
   if (!nsPanel)
   {
-    if ([NSBundle loadNibNamed:@"NewSubproject" owner:self] == NO)
+    if (PCLoadNib(@"NewSubproject", self) == NO)
     {
-      NSRunAlertPanel(@"New Subproject",
+      PCRunAlert(@"New Subproject",
                       @"Internal error!"
                       @" Install ProjectCenter again, please.",
                       @"OK", nil, nil);
@@ -1501,7 +1502,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   // Check if subproject with entered name already exists.
   if (![activeProject doesAcceptFile:spName forKey:PCSubprojects])
   {
-    NSRunAlertPanel(@"New Subproject",
+    PCRunAlert(@"New Subproject",
                     @"Subproject with name %@ already exists in project %@",
                     @"OK", nil, nil, spName, [activeProject projectName]);
     return;
@@ -1545,7 +1546,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
                                             protocol:@protocol(ProjectType)];
   if (!(subproject = [projectCreator createProjectAt:aPath withOption:subType]))
   {
-    NSRunAlertPanel(@"New Subproject",
+    PCRunAlert(@"New Subproject",
                     @"Internal error!"
                     @" Install ProjectCenter again, please.",
                     @"OK", nil, nil);
@@ -1591,7 +1592,7 @@ PCNoteRecentProjectPath(NSString *projectPath)
   NSString       *spName = nil;
   unsigned       i;
 
-  files = [fileManager filesOfTypes:[NSArray arrayWithObjects:@"subproj",nil]
+  files = [fileManager filesOfTypes:@[[UTType typeWithFilenameExtension:@"subproj"]]
                           operation:PCAddFileOperation
                            multiple:NO
                               title:@"Add Subproject"

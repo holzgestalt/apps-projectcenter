@@ -103,7 +103,7 @@
 
 - (BOOL)loadPanel
 {
-  if ([NSBundle loadNibNamed:@"ProjectInspector" owner:self] == NO)
+  if (PCLoadNib(@"ProjectInspector", self) == NO)
   {
     PCLogError(self, @"error loading NIB file!");
     return NO;
@@ -386,7 +386,7 @@
     return;
   }
 
-  if ([NSBundle loadNibNamed:@"BuildAttributes" owner:self] == NO)
+  if (PCLoadNib(@"BuildAttributes", self) == NO)
   {
     PCLogError(self, @"error loading BuildAttributes NIB file!");
     return;
@@ -446,7 +446,7 @@
 
 - (void)searchOrderClick:(id)sender
 {
-  int row = [searchOrderList selectedRow];
+  NSInteger row = [searchOrderList selectedRow];
   [searchOrderTF setStringValue:[searchItems objectAtIndex:row]];
   [searchOrderTF selectText:self];
   [self setSearchOrderButtonsState];
@@ -484,7 +484,7 @@
 
 - (void)removeSearchOrder:(id)sender
 {
-  int row = [searchOrderList selectedRow];
+  NSInteger row = [searchOrderList selectedRow];
 
   if (row != -1)
   {
@@ -513,7 +513,7 @@
 
 - (void)syncSearchOrder
 {
-  int pIndex;
+  NSInteger pIndex;
 
   pIndex = [searchOrderPopup indexOfSelectedItem];
   switch (pIndex)
@@ -547,7 +547,7 @@
     return;
   }
 
-  if ([NSBundle loadNibNamed:@"ProjectAttributes" owner:self] == NO)
+  if (PCLoadNib(@"ProjectAttributes", self) == NO)
   {
     PCLogError(self, @"error loading ProjectAttributes NIB file!");
     return;
@@ -582,7 +582,7 @@
     return;
   }
 
-  if ([NSBundle loadNibNamed:@"ProjectDescription" owner:self] == NO)
+  if (PCLoadNib(@"ProjectDescription", self) == NO)
   {
     PCLogError(self, @"error loading ProjectDescription NIB file!");
     return;
@@ -636,13 +636,13 @@
 // --- Actions
 - (void)addAuthor:(id)sender
 {
-  int row;
+  NSInteger row;
 
   [authorsItems addObject:[NSMutableString stringWithString:@""]];
   [authorsList reloadData];
 
   row = [authorsItems count] - 1;
-  [authorsList selectRow:row byExtendingSelection:NO];
+  [authorsList selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
   [authorsList editColumn:0 row:row withEvent:nil select:YES];
 
   [project setProjectDictObject:authorsItems forKey:PCAuthors notify:YES];
@@ -650,18 +650,18 @@
 
 - (void)removeAuthor:(id)sender
 {
-  int selectedRow = [authorsList selectedRow];
+  NSInteger selectedRow = [authorsList selectedRow];
 
   if (selectedRow >= 0)
   {
-    [authorsList selectRow:selectedRow byExtendingSelection:NO];
+    [authorsList selectRowIndexes:[NSIndexSet indexSetWithIndex:selectedRow] byExtendingSelection:NO];
     [authorsItems removeObjectAtIndex:selectedRow];
     [authorsList reloadData];
   }
 
   if ([authorsList selectedRow] < 0 && [authorsItems count] > 0)
   {
-    [authorsList selectRow:[authorsItems count]-1 byExtendingSelection:NO];
+    [authorsList selectRowIndexes:[NSIndexSet indexSetWithIndex:[authorsItems count]-1] byExtendingSelection:NO];
   }
 
   [project setProjectDictObject:authorsItems forKey:PCAuthors notify:YES];
@@ -669,7 +669,7 @@
 
 - (void)upAuthor:(id)sender
 {
-  int selectedRow = [authorsList selectedRow];
+  NSInteger selectedRow = [authorsList selectedRow];
   id  previousRow;
   id  currentRow;
 
@@ -681,7 +681,7 @@
     [authorsItems replaceObjectAtIndex: selectedRow-1 withObject: currentRow];
     [authorsItems replaceObjectAtIndex: selectedRow withObject: previousRow];
 
-    [authorsList selectRow: selectedRow-1 byExtendingSelection: NO];
+    [authorsList selectRowIndexes:[NSIndexSet indexSetWithIndex:selectedRow-1] byExtendingSelection:NO];
 
     [authorsList reloadData];
     [project setProjectDictObject:authorsItems forKey:PCAuthors notify:YES];
@@ -690,11 +690,11 @@
 
 - (void)downAuthor:(id)sender
 {
-  unsigned selectedRow = [authorsList selectedRow];
+  NSInteger selectedRow = [authorsList selectedRow];
   id       nextRow;
   id       currentRow;
 
-  if (selectedRow < [authorsItems count]-1)
+  if (selectedRow >= 0 && selectedRow + 1 < [authorsItems count])
   {
     nextRow = [[authorsItems objectAtIndex: selectedRow+1] copy];
     currentRow = [authorsItems objectAtIndex: selectedRow];
@@ -702,7 +702,7 @@
     [authorsItems replaceObjectAtIndex: selectedRow+1 withObject: currentRow];
     [authorsItems replaceObjectAtIndex: selectedRow withObject: nextRow];
 
-    [authorsList selectRow: selectedRow+1 byExtendingSelection: NO];
+    [authorsList selectRowIndexes:[NSIndexSet indexSetWithIndex:selectedRow+1] byExtendingSelection:NO];
 
     [authorsList reloadData];
     [project setProjectDictObject:authorsItems forKey:PCAuthors notify:YES];
@@ -720,7 +720,7 @@
     return;
   }
 
-  if ([NSBundle loadNibNamed:@"ProjectLanguages" owner:self] == NO)
+  if (PCLoadNib(@"ProjectLanguages", self) == NO)
   {
     PCLogError(self, @"error loading ProjectLanguages NIB file!");
     return;
@@ -811,7 +811,7 @@
   }
   else
   {
-    NSRunAlertPanel(@"Remove Language",
+    PCRunAlert(@"Remove Language",
                     @"You shouldn't remove language English",
                     @"Ok",nil,nil);
   }
@@ -828,7 +828,7 @@
     return;
   }
 
-  if ([NSBundle loadNibNamed:@"FileAttributes" owner:self] == NO)
+  if (PCLoadNib(@"FileAttributes", self) == NO)
   {
     PCLogError(self, @"error loading FileAttributes NIB file!");
     return;
@@ -854,17 +854,17 @@
   NSString         *categoryKey = [project keyForCategory:category];
   NSArray          *files = [browser selectedFiles];
   NSString         *file = nil;
-  int              array_count = [files count];
-  int              present_count = 0;
+  NSUInteger              array_count = [files count];
+  NSUInteger              present_count = 0;
   NSArray          *publicHeaders = nil;
   NSArray          *localizedResources = nil;
   NSEnumerator     *enumerator = nil;
 
   // Initial default buttons state
   [localizableButton setEnabled:NO];
-  [localizableButton setState:NSOffState];
+  [localizableButton setState:NSControlStateValueOff];
   [publicHeaderButton setEnabled:NO];
-  [publicHeaderButton setState:NSOffState];
+  [publicHeaderButton setState:NSControlStateValueOff];
 
   if (files == nil)
   {
@@ -924,7 +924,7 @@
     }
     if (array_count == present_count)
     {
-      [publicHeaderButton setState:NSOnState];
+      [publicHeaderButton setState:NSControlStateValueOn];
     }
   }
 
@@ -943,7 +943,7 @@
     }
     if (array_count == present_count)
     {
-      [localizableButton setState:NSOnState];
+      [localizableButton setState:NSControlStateValueOn];
     }
   }
 }
@@ -1010,7 +1010,7 @@
 
   while ((file = [enumerator nextObject]))
   {
-    if ([sender state] == NSOffState)
+    if ([sender state] == NSControlStateValueOff)
     {
       [project setHeaderFile:fileName public:NO];
     }
@@ -1030,7 +1030,7 @@
 
   while ((file = [enumerator nextObject]))
   {
-    if ([sender state] == NSOffState)
+    if ([sender state] == NSControlStateValueOff)
     {
       [project setResourceFile:file localizable:NO];
     }
