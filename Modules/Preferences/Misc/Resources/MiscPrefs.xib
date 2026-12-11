@@ -1,159 +1,48 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="25503" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="NO">
+<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="24765" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="YES">
     <dependencies>
-        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25503"/>
+        <deployment identifier="macosx"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="24765"/>
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <objects>
         <customObject id="-2" userLabel="File's Owner" customClass="PCMiscPrefs">
             <connections>
-                <outlet property="promptWhenQuit" destination="g54" id="x1"/>
-                <outlet property="fullPathInFilePanels" destination="g64" id="x2"/>
-                <outlet property="debuggerField" destination="g31" id="x3"/>
                 <outlet property="debuggerButton" destination="g46" id="x4"/>
-                <outlet property="editorField" destination="g36" id="x5"/>
-                <outlet property="editorButton" destination="g40" id="x6"/>
-                <outlet property="miscView" destination="g7" id="x7"/>
-                <outlet property="rememberWindows" destination="g70" id="x8"/>
+                <outlet property="debuggerField" destination="g31" id="x3"/>
                 <outlet property="displayLog" destination="g76" id="x9"/>
-                <outlet property="useTearOffWindows" destination="g82" id="x10"/>
-                <outlet property="gnustepField" destination="gs3" id="xs3"/>
+                <outlet property="editorButton" destination="g40" id="x6"/>
+                <outlet property="editorField" destination="g36" id="x5"/>
+                <outlet property="fullPathInFilePanels" destination="g64" id="x2"/>
                 <outlet property="gnustepButton" destination="gs5" id="xs4"/>
+                <outlet property="gnustepField" destination="gs3" id="xs3"/>
+                <outlet property="miscView" destination="g7" id="x7"/>
+                <outlet property="promptWhenQuit" destination="g54" id="x1"/>
+                <outlet property="rememberWindows" destination="g70" id="x8"/>
+                <outlet property="useTearOffWindows" destination="g82" id="x10"/>
             </connections>
         </customObject>
         <customObject id="-1" userLabel="First Responder" customClass="FirstResponder"/>
         <customObject id="-3" userLabel="Application" customClass="NSObject"/>
-        <window title="Misc" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" hidesOnDeactivate="YES" oneShot="NO" visibleAtLaunch="NO" animationBehavior="default" id="g3" userLabel="Misc Section" customClass="NSPanel">
+        <window title="Misc" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" hidesOnDeactivate="YES" releasedWhenClosed="NO" visibleAtLaunch="NO" animationBehavior="default" id="g3" userLabel="Misc Section" customClass="NSPanel">
             <windowStyleMask key="styleMask" titled="YES" closable="YES" resizable="YES"/>
             <windowPositionMask key="initialPositionMask" leftStrut="YES" bottomStrut="YES"/>
-            <rect key="contentRect" x="1" y="9" width="368" height="295"/>
-            <rect key="screenRect" x="0" y="0" width="1280" height="1024"/>
+            <rect key="contentRect" x="1" y="9" width="387" height="377"/>
+            <rect key="screenRect" x="0.0" y="0.0" width="2560" height="1410"/>
             <value key="minSize" type="size" width="3" height="33"/>
             <value key="maxSize" type="size" width="10000" height="10000"/>
-            <view key="contentView" id="g5">
-                <rect key="frame" x="0.0" y="0.0" width="368" height="295"/>
+            <view key="contentView" misplaced="YES" id="g5">
+                <rect key="frame" x="0.0" y="0.0" width="403" height="333"/>
                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                 <subviews>
-                    <box title="Box" titlePosition="noTitle" id="g7">
-                        <rect key="frame" x="0" y="0" width="334" height="263"/>
-                        <autoresizingMask key="autoresizingMask"/>
+                    <box title="Box" titlePosition="noTitle" translatesAutoresizingMaskIntoConstraints="NO" id="g7">
+                        <rect key="frame" x="20" y="20" width="363" height="293"/>
                         <view key="contentView" id="g9">
-                            <rect key="frame" x="2" y="2" width="330" height="259"/>
-                            <autoresizingMask key="autoresizingMask"/>
+                            <rect key="frame" x="0.0" y="0.0" width="363" height="293"/>
+                            <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                             <subviews>
-                                <box title="External Tools" titlePosition="atTop" id="g11">
-                                    <rect key="frame" x="10" y="15" width="310" height="113"/>
-                                    <autoresizingMask key="autoresizingMask"/>
-                                    <view key="contentView" id="g13">
-                                        <rect key="frame" x="7" y="7" width="296" height="85"/>
-                                        <autoresizingMask key="autoresizingMask"/>
-                                        <subviews>
-                                            <textField id="g15">
-                                                <rect key="frame" x="0" y="57" width="59" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <textFieldCell key="cell" lineBreakMode="wordWrapping" alignment="right" title="Debugger:" id="g17">
-                                                    <font key="font" metaFont="system" size="12"/>
-                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                            </textField>
-                                            <textField id="g27">
-                                                <rect key="frame" x="0" y="30" width="59" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <textFieldCell key="cell" lineBreakMode="wordWrapping" alignment="right" title="Editor:" id="g29">
-                                                    <font key="font" metaFont="system" size="12"/>
-                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                            </textField>
-                                            <textField id="g31">
-                                                <rect key="frame" x="64" y="56" width="185" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" borderStyle="bezel" alignment="left" title="" drawsBackground="YES" id="g33">
-                                                    <font key="font" metaFont="system"/>
-                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                                <connections>
-                                                    <action selector="setDebugger:" target="-2" id="x13"/>
-                                                </connections>
-                                            </textField>
-                                            <textField id="g36">
-                                                <rect key="frame" x="64" y="30" width="185" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" borderStyle="bezel" alignment="left" title="" drawsBackground="YES" id="g38">
-                                                    <font key="font" metaFont="system"/>
-                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                                <connections>
-                                                    <action selector="setEditor:" target="-2" id="x15"/>
-                                                </connections>
-                                            </textField>
-                                            <button id="g40">
-                                                <rect key="frame" x="254" y="30" width="42" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <buttonCell key="cell" type="push" title="Set..." imagePosition="noImage" bezelStyle="rounded" borderStyle="border" alignment="center" imageScaling="proportionallyDown" inset="2" id="g42">
-                                                    <behavior key="behavior" lightByContents="YES" lightByGray="YES"/>
-                                                    <font key="font" metaFont="system"/>
-                                                    <modifierMask key="keyEquivalentModifierMask" command="YES"/>
-                                                </buttonCell>
-                                                <connections>
-                                                    <action selector="setEditor:" target="-2" id="x16"/>
-                                                </connections>
-                                            </button>
-                                            <button id="g46">
-                                                <rect key="frame" x="254" y="56" width="42" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <buttonCell key="cell" type="push" title="Set..." imagePosition="noImage" bezelStyle="rounded" borderStyle="border" alignment="center" imageScaling="proportionallyDown" inset="2" id="g48">
-                                                    <behavior key="behavior" lightByContents="YES" lightByGray="YES"/>
-                                                    <font key="font" metaFont="system"/>
-                                                    <modifierMask key="keyEquivalentModifierMask" command="YES"/>
-                                                </buttonCell>
-                                                <connections>
-                                                    <action selector="setDebugger:" target="-2" id="x14"/>
-                                                </connections>
-                                            </button>
-                                            <textField id="gs1">
-                                                <rect key="frame" x="0" y="4" width="59" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <textFieldCell key="cell" lineBreakMode="wordWrapping" alignment="right" title="GNUstep:" id="gs2">
-                                                    <font key="font" metaFont="system" size="12"/>
-                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                            </textField>
-                                            <textField toolTip="The GNUstep installation to build with: its prefix or the folder of GNUstep.sh. Empty finds GNUstep by itself." id="gs3">
-                                                <rect key="frame" x="64" y="4" width="185" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" borderStyle="bezel" alignment="left" title="" drawsBackground="YES" id="gs4">
-                                                    <font key="font" metaFont="system"/>
-                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                                <connections>
-                                                    <action selector="setGNUstep:" target="-2" id="xs1"/>
-                                                </connections>
-                                            </textField>
-                                            <button id="gs5">
-                                                <rect key="frame" x="254" y="4" width="42" height="21"/>
-                                                <autoresizingMask key="autoresizingMask"/>
-                                                <buttonCell key="cell" type="push" title="Set..." imagePosition="noImage" bezelStyle="rounded" borderStyle="border" alignment="center" imageScaling="proportionallyDown" inset="2" id="gs6">
-                                                    <behavior key="behavior" lightByContents="YES" lightByGray="YES"/>
-                                                    <font key="font" metaFont="system"/>
-                                                    <modifierMask key="keyEquivalentModifierMask" command="YES"/>
-                                                </buttonCell>
-                                                <connections>
-                                                    <action selector="setGNUstep:" target="-2" id="xs2"/>
-                                                </connections>
-                                            </button>
-                                        </subviews>
-                                    </view>
-                                    <font key="titleFont" metaFont="system"/>
-                                </box>
-                                <button id="g54">
-                                    <rect key="frame" x="10" y="233" width="310" height="16"/>
-                                    <autoresizingMask key="autoresizingMask"/>
+                                <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g54">
+                                    <rect key="frame" x="20" y="257" width="323" height="16"/>
                                     <buttonCell key="cell" type="check" title="Always prompt when quitting or closing project" imagePosition="left" alignment="left" inset="2" id="g56">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -163,9 +52,8 @@
                                         <action selector="setPromptWhenQuit:" target="-2" id="x11"/>
                                     </connections>
                                 </button>
-                                <button id="g64">
-                                    <rect key="frame" x="10" y="212" width="310" height="16"/>
-                                    <autoresizingMask key="autoresizingMask"/>
+                                <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g64">
+                                    <rect key="frame" x="20" y="235" width="323" height="16"/>
                                     <buttonCell key="cell" type="check" title="Select full path in Open Quickly panel" imagePosition="left" alignment="left" inset="2" id="g66">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -175,9 +63,8 @@
                                         <action selector="setFullPathInFilePanels:" target="-2" id="x12"/>
                                     </connections>
                                 </button>
-                                <button id="g70">
-                                    <rect key="frame" x="10" y="191" width="310" height="16"/>
-                                    <autoresizingMask key="autoresizingMask"/>
+                                <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g70">
+                                    <rect key="frame" x="20" y="213" width="323" height="16"/>
                                     <buttonCell key="cell" type="check" title="Remember windows and panels opened in project" imagePosition="left" alignment="left" state="on" inset="2" id="g72">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -187,9 +74,8 @@
                                         <action selector="setRememberWindows:" target="-2" id="x17"/>
                                     </connections>
                                 </button>
-                                <button id="g76">
-                                    <rect key="frame" x="10" y="170" width="310" height="16"/>
-                                    <autoresizingMask key="autoresizingMask"/>
+                                <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g76">
+                                    <rect key="frame" x="20" y="191" width="323" height="16"/>
                                     <buttonCell key="cell" type="check" title="Display Log Panel at startup" imagePosition="left" alignment="left" inset="2" id="g78">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -199,9 +85,8 @@
                                         <action selector="setDisplayLog:" target="-2" id="x18"/>
                                     </connections>
                                 </button>
-                                <button id="g82">
-                                    <rect key="frame" x="10" y="149" width="312" height="16"/>
-                                    <autoresizingMask key="autoresizingMask"/>
+                                <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g82">
+                                    <rect key="frame" x="20" y="169" width="323" height="16"/>
                                     <buttonCell key="cell" type="check" title="Use &quot;tear off&quot; windows for project tools" imagePosition="left" alignment="left" state="on" inset="2" id="g84">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -211,11 +96,165 @@
                                         <action selector="setUseTearOffWindows:" target="-2" id="x19"/>
                                     </connections>
                                 </button>
+                                <box title="External Tools" translatesAutoresizingMaskIntoConstraints="NO" id="g11">
+                                    <rect key="frame" x="16" y="11" width="331" height="150"/>
+                                    <view key="contentView" id="g13">
+                                        <rect key="frame" x="0.0" y="0.0" width="331" height="136"/>
+                                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                                        <subviews>
+                                            <textField focusRingType="none" horizontalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g15">
+                                                <rect key="frame" x="18" y="97" width="64" height="15"/>
+                                                <textFieldCell key="cell" alignment="right" title="Debugger:" id="g17">
+                                                    <font key="font" metaFont="cellTitle"/>
+                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
+                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                </textFieldCell>
+                                            </textField>
+                                            <textField focusRingType="none" translatesAutoresizingMaskIntoConstraints="NO" id="g31">
+                                                <rect key="frame" x="88" y="92" width="159" height="24"/>
+                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" borderStyle="bezel" alignment="left" drawsBackground="YES" id="g33">
+                                                    <font key="font" metaFont="system"/>
+                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
+                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                </textFieldCell>
+                                                <connections>
+                                                    <action selector="setDebugger:" target="-2" id="x13"/>
+                                                </connections>
+                                            </textField>
+                                            <button horizontalHuggingPriority="1000" verticalHuggingPriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="g46">
+                                                <rect key="frame" x="255" y="92" width="56" height="24"/>
+                                                <buttonCell key="cell" type="push" title="Set..." bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="g48">
+                                                    <behavior key="behavior" lightByGray="YES" lightByContents="YES"/>
+                                                    <font key="font" metaFont="system"/>
+                                                    <modifierMask key="keyEquivalentModifierMask" command="YES"/>
+                                                </buttonCell>
+                                                <connections>
+                                                    <action selector="setDebugger:" target="-2" id="x14"/>
+                                                </connections>
+                                            </button>
+                                            <textField focusRingType="none" horizontalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g27">
+                                                <rect key="frame" x="18" y="61" width="64" height="15"/>
+                                                <textFieldCell key="cell" alignment="right" title="Editor:" id="g29">
+                                                    <font key="font" metaFont="cellTitle"/>
+                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
+                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                </textFieldCell>
+                                            </textField>
+                                            <textField focusRingType="none" translatesAutoresizingMaskIntoConstraints="NO" id="g36">
+                                                <rect key="frame" x="88" y="56" width="159" height="24"/>
+                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" borderStyle="bezel" alignment="left" drawsBackground="YES" id="g38">
+                                                    <font key="font" metaFont="system"/>
+                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
+                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                </textFieldCell>
+                                                <connections>
+                                                    <action selector="setEditor:" target="-2" id="x15"/>
+                                                </connections>
+                                            </textField>
+                                            <button horizontalHuggingPriority="1000" verticalHuggingPriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="g40">
+                                                <rect key="frame" x="255" y="56" width="56" height="24"/>
+                                                <buttonCell key="cell" type="push" title="Set..." bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="g42">
+                                                    <behavior key="behavior" lightByGray="YES" lightByContents="YES"/>
+                                                    <font key="font" metaFont="system"/>
+                                                    <modifierMask key="keyEquivalentModifierMask" command="YES"/>
+                                                </buttonCell>
+                                                <connections>
+                                                    <action selector="setEditor:" target="-2" id="x16"/>
+                                                </connections>
+                                            </button>
+                                            <textField focusRingType="none" horizontalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="gs1">
+                                                <rect key="frame" x="18" y="25" width="64" height="15"/>
+                                                <textFieldCell key="cell" alignment="right" title="GNUstep:" id="gs2">
+                                                    <font key="font" metaFont="cellTitle"/>
+                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
+                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                </textFieldCell>
+                                            </textField>
+                                            <textField toolTip="The GNUstep installation to build with: its prefix or the folder of GNUstep.sh. Empty finds GNUstep by itself." focusRingType="none" translatesAutoresizingMaskIntoConstraints="NO" id="gs3">
+                                                <rect key="frame" x="88" y="20" width="159" height="24"/>
+                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" borderStyle="bezel" alignment="left" drawsBackground="YES" id="gs4">
+                                                    <font key="font" metaFont="system"/>
+                                                    <color key="textColor" name="textColor" catalog="System" colorSpace="catalog"/>
+                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                </textFieldCell>
+                                                <connections>
+                                                    <action selector="setGNUstep:" target="-2" id="xs1"/>
+                                                </connections>
+                                            </textField>
+                                            <button horizontalHuggingPriority="1000" verticalHuggingPriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="gs5">
+                                                <rect key="frame" x="255" y="20" width="56" height="24"/>
+                                                <buttonCell key="cell" type="push" title="Set..." bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="gs6">
+                                                    <behavior key="behavior" lightByGray="YES" lightByContents="YES"/>
+                                                    <font key="font" metaFont="system"/>
+                                                    <modifierMask key="keyEquivalentModifierMask" command="YES"/>
+                                                </buttonCell>
+                                                <connections>
+                                                    <action selector="setGNUstep:" target="-2" id="xs2"/>
+                                                </connections>
+                                            </button>
+                                        </subviews>
+                                        <constraints>
+                                            <constraint firstItem="g31" firstAttribute="centerY" secondItem="g15" secondAttribute="centerY" id="6Sy-DW-VIx"/>
+                                            <constraint firstAttribute="trailing" secondItem="g46" secondAttribute="trailing" constant="20" symbolic="YES" id="7zT-63-KPP"/>
+                                            <constraint firstItem="gs3" firstAttribute="centerY" secondItem="gs1" secondAttribute="centerY" id="9hv-qF-oTs"/>
+                                            <constraint firstItem="gs1" firstAttribute="leading" secondItem="g13" secondAttribute="leading" constant="20" symbolic="YES" id="CtE-6K-olO"/>
+                                            <constraint firstItem="g40" firstAttribute="top" secondItem="g46" secondAttribute="bottom" constant="12" symbolic="YES" id="Eat-6r-w3E"/>
+                                            <constraint firstItem="g15" firstAttribute="leading" secondItem="g13" secondAttribute="leading" constant="20" symbolic="YES" id="FIT-PN-KjT"/>
+                                            <constraint firstItem="gs5" firstAttribute="top" secondItem="g40" secondAttribute="bottom" constant="12" symbolic="YES" id="FfM-Oi-fFr"/>
+                                            <constraint firstItem="gs5" firstAttribute="leading" secondItem="gs3" secondAttribute="trailing" constant="8" symbolic="YES" id="FwP-O6-Mdp"/>
+                                            <constraint firstItem="g40" firstAttribute="leading" secondItem="g36" secondAttribute="trailing" constant="8" symbolic="YES" id="GMw-qK-E8K"/>
+                                            <constraint firstItem="g46" firstAttribute="centerY" secondItem="g15" secondAttribute="centerY" id="GoW-ZS-Zbw"/>
+                                            <constraint firstItem="g27" firstAttribute="leading" secondItem="g13" secondAttribute="leading" constant="20" symbolic="YES" id="LHl-KK-k1J"/>
+                                            <constraint firstItem="gs5" firstAttribute="centerY" secondItem="gs1" secondAttribute="centerY" id="RQ4-UO-WLr"/>
+                                            <constraint firstItem="gs3" firstAttribute="leading" secondItem="gs1" secondAttribute="trailing" constant="8" symbolic="YES" id="VWQ-rH-V9u"/>
+                                            <constraint firstItem="g36" firstAttribute="leading" secondItem="g31" secondAttribute="leading" id="Zpr-Qg-oLM"/>
+                                            <constraint firstItem="g46" firstAttribute="top" secondItem="g13" secondAttribute="top" constant="20" symbolic="YES" id="acU-ut-5QU"/>
+                                            <constraint firstAttribute="bottom" secondItem="gs5" secondAttribute="bottom" constant="20" symbolic="YES" id="ii9-0N-giX"/>
+                                            <constraint firstItem="g46" firstAttribute="leading" secondItem="g31" secondAttribute="trailing" constant="8" symbolic="YES" id="mxh-bB-Txh"/>
+                                            <constraint firstAttribute="trailing" secondItem="gs5" secondAttribute="trailing" constant="20" symbolic="YES" id="p2a-nU-6RB"/>
+                                            <constraint firstItem="g36" firstAttribute="leading" secondItem="g27" secondAttribute="trailing" constant="8" symbolic="YES" id="rkt-Z4-V85"/>
+                                            <constraint firstItem="g40" firstAttribute="centerY" secondItem="g27" secondAttribute="centerY" id="tjz-VW-EX8"/>
+                                            <constraint firstItem="gs3" firstAttribute="leading" secondItem="g31" secondAttribute="leading" id="wMX-Nu-fXU"/>
+                                            <constraint firstItem="g31" firstAttribute="leading" secondItem="g15" secondAttribute="trailing" constant="8" symbolic="YES" id="xB8-Ar-jYT"/>
+                                            <constraint firstItem="g36" firstAttribute="centerY" secondItem="g27" secondAttribute="centerY" id="xFe-TT-iHe"/>
+                                            <constraint firstAttribute="trailing" secondItem="g40" secondAttribute="trailing" constant="20" symbolic="YES" id="zN0-jC-ybq"/>
+                                        </constraints>
+                                    </view>
+                                    <font key="titleFont" metaFont="system"/>
+                                </box>
                             </subviews>
+                            <constraints>
+                                <constraint firstItem="g76" firstAttribute="top" secondItem="g70" secondAttribute="bottom" constant="6" symbolic="YES" id="6XX-U4-Wqk"/>
+                                <constraint firstItem="g11" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="16" symbolic="YES" id="Bd0-Mq-XxZ"/>
+                                <constraint firstAttribute="trailing" secondItem="g70" secondAttribute="trailing" constant="20" symbolic="YES" id="CJP-xr-RT5"/>
+                                <constraint firstAttribute="bottom" secondItem="g11" secondAttribute="bottom" constant="11" symbolic="YES" id="FzU-MO-QXd"/>
+                                <constraint firstAttribute="trailing" secondItem="g11" secondAttribute="trailing" constant="16" symbolic="YES" id="Hsv-ds-O4V"/>
+                                <constraint firstItem="g64" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="P4i-uZ-Tey"/>
+                                <constraint firstItem="g82" firstAttribute="top" secondItem="g76" secondAttribute="bottom" constant="6" symbolic="YES" id="P9c-gn-TDO"/>
+                                <constraint firstAttribute="trailing" secondItem="g54" secondAttribute="trailing" constant="20" symbolic="YES" id="RTG-KR-Mcv"/>
+                                <constraint firstItem="g76" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="SgS-mc-Wyo"/>
+                                <constraint firstAttribute="trailing" secondItem="g82" secondAttribute="trailing" constant="20" symbolic="YES" id="TLl-I9-rgz"/>
+                                <constraint firstAttribute="trailing" secondItem="g64" secondAttribute="trailing" constant="20" symbolic="YES" id="Wkr-JJ-jsR"/>
+                                <constraint firstItem="g54" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="b8s-8c-xoJ"/>
+                                <constraint firstAttribute="trailing" secondItem="g76" secondAttribute="trailing" constant="20" symbolic="YES" id="bNj-kq-sQY"/>
+                                <constraint firstItem="g70" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="dxe-NC-RxB"/>
+                                <constraint firstItem="g64" firstAttribute="top" secondItem="g54" secondAttribute="bottom" constant="6" symbolic="YES" id="mB7-rd-TB8"/>
+                                <constraint firstItem="g54" firstAttribute="top" secondItem="g9" secondAttribute="top" constant="20" symbolic="YES" id="oMV-3E-6r8"/>
+                                <constraint firstItem="g11" firstAttribute="top" secondItem="g82" secondAttribute="bottom" constant="8" symbolic="YES" id="sDU-QA-E21"/>
+                                <constraint firstItem="g70" firstAttribute="top" secondItem="g64" secondAttribute="bottom" constant="6" symbolic="YES" id="skG-5K-gtx"/>
+                                <constraint firstItem="g82" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="t1y-bC-Ipp"/>
+                            </constraints>
                         </view>
                     </box>
                 </subviews>
+                <constraints>
+                    <constraint firstItem="g7" firstAttribute="top" secondItem="g5" secondAttribute="top" constant="20" symbolic="YES" id="7Bp-u0-6JM"/>
+                    <constraint firstAttribute="trailing" secondItem="g7" secondAttribute="trailing" constant="20" symbolic="YES" id="Rgs-js-zK1"/>
+                    <constraint firstItem="g7" firstAttribute="leading" secondItem="g5" secondAttribute="leading" constant="20" symbolic="YES" id="fmR-T2-X0T"/>
+                    <constraint firstAttribute="bottom" secondItem="g7" secondAttribute="bottom" constant="20" symbolic="YES" id="mKy-H1-flX"/>
+                </constraints>
             </view>
+            <point key="canvasLocation" x="80.5" y="183.5"/>
         </window>
     </objects>
 </document>
