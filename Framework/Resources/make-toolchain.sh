@@ -1642,7 +1642,7 @@ step_swift_foundation() {
   } > "$build/essentials.flags"
   # shellcheck disable=SC2086 # $link is words
   "$swiftc" -parse-as-library -O -module-cache-path "$cache" -module-name FoundationEssentials \
-    -package-name SwiftFoundation "@$build/essentials.flags" -I "$modules" -Xcc -D_GNU_SOURCE \
+    -module-link-name FoundationEssentials -package-name SwiftFoundation "@$build/essentials.flags" -I "$modules" -Xcc -D_GNU_SOURCE \
     -emit-module -emit-module-path "$modules/FoundationEssentials.swiftmodule" \
     -emit-library -o "$stage$PREFIX/lib/libFoundationEssentials.so" -Xlinker -soname=libFoundationEssentials.so \
     $link -L "$build" -l_FoundationCollections -l_FoundationCShims -lswiftSynchronization \
@@ -1663,7 +1663,8 @@ step_swift_foundation() {
     -module-link-name swiftFoundation -I "$modules" \
     -emit-module -emit-module-path "$modules/Foundation.swiftmodule" \
     -emit-library -o "$stage$PREFIX/lib/libswiftFoundation.so" -Xlinker -soname=libswiftFoundation.so \
-    $link -lFoundationEssentials -lswiftObjectiveC -lgnustep-base -lobjc "@$build/overlay.files"
+    $link -lFoundationEssentials -lswiftObjectiveC -lgnustep-base -lobjc -lBlocksRuntime \
+    "@$build/overlay.files"
 
   # Swift written for macOS's Foundation.
   cat > "$build/hello.swift" <<'SWIFT'
