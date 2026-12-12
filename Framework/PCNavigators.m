@@ -1117,6 +1117,10 @@ static NSButton *IconButton(CGFloat x, CGFloat barHeight, NSImage *image, NSStri
                                              selector:@selector(builderDidChange:)
                                                  name:PCProjectBuilderDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(builderDidChange:)
+                                                 name:PCProjectBuilderIssuesDidChangeNotification
+                                               object:nil];
     [self reloadItems];
   }
   return self;

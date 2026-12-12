@@ -33,9 +33,12 @@
 @class PCProjectBuilderOptions;
 @class PCDeployment;
 
-/* Posted by a project builder (the object) when a build or clean starts, finds
- * an issue or ends. */
+/* Posted by a project builder (the object) when a build or clean starts or ends. */
 extern NSString *PCProjectBuilderDidChangeNotification;
+
+/* Posted by a project builder for batches of issues received during a build.
+ * The build's final issues are available with its end notification. */
+extern NSString *PCProjectBuilderIssuesDidChangeNotification;
 
 typedef enum _ErrorLevel {
   ELFile,
@@ -97,6 +100,7 @@ typedef enum _ErrorLevel {
 
   // Error logging
   NSMutableArray  *errorArray;
+  NSTimer         *issueUpdateTimer;
   NSString        *buildResult;
   BOOL            buildSucceeded;
   NSMutableString *errorString;

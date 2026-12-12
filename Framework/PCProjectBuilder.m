@@ -54,6 +54,7 @@
 #endif
 
 NSString *PCProjectBuilderDidChangeNotification = @"PCProjectBuilderDidChangeNotification";
+NSString *PCProjectBuilderIssuesDidChangeNotification = @"PCProjectBuilderIssuesDidChangeNotification";
 
 static void SetBuildControl(NSButton *button, NSString *symbol, NSString *fallback, NSString *label) {
 	NSImage *image = nil;
@@ -138,6 +139,8 @@ static NSString *IssueFile(NSString *path, NSString *folder)
 #endif
 
   [[NSNotificationCenter defaultCenter] removeObserver:self];
+  [issueUpdateTimer invalidate];
+  RELEASE(issueUpdateTimer);
 
   if ([componentView superview])
   {
@@ -878,9 +881,19 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   [buildOptions show:[[componentView window] frame]];
 }
 
+- (void)_postIssueUpdate
+{
+  DESTROY(issueUpdateTimer);
+  [NOTIFICATION_CENTER postNotificationName:PCProjectBuilderIssuesDidChangeNotification
+                                     object:self];
+}
+
 - (void)cleanupAfterMake:(NSString *)statusString
 {
   //  NSString *statusString;
+
+  [issueUpdateTimer invalidate];
+  DESTROY(issueUpdateTimer);
 
   if (_isBuilding || _isCleaning)
   {
@@ -1595,8 +1608,15 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   if (items)
   {
     [errorArray addObjectsFromArray:items];
-    [NOTIFICATION_CENTER postNotificationName:PCProjectBuilderDidChangeNotification
-                                       object:self];
+    if (issueUpdateTimer == nil)
+    {
+      // The timer is invalidated on teardown. Under manual reference counting
+      // this capture lets the project release its builder while an update is pending.
+      __block PCProjectBuilder *builder = self;
+      issueUpdateTimer = [[NSTimer scheduledTimerWithTimeInterval:0.2 repeats:NO block:^(NSTimer *timer) {
+        [builder _postIssueUpdate];
+      }] retain];
+    }
   }
 }
 
