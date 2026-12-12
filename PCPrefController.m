@@ -330,10 +330,7 @@ static PCPrefController *_prefCtrllr = nil;
   }
 
   [panel setFrameAutosaveName:@"Preferences"];
-  if (![panel setFrameUsingName: @"Preferences"])
-  {
-    [panel center];
-  }
+  BOOL restoredFrame = [panel setFrameUsingName:@"Preferences"];
 
   [self loadPrefsSections];
 
@@ -344,6 +341,10 @@ static PCPrefController *_prefCtrllr = nil;
   [popupButton selectItemAtIndex:0];
   [self popupChanged:popupButton];
 
+  if (!restoredFrame)
+  {
+    [panel center];
+  }
   [panel makeKeyAndOrderFront:self];
 }
 
@@ -355,8 +356,44 @@ static PCPrefController *_prefCtrllr = nil;
 
   section = [sectionsDict objectForKey:[sender titleOfSelectedItem]];
   view = [section view];
+  if (view == nil)
+  {
+    return;
+  }
 
-  [sectionsView setContentView:view];
+  NSView *content = [panel contentView];
+  NSView *container = [sectionsView contentView];
+  if ([view superview] == container)
+  {
+    return;
+  }
+
+  [content layoutSubtreeIfNeeded];
+  NSSize size = [view fittingSize];
+  // Keep the nib's spacing where the constraints allow the pane to compress.
+  NSSize paneFrameSize = [view frame].size;
+  size.width = MAX(size.width, paneFrameSize.width);
+  size.height = MAX(size.height, paneFrameSize.height);
+  NSSize currentPaneSize = [container frame].size;
+  NSSize currentContentSize = [content frame].size;
+  NSRect frame = [panel frameRectForContentRect:NSMakeRect(
+    0, 0, size.width + currentContentSize.width - currentPaneSize.width,
+    size.height + currentContentSize.height - currentPaneSize.height)];
+  NSRect currentFrame = [panel frame];
+  frame.origin = NSMakePoint(NSMinX(currentFrame), NSMaxY(currentFrame) - NSHeight(frame));
+
+  [[[container subviews] firstObject] removeFromSuperview];
+  [panel setFrame:frame display:NO];
+  [view setTranslatesAutoresizingMaskIntoConstraints:NO];
+  [container addSubview:view];
+  [NSLayoutConstraint activateConstraints:@[
+    [[view leadingAnchor] constraintEqualToAnchor:[container leadingAnchor]],
+    [[view trailingAnchor] constraintEqualToAnchor:[container trailingAnchor]],
+    [[view topAnchor] constraintEqualToAnchor:[container topAnchor]],
+    [[view bottomAnchor] constraintEqualToAnchor:[container bottomAnchor]]
+  ]];
+  [content layoutSubtreeIfNeeded];
+  [content setNeedsDisplay:YES];
 }
 
 - (void)changeFont:(id)sender
