@@ -872,6 +872,12 @@ class Build:
             if compiler_path is None:
                 raise FileNotFoundError(swiftc)
             newest_header = max(newest_header, Path(compiler_path).stat().st_mtime_ns)
+            # The toolchain's Swift modules (Foundation, FoundationEssentials):
+            # an object compiled before they were made again names the
+            # libraries they had then for the linker.
+            if os.environ.get('GNUSTEP_TOOLCHAIN'):
+                modules = Path(os.environ['GNUSTEP_TOOLCHAIN']).glob('sysroot/*/*/lib/swift/linux/*.swiftmodule')
+                newest_header = max([newest_header, *(module.stat().st_mtime_ns for module in modules)])
             obj = directory / 'SwiftSources.o'
             # Diagnostics as clang writes them, one line each, which
             # ProjectCenter's issue list reads; Swift's own style adds
