@@ -19,6 +19,7 @@ include $(GNUSTEP_MAKEFILES)/common.make
 VERSION = 0.7.0
 APP_NAME = ProjectCenter
 ProjectCenter_APPLICATION_ICON = Images/ProjectCenter.tiff
+ProjectCenter_WINDRES_FILES = ProjectCenter.rc
 
 #
 # SVN information for releases
