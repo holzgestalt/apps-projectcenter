@@ -1,0 +1,174 @@
+/*
+ Swift syntax definition for ProjectCenter.
+
+ This program is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation; either version 2 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program; if not, write to the Free Software
+ Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA
+ */
+
+{
+  FileTypes = ("swift");
+  Contexts = (
+    {
+      Keywords = (
+        { Pattern = "<actor>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<any>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<as>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<associatedtype>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<async>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<await>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<break>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<case>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<catch>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<class>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<continue>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<convenience>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<default>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<defer>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<deinit>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<didSet>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<do>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<else>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<enum>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<extension>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<fallthrough>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<fileprivate>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<final>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<for>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<func>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<get>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<guard>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<if>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<import>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<in>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<indirect>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<init>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<inout>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<internal>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<is>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<lazy>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<let>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<macro>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<mutating>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<nonisolated>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<nonmutating>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<open>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<operator>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<override>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<package>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<precedencegroup>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<private>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<protocol>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<public>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<repeat>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<required>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<rethrows>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<return>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<self>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<Self>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<set>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<some>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<static>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<struct>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<subscript>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<super>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<switch>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<throw>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<throws>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<try>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<typealias>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<unowned>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<var>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<weak>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<where>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<while>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+        { Pattern = "<willSet>"; ForegroundColor = "0.6 0.45 0.75"; Bold = YES; },
+
+        /* Standard library types */
+        { Pattern = "<Any>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Array>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Bool>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Character>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Dictionary>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Double>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Error>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Float>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Int>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Int8>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Int16>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Int32>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Int64>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Never>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Optional>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Result>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Set>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<String>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<UInt>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<UInt8>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<UInt16>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<UInt32>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<UInt64>"; ForegroundColor = "0.18 0.55 0.34"; },
+        { Pattern = "<Void>"; ForegroundColor = "0.18 0.55 0.34"; },
+
+        /* Literals */
+        { Pattern = "<false>"; ForegroundColor = "0.16 0.16 0.65"; },
+        { Pattern = "<nil>"; ForegroundColor = "0.16 0.16 0.65"; },
+        { Pattern = "<true>"; ForegroundColor = "0.16 0.16 0.65"; },
+        { Pattern = "<0b[01][01_]*>"; ForegroundColor = "0.16 0.16 0.65"; },
+        { Pattern = "<0o[01234567][01234567_]*>"; ForegroundColor = "0.16 0.16 0.65"; },
+        { Pattern = "<0x[0123456789abcdefABCDEF][0123456789abcdefABCDEF_]*>"; ForegroundColor = "0.16 0.16 0.65"; },
+        { Pattern = "<[0123456789][0123456789_]*\\.[0123456789][0123456789_]*>"; ForegroundColor = "0.16 0.16 0.65"; },
+        { Pattern = "<[0123456789][0123456789_]*>"; ForegroundColor = "0.16 0.16 0.65"; },
+
+        /* Attributes, directives and macros */
+        {
+          Pattern = "[@#][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*>";
+          ForegroundColor = "0.63 0.13 0.74";
+        }
+      );
+    },
+
+    /* Match multiline strings before ordinary strings. */
+    {
+      Beginning = "\"\"\"";
+      Ending = "\"\"\"";
+      ContextSkips = ("\\\\\\\\", "\\\\\"");
+      ForegroundColor = "0.8 0.0 0.0";
+    },
+    {
+      Beginning = "\"";
+      Ending = "[\"\r\n]";
+      ContextSkips = ("\\\\\\\\", "\\\\\"");
+      ForegroundColor = "0.8 0.0 0.0";
+    },
+
+    /* Backticks let keywords be used as identifiers. */
+    {
+      Beginning = "`";
+      Ending = "[`\r\n]";
+    },
+
+    {
+      Beginning = "/\\*";
+      Ending = "\\*/";
+      ForegroundColor = "0.4 0.4 0.4";
+      Italic = YES;
+    },
+    {
+      Beginning = "//";
+      Ending = "[\r\n]";
+      ForegroundColor = "0.4 0.4 0.4";
+      Italic = YES;
+    }
+  );
+}

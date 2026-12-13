@@ -24,6 +24,7 @@ ProjectCenter_RESOURCE_FILES= \
     Resources/C.syntax \
     Resources/ObjC.syntax \
     Resources/Plist.syntax \
+    Resources/Swift.syntax \
     Resources/FileC.tiff \
     Resources/FileCH.tiff \
     Resources/FileH.tiff \

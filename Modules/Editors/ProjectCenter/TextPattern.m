@@ -82,7 +82,6 @@ ParseTextPatternItem (NSString *string, NSUInteger *index)
         }
         else if (c == ']')
         {
-          i++;
           break;
         }
 
@@ -106,6 +105,7 @@ ParseTextPatternItem (NSString *string, NSUInteger *index)
       newItem->type = MultipleCharactersTextPatternItem;
       newItem->data.multiChar.nCharacters = nChars;
       newItem->data.multiChar.characters = buf;
+      i++;
     }
       break;
     case '.':
@@ -364,22 +364,15 @@ IsMemberOfCharacterClass(unichar c, unichar *charClass, unsigned int n)
 }
 
 /**
- * Returns YES if the passed character argument is an alphanumeric
- * character, and NO if it isn't.
+ * Letters, digits and underscores count as word characters in source code.
  */
 static inline BOOL
-my_isalnum (unichar c)
+IsWordCharacter(unichar c)
 {
-  if ((c >= 'a' && c <= 'z') ||
-      (c >= 'A' && c <= 'Z') ||
-      (c >= '0' && c <= '9'))
-  {
-    return YES;
-  }
-  else
-  {
-    return NO;
-  }
+  return (c >= 'a' && c <= 'z') ||
+         (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') ||
+         c == '_';
 }
 
 static inline BOOL
@@ -473,7 +466,7 @@ CheckTextPatternItemPresence(TextPatternItem *item,
 
       if (i > 0)
       {
-        if (my_isalnum(string[i - 1]))
+        if (IsWordCharacter(string[i - 1]))
         {
           return NO;
         }
@@ -497,7 +490,7 @@ CheckTextPatternItemPresence(TextPatternItem *item,
         return YES;
       }
 
-      if (!my_isalnum(string[i]))
+      if (!IsWordCharacter(string[i]))
       {
         return YES;
       }

@@ -316,6 +316,7 @@
 		EDE7CB6794CE77F23237779B /* ProjectCenter_main.m in Sources */ = {isa = PBXBuildFile; fileRef = 1F7952BD19B85683F854F609 /* ProjectCenter_main.m */; };
 		EE56240DDC0890B0289B01A8 /* ProjectInspector.xib in Resources */ = {isa = PBXBuildFile; fileRef = 99A4A9392947F4C7F31C47A1 /* ProjectInspector.xib */; };
 		EFCC01F84215FB6AFAA573BE /* GSNavigatorBreakpointsTemplate.tiff in Resources */ = {isa = PBXBuildFile; fileRef = EF94DFABECDCB7EBD63BCD90 /* GSNavigatorBreakpointsTemplate.tiff */; };
+		F141ED9176C441AD87487954 /* Swift.syntax in Resources */ = {isa = PBXBuildFile; fileRef = 751ECAA9E333486EAB4CDED2 /* Swift.syntax */; };
 		F183C6BA256B181C609CA7F2 /* PCFileNameIcon.h in Headers */ = {isa = PBXBuildFile; fileRef = C00E40ED9F6BEF83B0EDA084 /* PCFileNameIcon.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		F227801BF16BE360D94BE038 /* PCProjectLoadedFiles.m in Sources */ = {isa = PBXBuildFile; fileRef = AF7FFD5D7587B2363C7C82F0 /* PCProjectLoadedFiles.m */; };
 		F25CBAF4E931C287CA150F0D /* Run.tiff in Resources */ = {isa = PBXBuildFile; fileRef = 86098F4D5403CF1CA2A64811 /* Run.tiff */; };
@@ -812,6 +813,7 @@
 		71AD3FC2EC5AB50A1E9C0F2C /* FileMM.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = FileMM.tiff; sourceTree = "<group>"; };
 		731D1EB0E6415122B16FF94F /* GSStepIntoTemplate.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = GSStepIntoTemplate.tiff; sourceTree = "<group>"; };
 		7498E4CF5A482D51FDEAA391 /* nibSuitcase.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = nibSuitcase.tiff; sourceTree = "<group>"; };
+		751ECAA9E333486EAB4CDED2 /* Swift.syntax */ = {isa = PBXFileReference; lastKnownFileType = text; path = Swift.syntax; sourceTree = "<group>"; };
 		764E8EA90025401C13478AC4 /* SavingPrefs.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = SavingPrefs.xib; sourceTree = "<group>"; };
 		770AE05CBD2C89226943DFC6 /* ProjectCenter_uml.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = ProjectCenter_uml.tiff; sourceTree = "<group>"; };
 		7730406DF2EAEA7392EE3062 /* Info.table */ = {isa = PBXFileReference; lastKnownFileType = text; path = Info.table; sourceTree = "<group>"; };
@@ -1836,6 +1838,7 @@
 				1AB9E1A6694082165AA1A5E7 /* LineJumper.xib */,
 				101CB18C84099A22FA82CA76 /* ObjC.syntax */,
 				2BA1EB0193A9B99A2D92EA10 /* Plist.syntax */,
+				751ECAA9E333486EAB4CDED2 /* Swift.syntax */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -2615,6 +2618,7 @@
 				FD0B376C183236902B1A994F /* C.syntax in Resources */,
 				5F1C38C77F458BA2C72052A8 /* ObjC.syntax in Resources */,
 				D8F2A12F09C4D3146A15ED3D /* Plist.syntax in Resources */,
+				F141ED9176C441AD87487954 /* Swift.syntax in Resources */,
 				B704458A84A6BB2BF4E42319 /* FileC.tiff in Resources */,
 				5DC3C712C8CBBEC7386620C5 /* FileCH.tiff in Resources */,
 				D0FF0A4366E2CBD4698A161B /* FileH.tiff in Resources */,
