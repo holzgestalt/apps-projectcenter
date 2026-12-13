@@ -110,10 +110,11 @@
                                     <segmentedCell key="cell" controlSize="small" borderStyle="border" alignment="left" style="rounded" trackingMode="selectOne" id="e16">
                                         <font key="font" metaFont="system" size="11"/>
                                         <segments>
-                                            <segment label="Identity" width="72"/>
-                                            <segment label="Attributes" width="72" selected="YES"/>
-                                            <segment label="Size" width="72"/>
-                                            <segment label="Connections" width="72"/>
+                                            <segment label="File" width="38"/>
+                                            <segment label="Identity" width="52"/>
+                                            <segment label="Attributes" width="66" selected="YES"/>
+                                            <segment label="Size" width="38"/>
+                                            <segment label="Connections" width="80"/>
                                         </segments>
                                     </segmentedCell>
                                     <connections>

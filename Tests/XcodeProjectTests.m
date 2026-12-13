@@ -1315,6 +1315,83 @@ static void TestProjectEditing(void)
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
 
+static void TestFileTargetMembership(void)
+{
+  NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                    [[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString *bundle = [root stringByAppendingPathComponent:@"Membership.xcodeproj"];
+  NSString *pbx = [bundle stringByAppendingPathComponent:@"project.pbxproj"];
+  NSString *source = [root stringByAppendingPathComponent:@"Sources/Shared.swift"];
+  NSString *interface = [root stringByAppendingPathComponent:@"Base.lproj/Window.xib"];
+  NSString *synchronized = [root stringByAppendingPathComponent:@"Modern/Nested/Shared file.swift"];
+  NSString *error = nil;
+  NSString *fixture = @"// !$*UTF8*$!\n{rootObject=PROJ;objects={\n"
+    "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(APP,TESTS,TOOLS);};\n"
+    "APP={isa=PBXNativeTarget;name=Sample;buildPhases=(APP_SOURCES);fileSystemSynchronizedGroups=(SYNC);};\n"
+    "TESTS={isa=PBXNativeTarget;name=Tests;buildPhases=(TEST_SOURCES);};\n"
+    "TOOLS={isa=PBXAggregateTarget;name=Tools;};\n"
+    "APP_SOURCES={isa=PBXSourcesBuildPhase;files=(EXISTING /* Keep this comment */);};\n"
+    "EXISTING={isa=PBXBuildFile;fileRef=SOURCE;settings={COMPILER_FLAGS=\"-D ORIGINAL\";};};\n"
+    "TEST_SOURCES={isa=PBXSourcesBuildPhase;files=(OTHER /* Keep this too */,);};\n"
+    "OTHER={isa=PBXBuildFile;fileRef=UTILITY;};\n"
+    "SOURCE={isa=PBXFileReference;path=Sources/Shared.swift;sourceTree=\"<group>\";};\n"
+    "UTILITY={isa=PBXFileReference;path=Helper.swift;sourceTree=\"<group>\";};\n"
+    "ROOT={isa=PBXGroup;children=(SOURCE,UTILITY,VARIANT,SYNC);sourceTree=\"<group>\";};\n"
+    "VARIANT={isa=PBXVariantGroup;name=Window.xib;children=(BASE,DE);sourceTree=\"<group>\";};\n"
+    "BASE={isa=PBXFileReference;path=Base.lproj/Window.xib;sourceTree=\"<group>\";};\n"
+    "DE={isa=PBXFileReference;path=de.lproj/Window.xib;sourceTree=\"<group>\";};\n"
+    "SYNC={isa=PBXFileSystemSynchronizedRootGroup;path=Modern;sourceTree=\"<group>\";exceptions=(EXC);};\n"
+    "EXC={isa=PBXFileSystemSynchronizedBuildFileExceptionSet;target=APP;membershipExceptions=(Hidden.swift);};\n"
+    "};}\n";
+
+  Write(root, @"Membership.xcodeproj/project.pbxproj", fixture);
+  Write(root, @"Sources/Shared.swift", @"// shared");
+  Write(root, @"Helper.swift", @"// other source");
+  Write(root, @"Base.lproj/Window.xib", @"<document/>");
+  Write(root, @"de.lproj/Window.xib", @"<document/>");
+  Write(root, @"Modern/Nested/Shared file.swift", @"// synchronized");
+  NSArray *(^membership)(NSString *) = ^NSArray *(NSString *path) {
+    return [[PCXcodeProject targetMembershipOfFile:path inProjectAtPath:bundle] valueForKey:@"Member"];
+  };
+  NSDictionary *(^objects)(void) = ^NSDictionary *{
+    return [NSDictionary dictionaryWithContentsOfFile:pbx][@"objects"];
+  };
+
+  Check([membership(source) isEqual:@[@YES, @NO]], @"explicit source belongs only to the app");
+  Check([PCXcodeProject setFile:source member:YES ofTarget:@"TESTS" inProjectAtPath:bundle error:&error], error);
+  Check([membership(source) isEqual:@[@YES, @YES]], @"a file can belong to both targets");
+  Check([objects()[@"TEST_SOURCES"][@"files"] count] == 2, @"adding a source preserves another build entry");
+  NSString *afterAdd = [NSString stringWithContentsOfFile:pbx encoding:NSUTF8StringEncoding error:NULL];
+  Check([PCXcodeProject setFile:source member:YES ofTarget:@"TESTS" inProjectAtPath:bundle error:&error]
+        && [[NSString stringWithContentsOfFile:pbx encoding:NSUTF8StringEncoding error:NULL] isEqual:afterAdd],
+        @"repeating the same edit leaves the file byte for byte");
+  Check([PCXcodeProject setFile:source member:NO ofTarget:@"TESTS" inProjectAtPath:bundle error:&error], error);
+  Check([membership(source) isEqual:@[@YES, @NO]]
+        && [objects()[@"TEST_SOURCES"][@"files"] isEqual:@[@"OTHER"]]
+        && [objects()[@"EXISTING"][@"settings"][@"COMPILER_FLAGS"] isEqual:@"-D ORIGINAL"],
+        @"removing membership preserves the original target and its compiler flags");
+  NSString *afterRemove = [NSString stringWithContentsOfFile:pbx encoding:NSUTF8StringEncoding error:NULL];
+  Check([afterRemove containsString:@"OTHER /* Keep this too */"] && [afterRemove containsString:@"EXISTING /* Keep this comment */"],
+        @"unrelated project comments survive membership edits");
+
+  Check([PCXcodeProject setFile:interface member:YES ofTarget:@"APP" inProjectAtPath:bundle error:&error], error);
+  Check([membership([root stringByAppendingPathComponent:@"de.lproj/Window.xib"]) isEqual:@[@YES, @NO]],
+        @"a localized interface is added as a variant group");
+
+  Check([membership(synchronized) isEqual:@[@YES, @NO]], @"synchronized membership inherits the folder's targets");
+  Check([PCXcodeProject setFile:synchronized member:NO ofTarget:@"APP" inProjectAtPath:bundle error:&error]
+        && [PCXcodeProject setFile:synchronized member:YES ofTarget:@"TESTS" inProjectAtPath:bundle error:&error], error);
+  Check([membership(synchronized) isEqual:@[@NO, @YES]], @"file exceptions can exclude from one target and include in another");
+  Check([objects()[@"EXC"][@"membershipExceptions"] containsObject:@"Hidden.swift"],
+        @"synchronized edits preserve existing exceptions");
+  Check([PCXcodeProject setFile:synchronized member:YES ofTarget:@"APP" inProjectAtPath:bundle error:&error]
+        && [PCXcodeProject setFile:synchronized member:NO ofTarget:@"TESTS" inProjectAtPath:bundle error:&error]
+        && [membership(synchronized) isEqual:@[@YES, @NO]], @"removing exceptions restores the folder defaults");
+  Check([PCXcodeProject targetMembershipOfFile:[root stringByAppendingPathComponent:@"outside.m"] inProjectAtPath:bundle] == nil,
+        @"files without a project reference have no target membership");
+  [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+}
+
 /* Edit → Convert → To XIB...: the interfaces of a project, without the
  * copies in build products, and their XIBs as gorm2xib writes them. */
 static void TestConvertToXIB(void)
@@ -1885,6 +1962,7 @@ int main(int argc, char **argv)
     TestDeployment();
     TestCrossToolchain();
     TestProjectEditing();
+    TestFileTargetMembership();
     TestGNUstepOnMac();
     TestGormArchives();
     TestInterfaceDocument();

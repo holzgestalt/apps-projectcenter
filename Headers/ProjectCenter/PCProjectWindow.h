@@ -34,6 +34,7 @@
 @class PCProjectBrowser;
 @class PCProjectLoadedFiles;
 @class PCButton;
+@class PCFileInspector;
 
 @interface PCProjectWindow : NSObject <NSSplitViewDelegate>
 {
@@ -66,6 +67,9 @@
   id          debugNavigator;
   id          issueNavigator;
   id          xcodeProjectEditor;  // shown when the project row is selected
+  PCFileInspector *fileInspector;
+  NSView      *fileInspectorArea;
+  BOOL         showsFileInspector;
   NSSplitView *contentSplit;   // editor above the collapsible bottom area
   NSBox       *bottomView;     // build or run output
   CGFloat     bottomHeight;
@@ -99,6 +103,7 @@
 - (void)showProjectLaunch:(id)sender;
 - (void)showProjectEditor:(id)sender;
 - (void)toggleNavigator:(id)sender;
+- (void)toggleFileInspector:(id)sender;
 - (void)showDebugArea:(NSView *)view;
 /* Xcode projects: targets, build settings and phases in the editor area. */
 - (void)showProjectOverview;

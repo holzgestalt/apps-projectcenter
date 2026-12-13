@@ -84,7 +84,7 @@ enum {
    */
   runButton = [[PCButton alloc] initWithFrame: NSMakeRect(0,271,43,43)];
   [runButton setTitle: @"Run"];
-  [runButton setImage: IMAGE(@"Run")];
+  [runButton setImage: PCSymbolImage(@"play.fill", @"Run", @"NSTouchBarPlayTemplate")];
   [runButton setTarget: self];
   [runButton setAction: @selector(run:)];
   [runButton setAutoresizingMask: (NSViewMaxXMargin | NSViewMinYMargin)];

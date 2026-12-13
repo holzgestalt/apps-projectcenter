@@ -4,7 +4,7 @@
  * Misc preferences. */
 #define PCGNUstepDefault @"GNUstepInstallation"
 
-/* Read-only project metadata adapter. Source files remain editable. */
+/* Reads Xcode project metadata and applies focused edits to project.pbxproj. */
 @interface PCXcodeProject : NSObject
 /* The project dictionary for one application target of the project: of
  * several, the run target of the scheme chosen last, else the first for this
@@ -18,6 +18,13 @@
  * ProductType, ProductName, Configurations, Phases, Dependencies}, a phase
  * {Name, Kind, Files, Paths, Script}, Paths being the files found locally. */
 + (NSDictionary *)overviewOfProjectAtPath:(NSString *)path error:(NSString **)error;
+
+/* Native targets for a file, with Name, Identifier, Member and Editable.
+ * Detail describes the phase or why a target is read-only. Returns nil for
+ * files outside the project. Changing membership writes project.pbxproj. */
++ (NSArray *)targetMembershipOfFile:(NSString *)file inProjectAtPath:(NSString *)path;
++ (BOOL)setFile:(NSString *)file member:(BOOL)member ofTarget:(NSString *)target
+  inProjectAtPath:(NSString *)path error:(NSString **)error;
 
 /* Editing the project, for the General pane. project.pbxproj is changed as
  * text, one entry at a time, so the rest of the file stays as Xcode wrote it;

@@ -3,6 +3,7 @@
 #import <Protocols/CodeEditor.h>
 @class PCInterfaceItem;
 @class PCInterfaceDocument;
+@class PCFileInspector;
 
 @interface PCInterfaceEditor : NSObject <CodeEditor>
 {
@@ -23,9 +24,12 @@
   IBOutlet NSTextField *_status;
   NSUndoManager *_undoManager;
   NSDictionary *_frameSnapshot;  // state before a drag on the canvas
-  // Inspector, as Xcode's: Identity, Attributes, Size and Connections
+  // The file inspector and inspectors for the selected interface object.
   IBOutlet NSSegmentedControl *_inspectorTabs;
   IBOutlet NSTabView *_inspectorPanes;
+  PCFileInspector *_fileInspector;
+  NSView *_inspectorContainer;
+  NSSplitView *_interfaceSplit;
   IBOutlet NSScrollView *_identityScroll, *_attributesScroll, *_sizeScroll;
   NSMutableArray *_inspectorBindings;  // what each inspector control edits
   NSMutableSet *_inspectedAttributes;  // shown in a form, not in Other Attributes
@@ -61,4 +65,5 @@
 /* Shows the frame of the selection while it is dragged on the canvas. */
 - (void)updateFrameFields;
 - (void)showInspectorPane:(id)sender;
+- (void)setInspectorVisible:(BOOL)visible;
 @end

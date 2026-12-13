@@ -91,6 +91,7 @@
 		2F28C3924A417AE06D6C93EF /* Main.gsmarkup in Resources */ = {isa = PBXBuildFile; fileRef = 1789F8372976C5D29FFFCD31 /* Main.gsmarkup */; };
 		F2E7B3298993E40D72DBAED9 /* PCInterfaceRendering.m in Sources */ = {isa = PBXBuildFile; fileRef = C699198FF1684FF6A13FF24B /* PCInterfaceRendering.m */; };
 		88DA2B476B6E284C94462C61 /* PCInterfaceInspector.m in Sources */ = {isa = PBXBuildFile; fileRef = 0B5BAC294DE92E20C9AAC2A6 /* PCInterfaceInspector.m */; };
+		88DA2B476B6E284C94462C62 /* PCFileInspector.m in Sources */ = {isa = PBXBuildFile; fileRef = 0B5BAC294DE92E20C9AAC2A7 /* PCFileInspector.m */; };
 		2FF1505A648317FA8274B2C6 /* PCInterfaceEditor.m in Sources */ = {isa = PBXBuildFile; fileRef = FD843F4074223E8030FEA80A /* PCInterfaceEditor.m */; };
 		300FC0EBA649ED0ED58E6494 /* Info.gnustep in Resources */ = {isa = PBXBuildFile; fileRef = B3A984886A544CCA6E604EB4 /* Info.gnustep */; };
 		303300595368ADAB24E0CD5E /* PCPrefController.m in Sources */ = {isa = PBXBuildFile; fileRef = C64CA23F3863422298734D48 /* PCPrefController.m */; };
@@ -996,6 +997,8 @@
 		88938EFF881CC91205388751 /* PCInterfaceRendering.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCInterfaceRendering.h; sourceTree = "<group>"; };
 		C699198FF1684FF6A13FF24B /* PCInterfaceRendering.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCInterfaceRendering.m; sourceTree = "<group>"; };
 		0B5BAC294DE92E20C9AAC2A6 /* PCInterfaceInspector.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCInterfaceInspector.m; sourceTree = "<group>"; };
+		0B5BAC294DE92E20C9AAC2A7 /* PCFileInspector.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCFileInspector.m; sourceTree = "<group>"; };
+		0B5BAC294DE92E20C9AAC2A8 /* PCFileInspector.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCFileInspector.h; sourceTree = "<group>"; };
 		FD843F4074223E8030FEA80A /* PCInterfaceEditor.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCInterfaceEditor.m; sourceTree = "<group>"; };
 		FE0B1210CD84FB4E4CF755DE /* GNUmakefile.preamble */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.make; path = GNUmakefile.preamble; sourceTree = "<group>"; };
 		FE126D15C40C0D6ED083CD36 /* PCBundleProject.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCBundleProject.h; sourceTree = "<group>"; };
@@ -1321,6 +1324,8 @@
 				88938EFF881CC91205388751 /* PCInterfaceRendering.h */,
 				C699198FF1684FF6A13FF24B /* PCInterfaceRendering.m */,
 				0B5BAC294DE92E20C9AAC2A6 /* PCInterfaceInspector.m */,
+				0B5BAC294DE92E20C9AAC2A8 /* PCFileInspector.h */,
+				0B5BAC294DE92E20C9AAC2A7 /* PCFileInspector.m */,
 				90C8A7D653B0E17310A370F9 /* PCLogController.m */,
 				698BE82A91B1F36C6481F814 /* PCMakefileFactory.m */,
 				EC9EF7FBBF96700F5C9DF120 /* PCNavigators.h */,
@@ -2847,6 +2852,7 @@
 				2FF1505A648317FA8274B2C6 /* PCInterfaceEditor.m in Sources */,
 				F2E7B3298993E40D72DBAED9 /* PCInterfaceRendering.m in Sources */,
 				88DA2B476B6E284C94462C61 /* PCInterfaceInspector.m in Sources */,
+				88DA2B476B6E284C94462C62 /* PCFileInspector.m in Sources */,
 				C706E69EC9BA11B4BB5C8607 /* PCFileTypeIcon.m in Sources */,
 				13FFC0D547CF8F5CF3E17424 /* PCMakefileFactory.m in Sources */,
 				BF44BEA8ABCC348BE3BED4F5 /* PCFileManager.m in Sources */,

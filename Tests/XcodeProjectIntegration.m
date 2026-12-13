@@ -402,6 +402,14 @@ int main(int argc, char **argv)
         Check([item image] != nil && [item action] != NULL && [[item toolTip] length], @"toolbar items have image, action and tooltip");
     Check(fabs([mainSplit frame].size.height - [[window contentView] bounds].size.height) < 1, @"panes fill the window below the toolbar");
     Check(![projectWindow isBottomAreaVisible], @"bottom area starts hidden");
+    NSView *fileInspector = [projectWindow valueForKey:@"fileInspectorArea"];
+    Check([fileInspector superview] == mainSplit &&
+          NSMaxX([[editorPane superview] frame]) <= NSMinX([fileInspector frame]),
+          @"the file inspector is to the right of the editor");
+    [projectWindow toggleFileInspector:nil];
+    Check([fileInspector superview] == nil, @"the Inspector button hides the file inspector");
+    [projectWindow toggleFileInspector:nil];
+    Check([fileInspector superview] == mainSplit, @"the Inspector button restores the file inspector");
     CGFloat editorHeight = [editorPane frame].size.height;
     [projectWindow showProjectBuild:nil];
     NSView *buildView = [[project projectBuilder] componentView];
@@ -417,7 +425,9 @@ int main(int argc, char **argv)
     [projectWindow toggleBottomArea:nil];
     Check([projectWindow isBottomAreaVisible] && [[[project projectLauncher] componentView] window] == window, @"bottom area reopens with its last content");
     [projectWindow toggleNavigator:nil];
-    Check(![projectWindow isNavigatorVisible] && [sidebar window] == nil && fabs([editorPane frame].size.width - [mainSplit bounds].size.width) < 1, @"hiding the navigator widens the editor");
+    Check(![projectWindow isNavigatorVisible] && [sidebar window] == nil &&
+          fabs(NSMinX([fileInspector frame]) - [mainSplit dividerThickness] - NSWidth([editorPane frame])) < 1,
+          @"hiding the navigator widens the editor up to the inspector");
     [projectWindow toggleNavigator:nil];
     Check([projectWindow isNavigatorVisible] && fabs([sidebar frame].size.width - sidebarWidth) < 1 && NSMaxX([sidebar frame]) <= NSMinX([[editorPane superview] frame]), @"navigator returns at its width on the left");
     [projectWindow showProjectBuild:nil];
@@ -510,6 +520,15 @@ int main(int argc, char **argv)
     id interfaceEditor = [[project projectEditor] activeEditor];
     Check([interfaceEditor isKindOfClass:[PCInterfaceEditor class]], @"single XIB selection opens visual editor");
     Check([[interfaceEditor componentView] window] == window, @"visual editor is embedded in project window");
+    NSTabView *objectInspectors = [interfaceEditor valueForKey:@"inspectorPanes"];
+    NSSegmentedControl *objectInspectorTabs = [interfaceEditor valueForKey:@"inspectorTabs"];
+    Check([fileInspector superview] == nil && [objectInspectorTabs segmentCount] == 5,
+          @"the XIB editor uses its own inspector with a File segment");
+    [objectInspectorTabs setSelectedSegment:0];
+    [interfaceEditor showInspectorPane:objectInspectorTabs];
+    Check([[[objectInspectors selectedTabViewItem] identifier] isEqual:@"File"], @"File opens the XIB's file inspector");
+    [objectInspectorTabs setSelectedSegment:2];
+    [interfaceEditor showInspectorPane:objectInspectorTabs];
     PumpEvents(0.1);
     NSOutlineView *objectTree = [interfaceEditor valueForKey:@"tree"];
     Check([objectTree isKindOfClass:[NSOutlineView class]], @"interface objects use NSOutlineView");

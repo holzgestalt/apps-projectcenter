@@ -24,6 +24,15 @@
 #import <ProjectCenter/PCCompat.h>
 #include <stdarg.h>
 
+NSImage *PCSymbolImage(NSString *symbol, NSString *label, NSString *fallback)
+{
+  SEL selector = @selector(imageWithSystemSymbolName:accessibilityDescription:);
+  NSImage *image = nil;
+  if (symbol && [NSImage respondsToSelector:selector])
+    image = [NSImage performSelector:selector withObject:symbol withObject:label];
+  return image ?: [NSImage imageNamed:fallback];
+}
+
 #ifndef GNUSTEP
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 

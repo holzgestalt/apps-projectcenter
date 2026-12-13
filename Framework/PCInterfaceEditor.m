@@ -11,6 +11,7 @@
 #endif
 #import "PCGormArchive.h"
 #import "PCGormXIBWriter.h"
+#import "PCFileInspector.h"
 #import "PCInterfaceDocument.h"
 #import "PCInterfaceRendering.h"
 #import <ProjectCenter/PCEditorManager.h>
@@ -508,6 +509,7 @@ static const CGFloat Handles[8][2] = {{0,0},{0.5,0},{1,0},{0,0.5},{1,0.5},{0,1},
   [_tree setDelegate:nil]; [_tree setDataSource:nil]; [_rootItem release];
   [_connectionTable setDataSource:nil]; [_connectionTable setDelegate:nil];
   [_connectionRows release]; [_inspectorBindings release]; [_inspectedAttributes release];
+  [_fileInspector release]; [_inspectorContainer release];
   [_inspectedIdentifier release];
   [_connectionTargets release]; [_frameSnapshot release]; [_constraintItems release];
   [_undoManager removeAllActionsWithTarget:self]; [_undoManager release];

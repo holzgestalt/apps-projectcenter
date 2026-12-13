@@ -28,6 +28,11 @@
 #ifndef _PCCompat_h_
 #define _PCCompat_h_
 
+#ifdef __OBJC__
+@class NSImage, NSString;
+extern NSImage *PCSymbolImage(NSString *symbol, NSString *label, NSString *fallback);
+#endif
+
 #ifndef GNUSTEP
 
 #include <string.h>

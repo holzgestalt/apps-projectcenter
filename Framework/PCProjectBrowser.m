@@ -637,6 +637,24 @@ static NSMenu *FileFilterRecentsMenu(void)
 
 - (NSString *)nameOfSelectedFile { PCSourceItem *item = [self selectedItem]; return item ? item->file : nil; }
 - (NSString *)pathToSelectedFile { return [self nameOfSelectedFile] ? [self path] : nil; }
+
+- (NSString *)selectedAbsoluteFilePath
+{
+  PCSourceItem *item = [self selectedItem];
+  if (!item || !item->file) return nil;
+  return [item->owner pathForFile:item->file forKey:[item->owner keyForCategory:item->category]];
+}
+
+- (NSString *)xcodeProjectPathForFilePath:(NSString *)filePath
+{
+  if (![filePath length]) return nil;
+  NSString *path = [self categoryPathForFilePath:filePath];
+  PCSourceItem *item = path ? [sourceItems objectForKey:path] : nil;
+  for (PCSourceItem *parent = item; parent; parent = parent->parent)
+    if (parent->xcodeProject) return parent->xcodeProject;
+  return [[(item ? item->owner : project) projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+}
+
 - (NSString *)nameOfSelectedCategory
 {
   NSString *category = nil;

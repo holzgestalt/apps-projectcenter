@@ -72,6 +72,7 @@ ProjectCenter_OBJC_FILES = \
   PCDefinitionFinder.m \
   PCInterfaceEditor.m \
   PCFileTypeIcon.m \
+  PCFileInspector.m \
   PCMakefileFactory.m \
   PCFileManager.m \
   PCAddFilesPanel.m \

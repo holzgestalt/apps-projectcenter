@@ -77,7 +77,7 @@
   {
     BOOL application = [[target objectForKey:@"ProductType"] hasPrefix:@"com.apple.product-type.application"];
     [roots addObject:[PCNavigatorItem itemWithTitle:[target objectForKey:@"Name"]
-                                               icon:[NSImage imageNamed:application ? @"NSApplicationIcon" : @"GSBuildTemplate"]
+                                               icon:(application ? [NSImage imageNamed:@"NSApplicationIcon"] : PCSymbolImage(@"hammer", @"Build", @"GSBuildTemplate"))
                                                info:[NSDictionary dictionaryWithObject:[NSNumber numberWithInteger:index++] forKey:@"Index"]]];
   }
   [self _reloadOutlineExpandingAll];

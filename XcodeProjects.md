@@ -123,11 +123,10 @@ In File Open, navigate inside the `.xcodeproj` directory and select
 `project.pbxproj` to load the project rather than a text editor. GTK's file
 chooser navigates into folders; to select the wrapper folder itself use
 Project Open instead.
-Source files can be edited and saved normally. Xcode metadata is read-only,
-apart from the values the project editor's General pane edits (see below):
-ProjectCenter does not convert the project, write a `.pcproj`, regenerate the
-GNUmakefile or rewrite the application's Info plist. Reopen to refresh the
-file list after changing Xcode metadata or a synchronized folder's contents.
+Source files can be edited and saved normally. ProjectCenter makes focused
+Xcode metadata edits for the settings below and for file target membership.
+It opens the original project in place. Reopen to refresh the file list
+after changing Xcode metadata externally or changing a synchronized folder's contents.
 
 The reader supports OpenStep-format `project.pbxproj` files, nested PBXGroup
 and PBXVariantGroup references, SOURCE_ROOT and absolute references, and
@@ -145,8 +144,7 @@ target on macOS), else the first application target. Choose another with the
 toolbar's scheme menu; the choice is kept in the user defaults, not in the
 project. A `TargetName` in an older `GNUstep/ProjectCenter.plist` still limits
 the project to that target. Framework/tool-only projects, `.xcworkspace`,
-build-setting expansion, Swift packages and Xcode project editing beyond the
-General pane are not implemented.
+build-setting expansion and Swift packages are not implemented.
 
 ## Project and targets
 
@@ -155,6 +153,14 @@ Xcode shows it: the project and its targets on the left; General, Build
 Settings and Build Phases on the right. Build Settings lists each setting per
 configuration, target values over project values. Settings that come only
 from `.xcconfig` files are not shown.
+
+Select a file to see its name, type, location and **Target Membership** in
+the right inspector. The toolbar's **Inspector** button shows or hides it.
+For a XIB, open the **File** segment next to the object inspectors.
+Checking a target saves membership to the Xcode project immediately.
+For a localized resource, membership applies to the whole localization group.
+In a synchronized folder, a checkbox changes the selected file's exception
+for one target.
 
 For a target that builds with GNUstep (`SDKROOT = gnustep`; the systems it
 is packaged for are its Deployment platforms, see below), Build Settings starts with a **GNUstep** section: options

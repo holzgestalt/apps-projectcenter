@@ -35,6 +35,10 @@
 #import <ProjectCenter/PCCompat.h>
 
 #import "PCInterfaceEditor.h"
+#import "PCFileInspector.h"
+#import <ProjectCenter/PCProject.h>
+#import <ProjectCenter/PCProjectBrowser.h>
+#import <ProjectCenter/PCProjectEditor.h>
 #import "PCInterfaceDocument.h"
 #import "PCInterfaceRendering.h"
 #include <math.h>
@@ -495,6 +499,7 @@ typedef enum
 @interface PCInspectorForm : NSView
 {
   NSView *lastBand; // retained by the subview hierarchy
+  CGFloat rowsHeight;
 }
 - (void)reset;
 - (void)addHeader:(NSString *)title;
@@ -527,27 +532,29 @@ static void InspectorConstraint(NSView *owner, NSView *first, NSLayoutAttribute 
   [self removeConstraints:[self constraints]];
   while ([[self subviews] count]) [[[self subviews] lastObject] removeFromSuperview];
   lastBand = nil;
+  rowsHeight = 0;
 }
-/* Only model changes construct rows. Native measurement determines their
- * heights and scroll extent; viewport changes never call an AppKit form layout. */
-- (NSView *)appendBandWithPreferredHeight:(CGFloat)height
+/* The document view owns the vertical extent of the form. A band has an
+ * explicit height so a scroll view can never compress its rows to fit. */
+- (NSView *)appendBandWithHeight:(CGFloat)height
 {
   NSView *band = [[[NSView alloc] initWithFrame:NSZeroRect] autorelease];
+  CGFloat gap = lastBand ? 5 : 4;
   [band setTranslatesAutoresizingMaskIntoConstraints:NO];
   [self addSubview:band];
   InspectorConstraint(self, band, NSLayoutAttributeLeading, NSLayoutRelationEqual, self, NSLayoutAttributeLeading, 4, 1000);
   InspectorConstraint(self, band, NSLayoutAttributeTrailing, NSLayoutRelationEqual, self, NSLayoutAttributeTrailing, -8, 1000);
   InspectorConstraint(self, band, NSLayoutAttributeTop, NSLayoutRelationEqual, lastBand ?: self,
-                      lastBand ? NSLayoutAttributeBottom : NSLayoutAttributeTop, lastBand ? 5 : 4, 1000);
-  if (height > 0)
-    InspectorConstraint(self, band, NSLayoutAttributeHeight, NSLayoutRelationEqual, nil, NSLayoutAttributeNotAnAttribute, height, 250);
+                      lastBand ? NSLayoutAttributeBottom : NSLayoutAttributeTop, gap, 1000);
+  InspectorConstraint(band, band, NSLayoutAttributeHeight, NSLayoutRelationEqual, nil, NSLayoutAttributeNotAnAttribute, height, 1000);
+  rowsHeight += gap + height;
   lastBand = band;
   return band;
 }
 - (void)addHeader:(NSString *)title
 {
   BOOL separator = lastBand != nil;
-  NSView *band = [self appendBandWithPreferredHeight:0];
+  NSView *band = [self appendBandWithHeight:27];
   NSTextField *label = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
   [label setStringValue:title]; [label setEditable:NO]; [label setSelectable:NO];
   [label setBezeled:NO]; [label setDrawsBackground:NO];
@@ -573,7 +580,7 @@ static void InspectorConstraint(NSView *owner, NSView *first, NSLayoutAttribute 
 }
 - (void)addRow:(NSString *)label views:(NSArray *)views height:(CGFloat)height
 {
-  NSView *band = [self appendBandWithPreferredHeight:height];
+  NSView *band = [self appendBandWithHeight:MAX(height, 24)];
   NSView *previous = nil, *flexible = nil;
   BOOL hasFlexible = NO;
   for (NSView *control in views) if (NSWidth([control frame]) <= 0) hasFlexible = YES;
@@ -621,7 +628,7 @@ static void InspectorConstraint(NSView *owner, NSView *first, NSLayoutAttribute 
 }
 - (void)addNote:(NSString *)text
 {
-  NSView *band = [self appendBandWithPreferredHeight:30];
+  NSView *band = [self appendBandWithHeight:36];
   NSTextField *note = [[[NSTextField alloc] initWithFrame:NSZeroRect] autorelease];
   [note setStringValue:text]; [note setEditable:NO]; [note setSelectable:NO];
   [note setBezeled:NO]; [note setDrawsBackground:NO]; [note setFont:[NSFont systemFontOfSize:11]];
@@ -634,8 +641,13 @@ static void InspectorConstraint(NSView *owner, NSView *first, NSLayoutAttribute 
 }
 - (void)finish
 {
+  NSSize size = [self frame].size;
+  size.height = rowsHeight + 8;
+  [self setFrameSize:size];
   if (lastBand)
-    InspectorConstraint(self, self, NSLayoutAttributeBottom, NSLayoutRelationGreaterThanOrEqual, lastBand, NSLayoutAttributeBottom, 8, 1000);
+    InspectorConstraint(self, self, NSLayoutAttributeBottom, NSLayoutRelationGreaterThanOrEqual,
+                        lastBand, NSLayoutAttributeBottom, 8, 1000);
+  [self setNeedsLayout:YES];
 }
 @end
 
@@ -659,14 +671,40 @@ static void InspectorConstraint(NSView *owner, NSView *first, NSLayoutAttribute 
 {
   _inspectorBindings = [NSMutableArray new];
   _inspectedAttributes = [NSMutableSet new];
-  /* Attributes first, as in Xcode. */
-  [_inspectorTabs setSelectedSegment:1];
-  [_inspectorPanes selectTabViewItemAtIndex:1];
+  _inspectorContainer = [[_inspectorPanes superview] retain];
+  _interfaceSplit = (NSSplitView *)[_inspectorContainer superview];
+  _fileInspector = [[PCFileInspector alloc] init];
+  NSTabViewItem *file = [[[NSTabViewItem alloc] initWithIdentifier:@"File"] autorelease];
+  [file setLabel:@"File"];
+  [file setView:[_fileInspector view]];
+  [_inspectorPanes insertTabViewItem:file atIndex:0];
+  NSArray *toolTips = @[@"File", @"Identity", @"Attributes", @"Size", @"Connections"];
+  for (NSUInteger i = 0; i < [toolTips count]; i++)
+    [[_inspectorTabs cell] setToolTip:toolTips[i] forSegment:i];
+  [_inspectorTabs setSelectedSegment:2];
+  [_inspectorPanes selectTabViewItemAtIndex:2];
 }
 
 - (void)showInspectorPane:(id)sender
 {
-  [_inspectorPanes selectTabViewItemAtIndex:[_inspectorTabs selectedSegment]];
+  NSInteger selected = [_inspectorTabs selectedSegment];
+  if (selected == 0)
+  {
+    PCProject *project = [_manager respondsToSelector:@selector(project)] ? [_manager project] : nil;
+    [_fileInspector setFilePath:_path projectPath:[[project projectBrowser] xcodeProjectPathForFilePath:_path]];
+    [_fileInspector reload];
+  }
+  if (selected >= 0) [_inspectorPanes selectTabViewItemAtIndex:selected];
+}
+
+- (void)setInspectorVisible:(BOOL)visible
+{
+  if (visible == ([_inspectorContainer superview] == _interfaceSplit)) return;
+  if (visible)
+    [_interfaceSplit addSubview:_inspectorContainer];
+  else
+    [_inspectorContainer removeFromSuperview];
+  [_interfaceSplit adjustSubviews];
 }
 
 // --- Finding what a property edits

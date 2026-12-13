@@ -230,15 +230,9 @@ static NSArray *Configurations(NSDictionary *objects, NSString *listIdentifier)
   return result;
 }
 
-static NSDictionary *Phase(NSDictionary *objects, NSString *identifier, NSDictionary *paths)
+static NSString *PhaseKind(NSString *isa)
 {
   static NSDictionary *names = nil;
-  NSDictionary *phase = [objects objectForKey:identifier];
-  NSString *isa = [phase objectForKey:@"isa"];
-  NSMutableArray *files = [NSMutableArray array];
-  NSMutableArray *filePaths = [NSMutableArray array];
-  NSMutableDictionary *entry = [NSMutableDictionary dictionary];
-  NSString *name = [phase objectForKey:@"name"];
 
   if (names == nil)
     names = [[NSDictionary alloc] initWithObjectsAndKeys:
@@ -248,6 +242,18 @@ static NSDictionary *Phase(NSDictionary *objects, NSString *identifier, NSDictio
              @"Headers", @"PBXHeadersBuildPhase",
              @"Copy Files", @"PBXCopyFilesBuildPhase",
              @"Run Script", @"PBXShellScriptBuildPhase", nil];
+  return isa ? names[isa] ?: isa : @"";
+}
+
+static NSDictionary *Phase(NSDictionary *objects, NSString *identifier, NSDictionary *paths)
+{
+  NSDictionary *phase = [objects objectForKey:identifier];
+  NSString *kind = PhaseKind([phase objectForKey:@"isa"]);
+  NSMutableArray *files = [NSMutableArray array];
+  NSMutableArray *filePaths = [NSMutableArray array];
+  NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+  NSString *name = [phase objectForKey:@"name"];
+
   if (![phase isKindOfClass:[NSDictionary class]]) return nil;
   for (NSString *buildFile in [phase objectForKey:@"files"])
   {
@@ -259,9 +265,9 @@ static NSDictionary *Phase(NSDictionary *objects, NSString *identifier, NSDictio
       [filePaths addObject:[paths objectForKey:[file objectForKey:@"fileRef"]]];
   }
   if (![name isKindOfClass:[NSString class]] || ![name length])
-    name = [names objectForKey:isa] ? [names objectForKey:isa] : isa;
+    name = kind;
   [entry setObject:name forKey:@"Name"];
-  [entry setObject:([names objectForKey:isa] ? [names objectForKey:isa] : (isa ? isa : @"")) forKey:@"Kind"];
+  [entry setObject:kind forKey:@"Kind"];
   [entry setObject:files forKey:@"Files"];
   [entry setObject:filePaths forKey:@"Paths"];
   if ([[phase objectForKey:@"shellScript"] isKindOfClass:[NSString class]])
@@ -660,24 +666,29 @@ static NSRange DictionaryContents(NSString *text, NSDictionary *entry)
   return NSMakeRange(value.location + 1, value.length - 2);
 }
 
-/* The contents of an object in the objects dictionary. */
-static NSRange ObjectContents(NSString *text, NSString *identifier)
+static NSRange ObjectsContents(NSString *text)
 {
   NSUInteger   start = SkipSpace(text, 0, [text length]);
   NSUInteger   end;
-  NSDictionary *objects;
 
   if (start >= [text length] || [text characterAtIndex:start] != '{')
   {
     return NSMakeRange(NSNotFound, 0);
   }
   end = ValueEnd(text, start, [text length]);
-  objects = Entry(Entries(text, start + 1, end), @"objects");
-  if (objects == nil) return NSMakeRange(NSNotFound, 0);
-  start = DictionaryContents(text, objects).location;
-  if (start == NSNotFound) return NSMakeRange(NSNotFound, 0);
-  return DictionaryContents(text, Entry(Entries(text, start, NSMaxRange(DictionaryContents(text, objects))),
-                                        identifier));
+  return DictionaryContents(text, Entry(Entries(text, start + 1, end), @"objects"));
+}
+
+static NSDictionary *ObjectEntry(NSString *text, NSString *identifier)
+{
+  NSRange objects = ObjectsContents(text);
+  if (objects.location == NSNotFound) return nil;
+  return Entry(Entries(text, objects.location, NSMaxRange(objects)), identifier);
+}
+
+static NSRange ObjectContents(NSString *text, NSString *identifier)
+{
+  return DictionaryContents(text, ObjectEntry(text, identifier));
 }
 
 /* A value as Xcode writes it: bare when it can be, else quoted. */
@@ -775,14 +786,14 @@ static BOOL EditProject(NSString *path, NSString **error, BOOL (^edit)(NSMutable
     if (error) *error = [NSString stringWithFormat:@"Cannot read %@.", file];
     return NO;
   }
-  if (!edit(text))
-  {
-    if (error) *error = [NSString stringWithFormat:@"%@ does not have the expected entries.", file];
-    return NO;
-  }
-  if ([text isEqual:original]) return YES;
   @try
   {
+    if (!edit(text))
+    {
+      if (error) *error = [NSString stringWithFormat:@"%@ does not have the expected entries.", file];
+      return NO;
+    }
+    if ([text isEqual:original]) return YES;
     plist = [text propertyList];
   }
   @catch (NSException *exception)
@@ -794,12 +805,328 @@ static BOOL EditProject(NSString *path, NSString **error, BOOL (^edit)(NSMutable
     if (error) *error = [NSString stringWithFormat:@"Editing %@ failed; it was left unchanged.", file];
     return NO;
   }
+  if (![[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:NULL] isEqual:original])
+  {
+    if (error) *error = [NSString stringWithFormat:@"%@ changed on disk. Try the edit again.", file];
+    return NO;
+  }
   if (![text writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL])
   {
     if (error) *error = [NSString stringWithFormat:@"Cannot write %@.", file];
     return NO;
   }
   return YES;
+}
+
+// --- File target membership
+
+static NSString *MembershipPhaseType(NSString *file, NSDictionary *reference)
+{
+  NSString *extension = [[file pathExtension] lowercaseString];
+  NSString *type = reference[@"explicitFileType"] ?: reference[@"lastKnownFileType"];
+
+  if ([type isEqual:@"wrapper.pb-project"] || [extension isEqual:@"xcodeproj"]) return nil;
+  if ([@[@"h", @"hh", @"hpp", @"hxx"] containsObject:extension] || [type hasSuffix:@".h"])
+    return @"PBXHeadersBuildPhase";
+  if ([@[@"c", @"cc", @"cpp", @"cxx", @"m", @"mm", @"swift", @"s", @"metal", @"mig"] containsObject:extension])
+    return @"PBXSourcesBuildPhase";
+  if ([@[@"a", @"dylib", @"framework", @"xcframework", @"tbd"] containsObject:extension])
+    return @"PBXFrameworksBuildPhase";
+  return @"PBXResourcesBuildPhase";
+}
+
+static NSDictionary *MembershipFile(NSDictionary *plist, NSString *projectPath, NSString *file)
+{
+  NSDictionary *objects = plist[@"objects"];
+  if (![objects isKindOfClass:[NSDictionary class]]) return nil;
+  NSDictionary *project = objects[plist[@"rootObject"] ?: @""];
+  if (![project isKindOfClass:[NSDictionary class]] || ![project[@"isa"] isEqual:@"PBXProject"]) return nil;
+  NSString *root = [PBXProjectFile(projectPath) stringByDeletingLastPathComponent];
+  root = [root stringByDeletingLastPathComponent];
+  NSMutableDictionary *paths = [NSMutableDictionary dictionary];
+  NSMutableSet *identifiers = [NSMutableSet set];
+
+  ReadGroup(project[@"mainGroup"], root, root, root, objects, paths, [NSMutableDictionary dictionary],
+            [NSMutableSet set], nil);
+  file = [file stringByStandardizingPath];
+  for (NSString *identifier in paths)
+    if ([paths[identifier] isEqual:file]) [identifiers addObject:identifier];
+  if ([identifiers count] != 1) return nil;
+
+  NSString *identifier = [identifiers anyObject];
+  NSString *phaseType = MembershipPhaseType(file, objects[identifier]);
+  if (!phaseType) return nil;
+  NSRange slash = [identifier rangeOfString:@"/"];
+  if (slash.location != NSNotFound)
+  {
+    return @{@"Group": [identifier substringToIndex:slash.location],
+             @"RelativePath": [identifier substringFromIndex:NSMaxRange(slash)],
+             @"PhaseType": phaseType};
+  }
+  /* The build phase holds the variant group, which includes all locales. */
+  for (NSString *group in objects)
+  {
+    NSDictionary *node = objects[group];
+    if ([node[@"isa"] isEqual:@"PBXVariantGroup"] && [node[@"children"] containsObject:identifier])
+      return @{@"Reference": group, @"PhaseType": @"PBXResourcesBuildPhase", @"Localized": @YES};
+  }
+  if (![objects[identifier][@"isa"] isEqual:@"PBXFileReference"]) return nil;
+  return @{@"Reference": identifier, @"PhaseType": phaseType};
+}
+
+static NSDictionary *MembershipOfTarget(NSDictionary *file, NSDictionary *objects,
+                                        NSArray *targets, NSString *identifier)
+{
+  NSDictionary *target = objects[identifier];
+  if (![target[@"isa"] isEqual:@"PBXNativeTarget"]) return nil;
+  NSMutableDictionary *row = [NSMutableDictionary dictionaryWithDictionary:
+                               @{@"Name": target[@"name"] ?: identifier, @"Identifier": identifier}];
+  NSString *group = file[@"Group"], *relative = file[@"RelativePath"];
+  BOOL editable = YES, member = NO;
+  NSString *detail = nil;
+
+  if (group)
+  {
+    BOOL ownsGroup = [target[@"fileSystemSynchronizedGroups"] containsObject:group];
+    member = ownsGroup;
+    row[@"DefaultMember"] = @(ownsGroup);
+    for (NSString *exception in objects[group][@"exceptions"])
+    {
+      NSDictionary *entry = objects[exception];
+      if ([entry[@"isa"] isEqual:@"PBXFileSystemSynchronizedBuildFileExceptionSet"]
+          && [entry[@"target"] isEqual:identifier])
+      {
+        if (row[@"Exception"])
+        {
+          editable = NO;
+          detail = @"Multiple synchronized folder exceptions for this target";
+        }
+        row[@"Exception"] = exception;
+        for (NSString *path in entry[@"membershipExceptions"])
+        {
+          if ([path isEqual:relative]) member = !ownsGroup;
+          else if ([relative hasPrefix:[path stringByAppendingString:@"/"]])
+          {
+            member = !ownsGroup;
+            editable = NO;
+            detail = @"Membership is inherited from a folder exception";
+          }
+        }
+      }
+      if ([entry[@"isa"] isEqual:@"PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet"]
+          && [target[@"buildPhases"] containsObject:entry[@"buildPhase"]]
+          && [entry[@"membershipExceptions"] containsObject:relative])
+      {
+        row[@"PhaseException"] = @YES;
+        editable = NO;
+      }
+    }
+    if ([row[@"PhaseException"] boolValue])
+      detail = @"Synchronized folder with a build phase override";
+    else if (!detail)
+      detail = @"Synchronized folder";
+  }
+  else
+  {
+    NSString *reference = file[@"Reference"];
+    NSMutableDictionary *matches = [NSMutableDictionary dictionary];
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSString *phaseID in target[@"buildPhases"])
+    {
+      NSDictionary *phase = objects[phaseID];
+      NSMutableArray *entries = [NSMutableArray array];
+      BOOL preferred = [phase[@"isa"] isEqual:file[@"PhaseType"]] && !row[@"Phase"];
+
+      for (NSString *entry in phase[@"files"])
+        if ([objects[entry][@"fileRef"] isEqual:reference]) [entries addObject:entry];
+      if (preferred) row[@"Phase"] = phaseID;
+      if ([entries count])
+      {
+        matches[phaseID] = entries;
+        [names addObject:phase[@"name"] ?: PhaseKind(phase[@"isa"])];
+      }
+      if ([entries count] || preferred)
+        for (NSString *other in targets)
+          if (![other isEqual:identifier] && [objects[other][@"buildPhases"] containsObject:phaseID])
+            editable = NO;
+    }
+    member = [matches count] > 0;
+    row[@"Entries"] = matches;
+    if (!editable) detail = @"Shared build phase";
+    else if ([file[@"Localized"] boolValue]) detail = @"All localizations";
+    else if ([names count]) detail = [names componentsJoinedByString:@", "];
+  }
+  row[@"Member"] = @(member);
+  row[@"Editable"] = @(editable);
+  if (detail) row[@"Detail"] = detail;
+  return row;
+}
+
+/* Add or remove one identifier/path in a list, preserving other entries
+ * and their comments. An absent key is an empty list. */
+static BOOL ChangeArrayMember(NSMutableString *text, NSString *object, NSString *key,
+                              NSString *member, BOOL include)
+{
+  NSRange contents = ObjectContents(text, object);
+  NSDictionary *entry;
+  NSRange value;
+  NSUInteger i, end;
+
+  if (contents.location == NSNotFound) return NO;
+  entry = Entry(Entries(text, contents.location, NSMaxRange(contents)), key);
+  if (!entry)
+  {
+    if (include)
+      [text insertString:[NSString stringWithFormat:@"\n\t\t\t%@ = (%@,); ", key, PBXValue(member)]
+                 atIndex:contents.location];
+    return YES;
+  }
+  value = [entry[@"Value"] rangeValue];
+  if (value.length < 2 || [text characterAtIndex:value.location] != '(') return NO;
+  end = NSMaxRange(value) - 1;
+  for (i = SkipSpace(text, value.location + 1, end); i < end;)
+  {
+    NSUInteger tokenEnd = ValueEnd(text, i, end);
+    if (tokenEnd == i) return NO;
+    NSString *token = [text substringWithRange:NSMakeRange(i, tokenEnd - i)];
+    NSUInteger delimiter = SkipSpace(text, tokenEnd, end);
+    if (delimiter < end && [text characterAtIndex:delimiter] != ',') return NO;
+    if ([token hasPrefix:@"\""]) token = [token propertyList];
+    if ([token isEqual:member])
+    {
+      if (!include)
+        [text deleteCharactersInRange:NSMakeRange(i, MIN(delimiter + 1, end) - i)];
+      return YES;
+    }
+    i = SkipSpace(text, MIN(delimiter + 1, end), end);
+  }
+  if (include)
+  {
+    BOOL multiline = [text characterAtIndex:value.location + 1] == '\n';
+    [text insertString:[NSString stringWithFormat:@"%@%@,", multiline ? @"\n\t\t\t\t" : @" ", PBXValue(member)]
+               atIndex:value.location + 1];
+  }
+  return YES;
+}
+
+static NSString *InsertMembershipObject(NSMutableString *text, NSDictionary *objects,
+                                        NSString *isa, NSString *fields)
+{
+  NSRange contents = ObjectsContents(text);
+  if (contents.location == NSNotFound) return nil;
+  NSString *identifier;
+  do
+  {
+    NSString *uuid = [[[[NSUUID UUID] UUIDString] componentsSeparatedByString:@"-"] componentsJoinedByString:@""];
+    identifier = [uuid substringToIndex:24];
+  }
+  while (objects[identifier] || ObjectEntry(text, identifier));
+  NSUInteger at = contents.location;
+  for (NSString *sibling in objects)
+  {
+    if (![objects[sibling][@"isa"] isEqual:isa]) continue;
+    NSDictionary *entry = ObjectEntry(text, sibling);
+    if (!entry) continue;
+    NSRange value = [entry[@"Value"] rangeValue];
+    NSUInteger end = SkipSpace(text, NSMaxRange(value), NSMaxRange(contents));
+    if (end < NSMaxRange(contents) && [text characterAtIndex:end] == ';') at = end + 1;
+    break;
+  }
+  [text insertString:[NSString stringWithFormat:@"\n\t\t%@ = {isa = %@; %@};", identifier, isa, fields]
+             atIndex:at];
+  return identifier;
+}
+
+static BOOL RemoveMembershipObject(NSMutableString *text, NSString *identifier)
+{
+  NSDictionary *entry = ObjectEntry(text, identifier);
+  if (!entry) return NO;
+  NSRange value = [entry[@"Value"] rangeValue];
+  NSRange key = [entry[@"KeyRange"] rangeValue];
+  NSUInteger end = SkipSpace(text, NSMaxRange(value), [text length]);
+  if (end >= [text length] || [text characterAtIndex:end] != ';') return NO;
+  NSRange line = [entry[@"Line"] rangeValue];
+  NSUInteger start = key.location;
+  if ([[[text substringWithRange:NSMakeRange(line.location, start - line.location)]
+        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] length] == 0)
+    start = line.location;
+  [text deleteCharactersInRange:NSMakeRange(start, NSMaxRange(line) - start)];
+  return YES;
+}
+
++ (NSArray *)targetMembershipOfFile:(NSString *)file inProjectAtPath:(NSString *)path
+{
+  if (![path length] || ![file length]) return nil;
+  NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:PBXProjectFile(path)];
+  NSDictionary *reference = MembershipFile(plist, path, file);
+  if (!reference) return nil;
+  NSDictionary *objects = plist[@"objects"];
+  NSArray *targets = objects[plist[@"rootObject"]][@"targets"];
+  NSMutableArray *rows = [NSMutableArray array];
+  for (NSString *target in targets)
+  {
+    NSDictionary *row = MembershipOfTarget(reference, objects, targets, target);
+    if (row) [rows addObject:row];
+  }
+  return rows;
+}
+
++ (BOOL)setFile:(NSString *)file member:(BOOL)member ofTarget:(NSString *)target
+  inProjectAtPath:(NSString *)path error:(NSString **)error
+{
+  if (![file length] || ![path length] || ![target length]) return NO;
+  return EditProject(path, error, ^BOOL(NSMutableString *text) {
+    NSDictionary *plist = [text propertyList];
+    NSDictionary *reference = MembershipFile(plist, path, file);
+    NSDictionary *objects = plist[@"objects"];
+    NSArray *targets = objects[plist[@"rootObject"] ?: @""][@"targets"];
+    if (!reference || ![targets containsObject:target]) return NO;
+    NSDictionary *row = MembershipOfTarget(reference, objects, targets, target);
+    if (!row || ![row[@"Editable"] boolValue]) return NO;
+    if ([row[@"Member"] boolValue] == member) return YES;
+
+    NSString *group = reference[@"Group"];
+    if (group)
+    {
+      NSString *exception = row[@"Exception"];
+      if (!exception)
+      {
+        exception = InsertMembershipObject(text, objects, @"PBXFileSystemSynchronizedBuildFileExceptionSet",
+                                           [NSString stringWithFormat:@"target = %@; ", PBXValue(target)]);
+        if (!exception || !ChangeArrayMember(text, group, @"exceptions", exception, YES)) return NO;
+      }
+      BOOL exceptionNeeded = member != [row[@"DefaultMember"] boolValue];
+      return ChangeArrayMember(text, exception, @"membershipExceptions", reference[@"RelativePath"], exceptionNeeded);
+    }
+    if (member)
+    {
+      NSString *phase = row[@"Phase"];
+      if (!phase)
+      {
+        phase = InsertMembershipObject(text, objects, reference[@"PhaseType"],
+                                       @"buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; ");
+        if (!phase || !ChangeArrayMember(text, target, @"buildPhases", phase, YES)) return NO;
+      }
+      NSString *entry = InsertMembershipObject(text, objects, @"PBXBuildFile",
+                                              [NSString stringWithFormat:@"fileRef = %@; ", PBXValue(reference[@"Reference"])]);
+      return entry && ChangeArrayMember(text, phase, @"files", entry, YES);
+    }
+
+    NSDictionary *matches = row[@"Entries"];
+    NSMutableSet *removed = [NSMutableSet set];
+    for (NSString *phase in matches)
+      for (NSString *entry in matches[phase])
+      {
+        if (!ChangeArrayMember(text, phase, @"files", entry, NO)) return NO;
+        [removed addObject:entry];
+      }
+    for (NSString *object in objects)
+      if (!matches[object] && [objects[object][@"files"] isKindOfClass:[NSArray class]])
+        [removed minusSet:[NSSet setWithArray:objects[object][@"files"]]];
+    for (NSString *entry in removed)
+      if (!RemoveMembershipObject(text, entry)) return NO;
+    return YES;
+  });
 }
 
 /* An Info.plist value as XML. */

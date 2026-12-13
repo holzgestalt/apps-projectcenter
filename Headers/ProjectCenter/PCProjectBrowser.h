@@ -72,6 +72,8 @@ extern NSString *PCBrowserDidSetPathNotification;
  * for a row with rows inside)}; nil when there is no row at path. */
 - (NSArray *)navigatorChildrenOfPath:(NSString *)path;
 - (NSString *)pathToSelectedFile;
+- (NSString *)selectedAbsoluteFilePath;
+- (NSString *)xcodeProjectPathForFilePath:(NSString *)filePath;
 
 // Returns nil if multiple categories selected
 - (NSString *)nameOfSelectedCategory;

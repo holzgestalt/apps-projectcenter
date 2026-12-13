@@ -38,6 +38,8 @@
 #import <ProjectCenter/PCProjectLoadedFiles.h>
 #import <ProjectCenter/PCProjectInspector.h>
 #import "PCNavigators.h"
+#import "PCFileInspector.h"
+#import "PCInterfaceEditor.h"
 #import "PCXcodeProjectEditor.h"
 #import "PCXcodeProject.h"
 
@@ -86,6 +88,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 @interface PCProjectWindow (Layout)
 - (void)_createToolbar;
 - (void)_createNavigatorArea;
+- (void)_updateFileInspector;
 - (void)_setBottomAreaVisible:(BOOL)visible;
 - (void)_showInBottomArea:(NSView *)view;
 - (void)resizeContentSubviews;
@@ -552,14 +555,14 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
  willBeInsertedIntoToolbar:(BOOL)flag
 {
   NSDictionary *items = [NSDictionary dictionaryWithObjectsAndKeys:
-                         @[@"Run", @"Run the application", @"toolbarRun:", @"NSTouchBarPlayTemplate"], PCToolbarRun,
-                         @[@"Stop", @"Stop the running build or application", @"toolbarStop:", @"NSTouchBarRecordStopTemplate"], PCToolbarStop,
-                         @[@"Build", @"Build the project", @"toolbarBuild:", @"GSBuildTemplate"], PCToolbarBuild,
-                         @[@"Clean", @"Clean the project", @"toolbarClean:", @"NSTouchBarDeleteTemplate"], PCToolbarClean,
-                         @[@"Find", @"Find in the open file", @"toolbarFind:", @"NSTouchBarSearchTemplate"], PCToolbarFind,
+                         @[@"Run", @"Run the application", @"toolbarRun:", @"NSTouchBarPlayTemplate", @"play.fill"], PCToolbarRun,
+                         @[@"Stop", @"Stop the running build or application", @"toolbarStop:", @"NSTouchBarRecordStopTemplate", @"stop.fill"], PCToolbarStop,
+                         @[@"Build", @"Build the project", @"toolbarBuild:", @"GSBuildTemplate", @"hammer"], PCToolbarBuild,
+                         @[@"Clean", @"Clean the project", @"toolbarClean:", @"NSTouchBarDeleteTemplate", @"eraser"], PCToolbarClean,
+                         @[@"Find", @"Find in the open file", @"toolbarFind:", @"NSTouchBarSearchTemplate", @"magnifyingglass"], PCToolbarFind,
                          @[@"Navigator", @"Hide or show the navigator", @"toggleNavigator:", @"NSTouchBarSidebarTemplate"], PCToolbarNavigator,
                          @[@"Debug Area", @"Hide or show build and run output", @"toggleBottomArea:", @"GSBottomPaneTemplate"], PCToolbarBottomArea,
-                         @[@"Inspector", @"Show the project inspector", @"showProjectInspector:", @"GSInspectorPaneTemplate"], PCToolbarInspector,
+                         @[@"Inspector", @"Show or hide the file inspector", @"toggleFileInspector:", @"GSInspectorPaneTemplate"], PCToolbarInspector,
                          nil];
   NSDictionary *popUps = [NSDictionary dictionaryWithObjectsAndKeys:
                           @[@"Scheme", @"selectBuildScheme:", @170], PCToolbarScheme,
@@ -603,7 +606,8 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   [item setToolTip:[description objectAtIndex:1]];
   [item setTarget:self];
   [item setAction:NSSelectorFromString([description objectAtIndex:2])];
-  [item setImage:[NSImage imageNamed:artwork]];
+  NSString *symbol = [description count] > 4 ? [description objectAtIndex:4] : nil;
+  [item setImage:PCSymbolImage(symbol, [item label], artwork)];
   return item;
 }
 
@@ -695,10 +699,10 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   NSRect rect;
 
   [buildButton setToolTip:@"Project Builder"];
-  [buildButton setImage:IMAGE(@"Build")];
+  [buildButton setImage:PCSymbolImage(@"hammer", @"Build", @"Build")];
 
   [launchButton setToolTip:@"Project Launcher"];
-  [launchButton setImage:IMAGE(@"Run")];
+  [launchButton setImage:PCSymbolImage(@"play.fill", @"Run", @"Run")];
   if (![project isExecutable])
   {
     [launchButton setEnabled:NO];
@@ -712,7 +716,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   }
 
   [findButton setToolTip:@"Project Finder"];
-  [findButton setImage:IMAGE(@"Find")];
+  [findButton setImage:PCSymbolImage(@"magnifyingglass", @"Find", @"Find")];
 
   [inspectorButton setToolTip:@"Project Inspector"];
   [inspectorButton setImage:IMAGE(@"Inspector")];
@@ -778,6 +782,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
     NSString     *windowFrame;
 
     project = owner;
+    showsFileInspector = YES;
     _isToolbarVisible = YES;
     _splitViewsRestored = NO;
 
@@ -922,6 +927,8 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   RELEASE(debugNavigator);
   RELEASE(issueNavigator);
   RELEASE(xcodeProjectEditor);
+  RELEASE(fileInspector);
+  RELEASE(fileInspectorArea);
   RELEASE(toolbarView);
   RELEASE(statusLine);
 
@@ -950,7 +957,69 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   }
 
   [customView setContentView:subview];
+  [self _updateFileInspector];
   [customView display];
+}
+
+- (void)_createFileInspector
+{
+  NSRect frame = NSMakeRect(0, 0, 300, NSHeight([h_split bounds]));
+  fileInspector = [[PCFileInspector alloc] init];
+  fileInspectorArea = [[NSView alloc] initWithFrame:frame];
+  NSView *body = [fileInspector view];
+  [body setFrame:NSMakeRect(0, 0, NSWidth(frame), MAX(0, NSHeight(frame) - 32))];
+  [fileInspectorArea addSubview:body];
+
+  NSSegmentedControl *tabs = [[[NSSegmentedControl alloc] initWithFrame:
+                               NSMakeRect(6, NSHeight(frame) - 28, 62, 24)] autorelease];
+  [[tabs cell] setControlSize:NSControlSizeSmall];
+  [tabs setSegmentCount:1];
+  [tabs setLabel:@"File" forSegment:0];
+  [tabs setSelectedSegment:0];
+  [tabs setAutoresizingMask:NSViewMaxXMargin | NSViewMinYMargin];
+  [fileInspectorArea addSubview:tabs];
+}
+
+- (id<CodeEditor>)_editorInProjectPane
+{
+  PCProjectEditor *editorManager = [project projectEditor];
+  NSBox *component = (NSBox *)[editorManager componentView];
+  if ([self customContentView] != component) return nil;
+  NSView *shown = [component contentView];
+  for (id<CodeEditor> editor in [editorManager allEditors])
+    if ([editor componentView] == shown) return editor;
+  return nil;
+}
+
+- (void)_updateFileInspector
+{
+  PCProjectBrowser *browser = [project projectBrowser];
+  id<CodeEditor> editor = [self _editorInProjectPane];
+  NSString *path = [browser selectedAbsoluteFilePath] ?: [editor path];
+  PCInterfaceEditor *interface = [(id)editor isKindOfClass:[PCInterfaceEditor class]] ? (id)editor : nil;
+  BOOL useInterfaceInspector = interface && [[path stringByStandardizingPath] isEqual:[[interface path] stringByStandardizingPath]];
+  BOOL present = showsFileInspector && [path length] && !useInterfaceInspector;
+  BOOL wasPresent = fileInspectorArea && [fileInspectorArea superview] == h_split;
+
+  [interface setInspectorVisible:showsFileInspector && useInterfaceInspector];
+  if (present)
+  {
+    if (!fileInspector) [self _createFileInspector];
+    [fileInspector setFilePath:path projectPath:[browser xcodeProjectPathForFilePath:path]];
+  }
+  if (present != wasPresent)
+  {
+    if (present) [h_split addSubview:fileInspectorArea];
+    else [fileInspectorArea removeFromSuperview];
+    [self resizeHorizontalSubiewsWithOldSize:NSZeroSize];
+    [h_split setNeedsDisplay:YES];
+  }
+}
+
+- (void)toggleFileInspector:(id)sender
+{
+  showsFileInspector = !showsFileInspector;
+  [self _updateFileInspector];
 }
 
 - (void)updateStatusLineWithText:(NSString *)text
@@ -1236,6 +1305,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   }
 
   [fileIcon updateIcon];
+  [self _updateFileInspector];
 }
 
 - (void)editorDidChange:(NSNotification *)aNotif
@@ -1248,6 +1318,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   }
 
   [fileIcon updateIcon];
+  [self _updateFileInspector];
 }
 
 - (void)editorsDidChange:(NSNotification *)aNotif
@@ -1438,26 +1509,33 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   [loaded setFrame:NSMakeRect(0,flipped ? outlineHeight + divider : 0,size.width,loadedHeight)];
 }
 
-// Main split: a fixed-width source sidebar on the left, flexible content right.
+// Main split: keep the sidebars at their last widths and resize the editor.
 - (void)resizeHorizontalSubiewsWithOldSize:(NSSize)oldSize
 {
   if (!v_split || !contentSplit) return;
   NSSize size = [h_split bounds].size;
-  if (![self isNavigatorVisible])
-  {
-    [contentSplit setFrame:NSMakeRect(0,0,size.width,size.height)];
-    [self resizeContentSubviews];
-    return;
-  }
   CGFloat divider = [h_split dividerThickness];
-  CGFloat width = [v_split frame].size.width;
-  if (width <= 0) width = 240;
-  width = MIN(MAX(160,width),MAX(100,size.width - divider - 220));
-  [v_split setFrame:NSMakeRect(0,0,width,size.height)];
-  [contentSplit setFrame:NSMakeRect(width + divider,0,MAX(0,size.width - width - divider),size.height)];
-  [self resizeVerticalSubiewsWithOldSize:NSZeroSize];
+  BOOL navigator = [self isNavigatorVisible];
+  BOOL inspector = fileInspectorArea && [fileInspectorArea superview] == h_split;
+  CGFloat available = size.width - (navigator + inspector) * divider;
+  CGFloat left = 0, right = 0;
+  if (navigator)
+  {
+    CGFloat width = NSWidth([v_split frame]);
+    left = MIN(MAX(160, width > 0 ? width : 240), MAX(100, available - 220 - (inspector ? 180 : 0)));
+    [v_split setFrame:NSMakeRect(0, 0, left, size.height)];
+    [self resizeVerticalSubiewsWithOldSize:NSZeroSize];
+    _splitViewsRestored = YES;
+  }
+  if (inspector)
+  {
+    CGFloat width = NSWidth([fileInspectorArea frame]);
+    right = MIN(MAX(180, width > 0 ? width : 300), MAX(0, available - left - 220));
+    [fileInspectorArea setFrame:NSMakeRect(size.width - right, 0, right, size.height)];
+  }
+  [contentSplit setFrame:NSMakeRect(left + (navigator ? divider : 0), 0,
+                                    MAX(0, available - left - right), size.height)];
   [self resizeContentSubviews];
-  _splitViewsRestored = YES;
 }
 
 // Content: the editor takes what the bottom area leaves.
@@ -1483,12 +1561,17 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
 - (CGFloat)splitView:(NSSplitView *)split constrainMinCoordinate:(CGFloat)proposed ofSubviewAt:(NSInteger)index
 {
   if (split == contentSplit) return MAX(120,proposed);
-  return split == h_split ? MAX(160,proposed) : MAX(80,proposed);
+  if (split != h_split) return MAX(80, proposed);
+  if ([self isNavigatorVisible] && index == 0) return MAX(160, proposed);
+  return MAX(NSMinX([contentSplit frame]) + 220, proposed);
 }
 
 - (CGFloat)splitView:(NSSplitView *)split constrainMaxCoordinate:(CGFloat)proposed ofSubviewAt:(NSInteger)index
 {
-  return split == h_split ? MIN(proposed,[split bounds].size.width - 220) : MIN(proposed,[split bounds].size.height - 80);
+  if (split != h_split) return MIN(proposed, NSHeight([split bounds]) - 80);
+  if ([self isNavigatorVisible] && index == 0)
+    return MIN(proposed, NSMinX([contentSplit frame]) + NSWidth([contentSplit frame]) - 220);
+  return MIN(proposed, NSWidth([split bounds]) - 180);
 }
 
 - (void)         splitView:(NSSplitView *)sender
