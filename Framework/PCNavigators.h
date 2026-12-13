@@ -26,6 +26,10 @@ void PCAlignNavigatorCell(NSTableCellView *cell);
  * of the navigator area. */
 void PCMakeSourceList(NSTableView *table, NSScrollView *scrollView);
 
+/* The shared footer and filter field of the file and issue navigators. */
+NSView *PCAddNavigatorFilterBar(NSView *view, NSScrollView *scrollView);
+void PCConfigureNavigatorFilterField(NSTextField *field);
+
 /* One row in a navigator outline. */
 @interface PCNavigatorItem : NSObject
 {

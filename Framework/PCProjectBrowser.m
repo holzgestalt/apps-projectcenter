@@ -146,6 +146,20 @@ static NSTableCellView *SourceCell(void)
            categories:(NSDictionary *)categories prefix:(NSString *)prefix placed:(NSMutableSet *)placed;
 @end
 
+static NSMenu *FileFilterRecentsMenu(void)
+{
+  NSMenu *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  [[menu addItemWithTitle:@"Recent Filters" action:NULL keyEquivalent:@""]
+   setTag:NSSearchFieldRecentsTitleMenuItemTag];
+  [[menu addItemWithTitle:@"Filter" action:NULL keyEquivalent:@""]
+   setTag:NSSearchFieldRecentsMenuItemTag];
+  [[menu addItemWithTitle:@"Clear Recents" action:NULL keyEquivalent:@""]
+   setTag:NSSearchFieldClearRecentsMenuItemTag];
+  [[menu addItemWithTitle:@"No Recent Filters" action:NULL keyEquivalent:@""]
+   setTag:NSSearchFieldNoRecentsMenuItemTag];
+  return menu;
+}
+
 @implementation PCProjectBrowser
 
 - (id)initWithProject:(PCProject *)aProject
@@ -156,7 +170,10 @@ static NSTableCellView *SourceCell(void)
     sourceRoots = [NSMutableArray new];
     sourceItems = [NSMutableDictionary new];
     sourcePath = [@"/" copy];
-    sourceScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,240,400)];
+    filterText = [@"" copy];
+    sourceView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 240, 400)];
+    [sourceView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+    sourceScroll = [[NSScrollView alloc] initWithFrame:[sourceView bounds]];
     [sourceScroll setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     [sourceScroll setBorderType:NSNoBorder];
     [sourceScroll setHasVerticalScroller:YES];
@@ -191,6 +208,22 @@ static NSTableCellView *SourceCell(void)
      * the insets, or it doesn't grow with the table. */
     [outline sizeLastColumnToFit];
 #endif
+    [sourceView addSubview:sourceScroll];
+    NSView *bar = PCAddNavigatorFilterBar(sourceView, sourceScroll);
+    NSRect bounds = [bar bounds];
+    CGFloat fieldHeight = 22;
+    filterField = [[[NSSearchField alloc] initWithFrame:
+                    NSMakeRect(6, floor((NSHeight(bounds) - fieldHeight) / 2),
+                               NSWidth(bounds) - 12, fieldHeight)] autorelease];
+    PCConfigureNavigatorFilterField(filterField);
+    [[filterField cell] setSearchMenuTemplate:FileFilterRecentsMenu()];
+    [[filterField cell] setSendsWholeSearchString:YES];
+    [filterField setContinuous:YES];
+    [filterField setDelegate:(id)self];
+    [filterField setTarget:self];
+    [filterField setAction:@selector(filterChanged:)];
+    [filterField setToolTip:@"Filter files by name"];
+    [bar addSubview:filterField];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(projectDictDidChange:) name:PCProjectDictDidChangeNotification object:nil];
   }
@@ -201,8 +234,11 @@ static NSTableCellView *SourceCell(void)
 {
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   [outline setDelegate:nil]; [outline setDataSource:nil];
+  [filterField setDelegate:nil]; [filterField setTarget:nil];
+  [sourceView release];
   [sourceScroll release]; [outline release]; [sourceRoots release];
   [sourceItems release]; [sourcePath release];
+  [filterText release]; [filteredChildren release]; [expandedPathsBeforeFiltering release];
   [super dealloc];
 }
 
@@ -211,7 +247,7 @@ static NSTableCellView *SourceCell(void)
   /* The owning project must have assigned this controller before loading
    * subprojects, which share their parent's browser/editor/window. */
   if (![sourceRoots count]) [self rebuildSourceTree];
-  return sourceScroll;
+  return sourceView;
 }
 
 - (PCSourceItem *)newItem:(NSString *)label path:(NSString *)path parent:(PCSourceItem *)parent
@@ -345,17 +381,149 @@ static NSTableCellView *SourceCell(void)
   }
 }
 
-- (void)rebuildSourceTree
+- (NSArray *)expandedSourcePaths
 {
   NSMutableArray *expanded = [NSMutableArray array];
   for (NSString *path in sourceItems)
     if ([outline isItemExpanded:[sourceItems objectForKey:path]]) [expanded addObject:path];
+  return [expanded sortedArrayUsingSelector:@selector(compare:)];
+}
+
+/* Use the same items in both outlines so selection, file opening and the jump
+ * bar keep their original project paths. */
+- (NSArray *)filterItems:(NSArray *)items childrenByPath:(NSMutableDictionary *)childrenByPath
+{
+  NSMutableArray *matches = [NSMutableArray array];
+  NSStringCompareOptions options = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
+
+  for (PCSourceItem *item in items)
+  {
+    /* A rebuild also recreates the rows of already open GNUstep subprojects.
+     * Keep those searchable without opening projects in response to typing. */
+    if (item->subprojectName && !item->loadedSubproject)
+    {
+      for (PCProject *child in [item->owner loadedSubprojects])
+      {
+        if ([[child projectName] isEqualToString:item->subprojectName])
+        {
+          [self loadChildrenOfItem:item];
+          break;
+        }
+      }
+    }
+
+    NSArray *children = [item->children count] ? [self filterItems:item->children childrenByPath:childrenByPath] : @[];
+    BOOL matchesName = item->file &&
+      ([item->title rangeOfString:filterText options:options].location != NSNotFound ||
+       [[item->file lastPathComponent] rangeOfString:filterText options:options].location != NSNotFound);
+
+    if (matchesName || [children count])
+    {
+      [matches addObject:item];
+      [childrenByPath setObject:children forKey:item->path];
+    }
+  }
+  return matches;
+}
+
+- (void)updateFilteredChildren
+{
+  NSMutableDictionary *childrenByPath = nil;
+
+  if ([filterText length])
+  {
+    childrenByPath = [NSMutableDictionary dictionary];
+    [childrenByPath setObject:[self filterItems:sourceRoots childrenByPath:childrenByPath] forKey:@"/"];
+  }
+  ASSIGN(filteredChildren, childrenByPath);
+}
+
+- (void)expandFilterResults
+{
+  for (PCSourceItem *item in [filteredChildren objectForKey:@"/"])
+    [outline expandItem:item expandChildren:YES];
+}
+
+- (void)setFileFilterText:(NSString *)text
+{
+  text = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+  if ([filterText isEqualToString:text]) return;
+
+  NSMutableArray *paths = [NSMutableArray array];
+  NSIndexSet *selection = [outline selectedRowIndexes];
+  for (NSUInteger row = [selection firstIndex]; row != NSNotFound; row = [selection indexGreaterThanIndex:row])
+  {
+    PCSourceItem *item = [outline itemAtRow:row];
+    [paths addObject:item->path];
+  }
+  if (![paths count]) [paths addObject:sourcePath];
+
+  if (![filterText length])
+    ASSIGN(expandedPathsBeforeFiltering, [self expandedSourcePaths]);
+  ASSIGNCOPY(filterText, text);
+
+  updatingSelection = YES;
+  [self updateFilteredChildren];
+  [outline reloadData];
+  if (filteredChildren)
+  {
+    [self expandFilterResults];
+  }
+  else
+  {
+    for (NSString *path in [[self expandedSourcePaths] reverseObjectEnumerator])
+      if (![expandedPathsBeforeFiltering containsObject:path])
+        [outline collapseItem:[sourceItems objectForKey:path]];
+    for (NSString *path in expandedPathsBeforeFiltering)
+      if ([sourceItems objectForKey:path]) [outline expandItem:[sourceItems objectForKey:path]];
+    DESTROY(expandedPathsBeforeFiltering);
+  }
+
+  NSMutableIndexSet *visibleSelection = [NSMutableIndexSet indexSet];
+  for (NSString *path in paths)
+  {
+    PCSourceItem *item = [self itemForCategoryPath:path];
+    NSInteger row = item ? [outline rowForItem:item] : -1;
+    if (row >= 0) [visibleSelection addIndex:row];
+  }
+  [outline selectRowIndexes:visibleSelection byExtendingSelection:NO];
+  if ([outline selectedRow] >= 0)
+  {
+    PCSourceItem *item = [outline itemAtRow:[outline selectedRow]];
+    if ([self itemForCategoryPath:sourcePath] != item)
+    {
+      ASSIGN(sourcePath, item->path);
+      [[project projectManager] setActiveProject:item->owner];
+    }
+  }
+  updatingSelection = NO;
+  [[NSNotificationCenter defaultCenter] postNotificationName:PCBrowserDidSetPathNotification object:self];
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification
+{
+  [self setFileFilterText:[[filterField currentEditor] string] ?: [filterField stringValue]];
+}
+
+- (void)filterChanged:(NSSearchField *)sender
+{
+  [self setFileFilterText:[sender stringValue]];
+}
+
+- (void)rebuildSourceTree
+{
+  NSArray *expanded = [self expandedSourcePaths];
   NSString *selection = [[sourcePath copy] autorelease];
   updatingSelection = YES;
   [sourceRoots removeAllObjects]; [sourceItems removeAllObjects];
   [self addProject:project toItems:sourceRoots parent:nil prefix:@"/" ancestors:[NSSet set]];
+  [self updateFilteredChildren];
   [outline reloadData];
-  if (![expanded count])
+  if (filteredChildren)
+  {
+    [self expandFilterResults];
+  }
+  else if (![expanded count])
   {
     for (PCSourceItem *item in sourceRoots)
       if ([item->category isEqual:@"Classes"] || [item->category isEqual:@"Headers"])
@@ -370,7 +538,7 @@ static NSTableCellView *SourceCell(void)
     }
   }
   else
-    for (NSString *path in [expanded sortedArrayUsingSelector:@selector(compare:)])
+    for (NSString *path in expanded)
       if ([sourceItems objectForKey:path]) [outline expandItem:[sourceItems objectForKey:path]];
   updatingSelection = NO;
   if (![self setPath:selection]) [self setPath:@"/"];
@@ -533,14 +701,16 @@ static NSTableCellView *SourceCell(void)
   }
   updatingSelection = YES;
   NSMutableArray *parents = [NSMutableArray array];
-  for (PCSourceItem *parent = item ? item->parent : nil; parent; parent = parent->parent) [parents insertObject:parent atIndex:0];
+  BOOL visible = item && (!filteredChildren || [filteredChildren objectForKey:item->path]);
+  for (PCSourceItem *parent = visible ? item->parent : nil; parent; parent = parent->parent) [parents insertObject:parent atIndex:0];
   for (PCSourceItem *parent in parents)
     if (![outline isItemExpanded:parent]) [outline expandItem:parent];
   if (item)
   {
-    [self loadChildrenOfItem:item];
-    NSInteger row = [outline rowForItem:item];
+    if (visible) [self loadChildrenOfItem:item];
+    NSInteger row = visible ? [outline rowForItem:item] : -1;
     if (row >= 0) { [outline selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO]; [outline scrollRowToVisible:row]; }
+    else [outline deselectAll:nil];
     [[project projectManager] setActiveProject:item->owner];
   }
   else { [outline deselectAll:nil]; [[project projectManager] setActiveProject:project]; }
@@ -610,12 +780,23 @@ static NSTableCellView *SourceCell(void)
   }
 }
 
+- (NSArray *)visibleChildrenOfItem:(PCSourceItem *)item
+{
+  if (filteredChildren) return [filteredChildren objectForKey:item ? item->path : @"/"];
+  [self loadChildrenOfItem:item];
+  return item ? item->children : sourceRoots;
+}
 - (NSInteger)outlineView:(NSOutlineView *)view numberOfChildrenOfItem:(id)item
-{ [self loadChildrenOfItem:item]; return item ? [((PCSourceItem *)item)->children count] : [sourceRoots count]; }
+{ return [[self visibleChildrenOfItem:item] count]; }
 - (id)outlineView:(NSOutlineView *)view child:(NSInteger)index ofItem:(id)item
-{ return [(item ? ((PCSourceItem *)item)->children : sourceRoots) objectAtIndex:index]; }
+{ return [[self visibleChildrenOfItem:item] objectAtIndex:index]; }
 - (BOOL)outlineView:(NSOutlineView *)view isItemExpandable:(id)item
-{ return ((PCSourceItem *)item)->subprojectName != nil || [((PCSourceItem *)item)->children count] > 0; }
+{
+  PCSourceItem *node = item;
+  if (!node) return NO;
+  if (filteredChildren) return [[filteredChildren objectForKey:node->path] count] > 0;
+  return node->subprojectName != nil || [node->children count] > 0;
+}
 - (id)outlineView:(NSOutlineView *)view objectValueForTableColumn:(NSTableColumn *)column byItem:(id)item
 {
 #ifdef GNUSTEP

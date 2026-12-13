@@ -35,10 +35,15 @@ extern NSString *PCBrowserDidSetPathNotification;
 @interface PCProjectBrowser : NSObject
 {
   PCProject *project;
+  NSView *sourceView;
   NSOutlineView *outline;
   NSScrollView *sourceScroll;
+  NSSearchField *filterField;
   NSMutableArray *sourceRoots;
   NSMutableDictionary *sourceItems;
+  NSString *filterText;
+  NSDictionary *filteredChildren;
+  NSArray *expandedPathsBeforeFiltering;
   NSString *sourcePath;
   BOOL updatingSelection;
 }

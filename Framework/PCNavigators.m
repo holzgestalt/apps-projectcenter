@@ -87,6 +87,29 @@ void PCMakeSourceList(NSTableView *table, NSScrollView *scrollView)
 #endif
 }
 
+NSView *PCAddNavigatorFilterBar(NSView *view, NSScrollView *scrollView)
+{
+  NSRect bounds = [view bounds];
+  CGFloat height = 34;
+  NSView *bar = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(bounds), height)] autorelease];
+
+  [scrollView setFrame:NSMakeRect(0, height, NSWidth(bounds), NSHeight(bounds) - height)];
+  [bar setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+  [view addSubview:bar];
+  return bar;
+}
+
+void PCConfigureNavigatorFilterField(NSTextField *field)
+{
+  [field setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1]];
+  [[field cell] setControlSize:NSControlSizeSmall];
+  [field setBezelStyle:NSTextFieldRoundedBezel];
+  [[field cell] setPlaceholderString:@"Filter"];
+  [[field cell] setWraps:NO];
+  [[field cell] setScrollable:YES];
+  [field setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+}
+
 static NSTableCellView *NavigatorCell(void)
 {
   NSTableCellView *cell = [[[NSTableCellView alloc] initWithFrame:NSMakeRect(0,0,230,24)] autorelease];
@@ -1042,14 +1065,11 @@ static NSButton *IconButton(CGFloat x, CGFloat barHeight, NSImage *image, NSStri
 {
   if ((self = [super initWithProject:aProject]))
   {
-    NSRect  bounds = [view bounds];
-    CGFloat barHeight = 34;
+    NSView  *bar = PCAddNavigatorFilterBar(view, scrollView);
+    NSRect  bounds = [bar bounds];
+    CGFloat barHeight = NSHeight(bounds);
     CGFloat fieldHeight = 22;
-    NSView  *bar = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(bounds), barHeight)] autorelease];
     CGFloat right;
-
-    [scrollView setFrame:NSMakeRect(0, barHeight, NSWidth(bounds), NSHeight(bounds) - barHeight)];
-    [bar setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
 
     /* As Xcode's: the filter menu, the filter field, "Show only errors"
      * and, here, the build log, all centred on the bar. */
@@ -1073,16 +1093,10 @@ static NSButton *IconButton(CGFloat x, CGFloat barHeight, NSImage *image, NSStri
     filterField = [[[NSTokenField alloc] initWithFrame:
                     NSMakeRect(NSMaxX([filterButton frame]) + 2, floor((barHeight - fieldHeight) / 2),
                                right - 4 - NSMaxX([filterButton frame]) - 2, fieldHeight)] autorelease];
-    [filterField setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1]];
-    [[filterField cell] setControlSize:NSControlSizeSmall];
+    PCConfigureNavigatorFilterField(filterField);
     [filterField setTokenStyle:NSTokenStyleSquared];
-    [filterField setBezelStyle:NSTextFieldRoundedBezel];
-    [[filterField cell] setPlaceholderString:@"Filter"];
-    [[filterField cell] setWraps:NO];
-    [[filterField cell] setScrollable:YES];
     [filterField setTokenizingCharacterSet:[NSCharacterSet characterSetWithCharactersInString:@""]];
     [filterField setDelegate:(id)self];
-    [filterField setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
 #ifndef GNUSTEP
     /* Cocoa draws the tokens of a hovered field as if they all fitted, and
      * since macOS 14 views draw outside their bounds, so those that don't
@@ -1109,7 +1123,6 @@ static NSButton *IconButton(CGFloat x, CGFloat barHeight, NSImage *image, NSStri
     [bar addSubview:errorsOnlyButton];
     [logButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxYMargin];
     [bar addSubview:logButton];
-    [view addSubview:bar];
     [self _loadFilter];
     [outline setAllowsMultipleSelection:YES];
 
