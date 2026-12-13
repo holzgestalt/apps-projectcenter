@@ -31,6 +31,7 @@
 @class PCInfoController;
 @class PCPrefController;
 @class PCLogController;
+@class PCRecentProjectsController;
 
 @interface PCAppController : NSObject
 {
@@ -40,6 +41,7 @@
   PCInfoController *infoController;
   PCPrefController *prefController;
   PCLogController  *logController;
+  PCRecentProjectsController *recentProjectsController;
 
 }
 

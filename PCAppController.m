@@ -22,6 +22,7 @@
 
 #import <ProjectCenter/PCLogController.h>
 #import <ProjectCenter/PCFileManager.h>
+#import <ProjectCenter/PCAuxiliaryWindow.h>
 
 #import "PCAppController.h"
 #import "PCMenuController.h"
@@ -42,8 +43,6 @@ static BOOL UsesWindowsMenuStyle(void)
   return NO;
 #endif
 }
-
-@implementation PCAppController
 
 static BOOL
 PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
@@ -66,6 +65,191 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 
   return NO;
 }
+
+static BOOL
+PCIsProjectPath(NSFileManager *fm, NSString *path)
+{
+  NSString *extension = [path pathExtension];
+  if ([extension isEqualToString:@"pcproj"] || [extension isEqualToString:@"xcodeproj"]
+      || [extension isEqualToString:@"project"] || [[path lastPathComponent] isEqualToString:@"project.pbxproj"])
+    return YES;
+
+  BOOL isDirectory = NO;
+  BOOL projectIsDirectory = NO;
+  return [fm fileExistsAtPath:path isDirectory:&isDirectory] && isDirectory
+    && (([fm fileExistsAtPath:[path stringByAppendingPathComponent:@"PC.project"] isDirectory:&projectIsDirectory]
+         && !projectIsDirectory) || PCDirectoryContainsProjectWrapper(fm, path));
+}
+
+/* A standard AppKit window so each theme supplies its own controls. */
+@interface PCRecentProjectsController : NSWindowController <NSTableViewDataSource, NSTableViewDelegate>
+{
+  PCProjectManager *manager; // owned by the application controller
+  NSArray *recentURLs;
+  NSTableView *table;
+  NSButton *openButton;
+}
+- (id)initWithProjectManager:(PCProjectManager *)projectManager;
+- (void)openRecent:(id)sender;
+- (void)browse:(id)sender;
+- (void)newProject:(id)sender;
+- (void)activeProjectChanged:(NSNotification *)notification;
+@end
+
+@implementation PCRecentProjectsController
+
+- (id)initWithProjectManager:(PCProjectManager *)projectManager
+{
+  NSWindow *window = [[PCAuxiliaryWindow alloc] initWithContentRect:NSMakeRect(0, 0, 620, 340)
+    styleMask:NSTitledWindowMask | NSClosableWindowMask | NSResizableWindowMask
+    backing:NSBackingStoreBuffered defer:NO];
+  self = [super initWithWindow:window];
+  RELEASE(window);
+  if (!self)
+    return nil;
+
+  manager = projectManager;
+  [window setTitle:NSLocalizedString(@"Open a Project", @"ProjectCenter startup window")];
+  [window setReleasedWhenClosed:NO];
+  [window setRestorable:NO];
+  [window setContentMinSize:NSMakeSize(470, 240)];
+
+  NSMutableArray *available = [NSMutableArray array];
+  NSString *sample = [[NSHomeDirectory() stringByAppendingPathComponent:@"PCExample"] stringByStandardizingPath];
+  NSFileManager *files = [NSFileManager defaultManager];
+  for (NSURL *url in [[NSDocumentController sharedDocumentController] recentDocumentURLs])
+  {
+    NSString *path = [[url path] stringByStandardizingPath];
+    if ([url isFileURL] && [path length] && ![path isEqualToString:sample] && [files fileExistsAtPath:path]
+        && PCIsProjectPath(files, path))
+      [available addObject:url];
+  }
+  recentURLs = [available copy];
+
+  NSView *content = [window contentView];
+  NSTextField *heading = [[[NSTextField alloc] initWithFrame:NSMakeRect(20, 294, 580, 26)] autorelease];
+  [heading setEditable:NO];
+  [heading setSelectable:NO];
+  [heading setBezeled:NO];
+  [heading setBordered:NO];
+  [heading setDrawsBackground:NO];
+  [heading setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize] + 2]];
+  [heading setStringValue:[recentURLs count]
+    ? NSLocalizedString(@"Recent Projects", @"Startup window recent list")
+    : NSLocalizedString(@"No recent projects. Browse to open one.", @"Startup window empty state")];
+  [heading setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
+  [content addSubview:heading];
+
+  NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame:NSMakeRect(20, 64, 580, 222)] autorelease];
+  [scroll setHasVerticalScroller:YES];
+  [scroll setAutohidesScrollers:YES];
+  [scroll setBorderType:NSBezelBorder];
+  [scroll setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+  table = [[[NSTableView alloc] initWithFrame:[[scroll contentView] bounds]] autorelease];
+  NSArray *identifiers = @[@"name", @"location"];
+  NSArray *titles = @[NSLocalizedString(@"Project", @"Recent project name column"),
+                      NSLocalizedString(@"Location", @"Recent project location column")];
+  for (NSUInteger i = 0; i < [identifiers count]; i++)
+  {
+    NSTableColumn *column = [[[NSTableColumn alloc] initWithIdentifier:[identifiers objectAtIndex:i]] autorelease];
+    [[column headerCell] setStringValue:[titles objectAtIndex:i]];
+    [column setWidth:i == 0 ? 180 : 370];
+    [column setEditable:NO];
+    [table addTableColumn:column];
+  }
+  [table setColumnAutoresizingStyle:NSTableViewLastColumnOnlyAutoresizingStyle];
+  [table setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+  [table setDataSource:self];
+  [table setDelegate:self];
+  [table setTarget:self];
+  [table setDoubleAction:@selector(openRecent:)];
+  [scroll setDocumentView:table];
+  [content addSubview:scroll];
+
+  NSArray *buttonTitles = @[NSLocalizedString(@"New Project…", @"Startup window action"),
+                            NSLocalizedString(@"Browse…", @"Startup window action"),
+                            NSLocalizedString(@"Open", @"Open the selected recent project")];
+  SEL actions[] = { @selector(newProject:), @selector(browse:), @selector(openRecent:) };
+  CGFloat positions[] = { 20, 362, 490 };
+  for (NSUInteger i = 0; i < [buttonTitles count]; i++)
+  {
+    NSButton *button = [[[NSButton alloc] initWithFrame:NSMakeRect(positions[i], 18, 110, 30)] autorelease];
+    [button setTitle:[buttonTitles objectAtIndex:i]];
+    [button setTarget:self];
+    [button setAction:actions[i]];
+    [button setAutoresizingMask:i == 0 ? NSViewMaxXMargin : NSViewMinXMargin];
+    [content addSubview:button];
+    if (i == 2)
+      openButton = button;
+  }
+  [openButton setEnabled:[recentURLs count] != 0];
+  if ([recentURLs count])
+  {
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    [window setDefaultButtonCell:[openButton cell]];
+  }
+  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(activeProjectChanged:)
+    name:PCActiveProjectDidChangeNotification object:nil];
+  [window center];
+  return self;
+}
+
+- (void)dealloc
+{
+  [[NSNotificationCenter defaultCenter] removeObserver:self];
+  [table setDelegate:nil];
+  [table setDataSource:nil];
+  RELEASE(recentURLs);
+  [super dealloc];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)sender
+{
+  return [recentURLs count];
+}
+
+- (id)tableView:(NSTableView *)sender objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+  NSString *path = [[recentURLs objectAtIndex:row] path];
+  return [[column identifier] isEqualToString:@"name"] ? [path lastPathComponent] : path;
+}
+
+- (void)tableViewSelectionDidChange:(NSNotification *)notification
+{
+  [openButton setEnabled:[table selectedRow] >= 0];
+}
+
+- (void)activeProjectChanged:(NSNotification *)notification
+{
+  if ([manager activeProject])
+    [[self window] orderOut:nil];
+}
+
+- (void)openRecent:(id)sender
+{
+  NSInteger row = [table selectedRow];
+  if (row >= 0 && (NSUInteger)row < [recentURLs count]
+      && [manager openProjectAt:[[recentURLs objectAtIndex:row] path] makeActive:YES])
+    [[self window] orderOut:nil];
+}
+
+- (void)browse:(id)sender
+{
+  [manager openProject];
+}
+
+- (void)newProject:(id)sender
+{
+  [manager newProject:sender];
+}
+
+@end
+
+@interface PCAppController (RecentProjects)
+- (void)showRecentProjectsIfNeeded;
+@end
+
+@implementation PCAppController
 
 //============================================================================
 //==== Intialization & deallocation
@@ -95,6 +279,7 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 
 - (void)dealloc
 {
+  RELEASE(recentProjectsController);
   RELEASE(infoController);
   RELEASE(projectManager);
   [super dealloc];
@@ -142,10 +327,6 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 - (BOOL)application:(NSApplication *)application openFile:(NSString *)fileName
 {
   NSFileManager *fm = [NSFileManager defaultManager];
-  BOOL          isDir = NO;
-  BOOL          pcProjectIsDir = NO;
-  BOOL          isProject = NO;
-  NSString      *pcProject = nil;
 
   [NSApp activateIgnoringOtherApps:YES];
 
@@ -156,18 +337,8 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
     fileName = [cwd stringByAppendingPathComponent: fileName];
   }
   fileName = [fileName stringByStandardizingPath];
-  pcProject = [fileName stringByAppendingPathComponent:@"PC.project"];
 
-  isProject = ([[fileName pathExtension] isEqualToString:@"pcproj"] == YES
-               || [[fileName pathExtension] isEqualToString:@"xcodeproj"] == YES
-               || [[fileName lastPathComponent] isEqualToString:@"project.pbxproj"] == YES
-               || [[fileName pathExtension] isEqualToString:@"project"] == YES
-               || ([fm fileExistsAtPath:fileName isDirectory:&isDir] && isDir
-                   && (([fm fileExistsAtPath:pcProject isDirectory:&pcProjectIsDir]
-                        && !pcProjectIsDir)
-                       || PCDirectoryContainsProjectWrapper(fm, fileName))));
-
-  if (isProject)
+  if (PCIsProjectPath(fm, fileName))
   {
     return ([projectManager openProjectAt: fileName makeActive: YES] != nil);
   }
@@ -202,29 +373,22 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
    postNotificationName:PCAppDidInitNotification
    object:nil];
 
-  if (UsesWindowsMenuStyle())
-  {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:
-                      @"PCExample"];
+  // Restoration and startup open requests get the first chance to load a project.
+  [self performSelector:@selector(showRecentProjectsIfNeeded) withObject:nil afterDelay:0];
+}
 
-    if ([fm fileExistsAtPath: path])
-    {
-      [projectManager openProjectAt: path makeActive: YES];
-    }
-    else
-    {
-      PCProject *project;
+- (BOOL)applicationShouldOpenUntitledFile:(NSApplication *)application
+{
+  return NO;
+}
 
-      project = [projectManager createProjectOfType: @"Application"
-                                               path: [NSHomeDirectory() stringByAppendingPathComponent: @"PCExample"]];
+- (void)showRecentProjectsIfNeeded
+{
+  if ([[projectManager loadedProjects] count] != 0 || recentProjectsController)
+    return;
 
-      [[projectManager loadedProjects] setObject: project
-                                          forKey: [project projectPath]];
-      [projectManager setActiveProject:project];
-      [[project projectWindow] orderFront: self];
-    }
-  }
+  recentProjectsController = [[PCRecentProjectsController alloc] initWithProjectManager:projectManager];
+  [recentProjectsController showWindow:self];
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(id)sender
@@ -304,18 +468,7 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 
   }
 
-  if (UsesWindowsMenuStyle())
-  {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:
-                      @"PCExample"];
-
-    if ([fm fileExistsAtPath: path])
-    {
-      [fm removeItemAtPath: path error:NULL];
-    }
-  }
-
+  DESTROY(recentProjectsController);
   RELEASE(infoController);
   RELEASE(prefController);
   RELEASE(logController);

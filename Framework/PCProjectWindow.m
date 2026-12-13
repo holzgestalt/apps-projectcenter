@@ -1669,7 +1669,10 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
   {
     manager = [delegate projectManager];
   }
-  if ([path length] > 0 && [[NSFileManager defaultManager] fileExistsAtPath:path])
+  // Older startup code created and opened this sample automatically.
+  NSString *samplePath = [[NSHomeDirectory() stringByAppendingPathComponent:@"PCExample"] stringByStandardizingPath];
+  if ([path length] > 0 && ![[path stringByStandardizingPath] isEqualToString:samplePath]
+      && [[NSFileManager defaultManager] fileExistsAtPath:path])
   {
     restored = [manager openProjectAt:path makeActive:YES];
   }
