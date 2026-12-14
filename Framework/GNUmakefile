@@ -132,6 +132,10 @@ ProjectCenter_RESOURCE_FILES = \
   Resources/fedora-sysroot.py \
   Resources/plmerge.py \
   Resources/libs-base-cross.config \
+  Resources/xcode-clang.py \
+  Resources/xcode-ibtool.sh \
+  Resources/xcode-package.sh \
+  Resources/GNUstep.xcconfig \
   Resources/cfile.template \
   Resources/cheader.template \
   Resources/class.template \

@@ -52,8 +52,8 @@
 #     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
 #                       libs-gui, libs-opal, libs-back, libs-quartzcore, theme,
-#                       swift, swift-foundation, package (the earlier ones must
-#                       have been done);
+#                       swift, swift-foundation, xcode, package (the earlier
+#                       ones must have been done);
 #                       --from sysroot makes everything again
 #     --only STEP       do only that step
 #     --jobs N          parallel jobs of each step (libs-opal is built at
@@ -212,7 +212,7 @@ fi
 
 # --- Steps ------------------------------------------------------------------
 
-STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back libs-quartzcore theme swift swift-foundation package"
+STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back libs-quartzcore theme swift swift-foundation xcode package"
 case " $STEPS " in *" $FROM "*) ;; *) echo "error: no step $FROM ($STEPS)" >&2; exit 2 ;; esac
 
 # A process and everything it started.
@@ -427,12 +427,16 @@ fingerprint() {
     case "$1" in
       sysroot) cat "$HERE/$DISTRIBUTION-sysroot.py" ;;
       wrappers) ;;
+      xcode)
+        cat "$HERE/xcode-clang.py" "$HERE/xcode-ibtool.sh" "$HERE/xcode-package.sh" \
+          "$HERE/GNUstep.xcconfig" "$HERE/pc-xcode-build.py"
+        ;;
       package)
         recipe "package_$DISTRIBUTION"
         cat "$HERE/debian-depends.py" "$SYSROOT/packages.txt" 2>/dev/null || true
         for made in $STEPS; do
           case "$made" in
-            sysroot|wrappers|package) ;;
+            sysroot|wrappers|xcode|package) ;;
             *) cat "$STATE/$made" 2>/dev/null || true ;;
           esac
         done
@@ -1015,6 +1019,33 @@ EOF
 int main(void) { puts("hello"); return 0; }
 EOF
   file "$WORK/hello"
+}
+
+# Xcode's own build system with this toolchain (CrossToolchain.md, From
+# Xcode): xcode-clang for its compiling and linking, its ibtool for keyed
+# nibs, the packaging of an archive, TargetConditionals.h, and the settings
+# that use them, xcode/GNUstep.xcconfig, which projects copy.
+step_xcode() {
+  cp "$HERE/xcode-clang.py" "$DEST/bin/xcode-clang.py"
+  printf '#!/bin/sh\nexec /usr/bin/python3 -I %s "$@"\n' "'$DEST/bin/xcode-clang.py'" > "$DEST/bin/xcode-clang"
+  chmod 755 "$DEST/bin/xcode-clang"
+  mkdir -p "$DEST/xcode/bin" "$DEST/xcode/include"
+  cp "$HERE/xcode-ibtool.sh" "$DEST/xcode/bin/ibtool"
+  cp "$HERE/xcode-package.sh" "$DEST/xcode/bin/package"
+  chmod 755 "$DEST/xcode/bin/ibtool" "$DEST/xcode/bin/package"
+  cp "$HERE/GNUstep.xcconfig" "$DEST/xcode/GNUstep.xcconfig"
+  # Xcode projects include Apple's TargetConditionals.h, which GNUstep
+  # doesn't have: ProjectCenter's compiler's.
+  python3 -I - "$HERE/pc-xcode-build.py" "$DEST/xcode/include/TargetConditionals.h" <<'PY'
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("pc_xcode_build", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+with open(sys.argv[2], "w") as header:
+    header.write(module.TARGET_CONDITIONALS)
+PY
 }
 
 step_libobjc2() {
@@ -1880,7 +1911,7 @@ fi
 # build.
 if [ "$SWIFT_OBJC_INTEROP" = yes ]; then
   case "$FROM:$ONLY" in
-    package:*|*:sysroot|*:wrappers) ;;
+    package:*|xcode:*|*:sysroot|*:wrappers|*:xcode) ;;
     *)
       echo "== GNUstep Swift toolchain"
       use_interop_toolchain || {
@@ -1893,7 +1924,7 @@ fi
 
 # The sources, unless no step builds them.
 case "$FROM:$ONLY" in
-  package:*|*:sysroot|*:wrappers) ;;
+  package:*|xcode:*|*:sysroot|*:wrappers|*:xcode) ;;
   swift:*) if swift_bridge_wanted; then echo "== sources"; update_sources swift; fi ;;
   *) echo "== sources"; update_sources ;;
 esac
@@ -1913,6 +1944,7 @@ step libs-quartzcore step_libs_quartzcore
 step theme step_theme
 step swift step_swift
 step swift-foundation step_swift_foundation
+step xcode step_xcode
 step package step_package
 
 if [ -f "$SYSROOT$PREFIX/lib/libgnustep-gui.so" ] && [ -f "$DEST/GNUstep.sh" ]; then
@@ -1939,6 +1971,8 @@ cat <<EOF
 The toolchain for $TITLE $RELEASE $ARCH is in $DEST.
 In ProjectCenter: Deployment, the Linux target's platform, Build: Cross
 Toolchain, Toolchain: $DEST
+In Xcode: a target based on $DEST/xcode/GNUstep.xcconfig, with
+GNUSTEP_PLATFORM set (CrossToolchain.md, From Xcode).
 On the target's computers, install first:
   $(ls "$DEST/packages/"*.deb "$DEST/packages/"*.rpm 2>/dev/null | head -n 1)
 EOF

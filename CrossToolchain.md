@@ -70,6 +70,82 @@ after it. `--from sysroot` makes everything again. What a step installed before 
 first, and put back if the step fails or is stopped, so the toolchain stays usable. A
 toolchain from before this was added is built in full once.
 
+## From Xcode
+
+Xcode's own build system can build a target for Linux with a toolchain, without
+ProjectCenter: a build setting picks the platform, **Build** compiles and links the
+target with the toolchain's compiler, and **Archive** makes a Debian package of it.
+Xcode can't be given a Linux platform or SDK, so the target stays a macOS one to
+Xcode (`SDKROOT = macosx`, "My Mac" as destination), and the toolchain stands in for
+the tools that make Mach-O. The `xcode` step of `make-toolchain.sh` installs them:
+
+| In the toolchain | What it does |
+| --- | --- |
+| `bin/xcode-clang` | Xcode's `CC`, `LD` and `LDPLUSPLUS`. It turns Xcode's arguments for Apple's clang (`-target arm64-apple-macos…`, `-isysroot`, `-filelist`, ld64's `-Xlinker` options, `-framework`) into the toolchain clang's: its Linux target and sysroot, `gnustep-config`'s flags, ELF linking with lld, and GNUstep's libraries for Apple's frameworks (linked `--as-needed`, as Clang modules link frameworks on the Mac). It writes ld64's dependency info, which Xcode reads. |
+| `xcode/bin/ibtool` | Xcode's `IBC_EXEC`: Apple's `ibtool` for macOS 10.12, whose nibs are keyed archives (`keyedobjects.nib` in a nib folder), which GNUstep loads, not the NIBArchive format of later versions. |
+| `xcode/bin/package` | Archive's packaging (below). |
+| `xcode/include/TargetConditionals.h` | Apple's header, which Xcode projects include and GNUstep doesn't have. |
+| `xcode/GNUstep.xcconfig` | The build settings that use them. |
+
+For a toolchain made before, install them with `make-toolchain.sh --only xcode`.
+
+### Setting up a target
+
+1. Copy `GNUstep.xcconfig` from a toolchain's `xcode` folder into the project. Make it
+   the target's configuration file (Project → Info → Configurations), or
+   `#include "GNUstep.xcconfig"` from the one the target has.
+2. In the target's Build Settings, set **`GNUSTEP_PLATFORM`** (User-Defined) to `Debian`.
+   Empty, the target builds for the Mac as before. `GNUSTEP_ARCH` (`arm64` or `x86_64`,
+   default this Mac's) picks the toolchain with it, `~/gnustep-toolchains/debian-trixie-arm64`
+   for instance (`GNUSTEP_TOOLCHAIN_Debian_arm64` names another folder).
+3. For Archive, add a **Run Script** phase at the end, with **For install builds only**
+   on, and `$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)` and
+   `$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)` as input files:
+
+   ```sh
+   if [ -n "$GNUSTEP_TOOLCHAIN" ]; then
+     exec "$GNUSTEP_TOOLCHAIN/xcode/bin/package"
+   fi
+   ```
+
+Then ⌘B builds the target's Linux binary, and Product → Archive puts
+`<product>_<version>_<arch>.deb` into the archive's `Products` folder (Organizer → Show
+in Finder). Neither can run it: that needs a Linux machine.
+
+With `GNUSTEP_PLATFORM` set, the xcconfig changes only what the Linux build needs, and
+for the Mac it keeps the project's own values (`$(inherited)`): the compiler, linker
+and `ibtool`; one architecture (`EXCLUDED_ARCHS`, `ONLY_ACTIVE_ARCH = NO`); no Clang
+modules (GNUstep has none for Apple's frameworks: `#import`, not `@import`); no code
+signing or Apple's `strip`; and no script sandboxing, since packaging reads the
+toolchain. A setting the target itself sets in its Build Settings still wins over the
+xcconfig.
+
+### Archive
+
+The Run Script phase does nothing for the Mac or for Build. For Archive (and
+`xcodebuild install`) it turns Xcode's application bundle into a GNUstep one, as
+ProjectCenter's Archive packages it: `<App>.app/<App>` (stripped with the toolchain's
+`strip`), `Resources` from `Contents/Resources`, and `Resources/Info-gnustep.plist`
+from the Info.plist. It installs it in `/usr/lib/GNUstep/Applications`, with GNUstep
+inside the bundle (`GNUstep/run` starts it), a command in `/usr/bin` and a desktop
+entry. The `Depends` come from the toolchain's `debian-depends`. Build settings:
+
+- `GNUSTEP_PACKAGE_NAME`: default the product name in lower case.
+- `GNUSTEP_INCLUDE_GNUSTEP`: `NO` leaves GNUstep out and depends on
+  `projectcenter-gnustep`, the toolchain's package of it.
+- `GNUSTEP_MAINTAINER`: default your name.
+
+### Not yet
+
+- Fedora: Build works with a Fedora toolchain; packaging makes Debian packages only.
+- Themes (GTK4Native): the application isn't linked with one; GNUstep uses its
+  default theme, or the one in the `GSTheme` default.
+- Swift: `SWIFT_EXEC` isn't set, so Swift files are compiled for the Mac.
+- Asset catalogs: `actool` makes `Assets.car`, which GNUstep can't read.
+- Frameworks the project builds are linked, but not yet put where the application
+  finds them on Linux.
+- The packages have not been run on Linux yet.
+
 ## Swift
 
 **Make Toolchain…** installs Swift in every toolchain (`make-toolchain.sh --swift`),

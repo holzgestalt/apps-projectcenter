@@ -1,0 +1,64 @@
+// Building Xcode targets for Linux with GNUstep: make-toolchain.sh installs this
+// as <toolchain>/xcode/GNUstep.xcconfig. Copy it into the project and make it a
+// target's configuration file, or #include it from the one the target has.
+//
+// Then set GNUSTEP_PLATFORM in the target's Build Settings to Debian or Fedora:
+// Build compiles and links the target for Linux with the GNUstep cross toolchain
+// make-toolchain.sh made for that distribution, and Archive packages it (with
+// the Run Script phase in CrossToolchain.md). Left empty, the target is built
+// for the Mac, with the project's own settings.
+
+// Debian or Fedora; empty for the Mac.
+GNUSTEP_PLATFORM =
+// The processor: arm64 or x86_64.
+GNUSTEP_ARCH = $(NATIVE_ARCH_ACTUAL)
+
+// The toolchains, as make-toolchain.sh names them.
+GNUSTEP_TOOLCHAINS = $(HOME)/gnustep-toolchains
+GNUSTEP_TOOLCHAIN_Debian_arm64 = $(GNUSTEP_TOOLCHAINS)/debian-trixie-arm64
+GNUSTEP_TOOLCHAIN_Debian_x86_64 = $(GNUSTEP_TOOLCHAINS)/debian-trixie-amd64
+GNUSTEP_TOOLCHAIN_Fedora_arm64 = $(GNUSTEP_TOOLCHAINS)/fedora-45-aarch64
+GNUSTEP_TOOLCHAIN_Fedora_x86_64 = $(GNUSTEP_TOOLCHAINS)/fedora-45-x86_64
+GNUSTEP_TOOLCHAIN = $(GNUSTEP_TOOLCHAIN_$(GNUSTEP_PLATFORM)_$(GNUSTEP_ARCH))
+
+// YES for a Linux platform, empty for the Mac. Each setting below takes its
+// value with it: for the Mac the project's own (inherited) or Xcode's default.
+GNUSTEP_LINUX_Debian = YES
+GNUSTEP_LINUX_Fedora = YES
+GNUSTEP_LINUX = $(GNUSTEP_LINUX_$(GNUSTEP_PLATFORM))
+
+// A setting that is NO for Linux: GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited).
+GNUSTEP_NO__YES = YES
+GNUSTEP_NO__NO = NO
+GNUSTEP_NO_YES_ = NO
+GNUSTEP_NO_YES_YES = NO
+GNUSTEP_NO_YES_NO = NO
+
+// The toolchain's clang, for Xcode's arguments, compiles and links.
+GNUSTEP_CC_YES = $(GNUSTEP_TOOLCHAIN)/bin/xcode-clang
+CC = $(GNUSTEP_CC_$(GNUSTEP_LINUX))
+LD = $(GNUSTEP_CC_$(GNUSTEP_LINUX))
+LDPLUSPLUS = $(GNUSTEP_CC_$(GNUSTEP_LINUX))
+
+// One architecture, the toolchain's.
+GNUSTEP_OTHER_ARCHS_arm64 = x86_64 arm64e i386
+GNUSTEP_OTHER_ARCHS_x86_64 = arm64 arm64e i386
+GNUSTEP_EXCLUDED_ARCHS_YES = $(GNUSTEP_OTHER_ARCHS_$(GNUSTEP_ARCH))
+EXCLUDED_ARCHS = $(inherited) $(GNUSTEP_EXCLUDED_ARCHS_$(GNUSTEP_LINUX))
+ONLY_ACTIVE_ARCH = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))
+
+// GNUstep has no Clang modules for Apple's frameworks: #import, not @import.
+CLANG_ENABLE_MODULES = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))
+
+// Interfaces as keyed archives (keyedobjects.nib in a nib folder), which
+// GNUstep loads, not the NIBArchive format of macOS 10.13 and later.
+GNUSTEP_IBC_EXEC_ = ibtool
+GNUSTEP_IBC_EXEC_YES = $(GNUSTEP_TOOLCHAIN)/xcode/bin/ibtool
+IBC_EXEC = $(GNUSTEP_IBC_EXEC_$(GNUSTEP_LINUX))
+
+// Mach-O only: signing, and Apple's strip (packaging strips with the toolchain's).
+CODE_SIGNING_ALLOWED = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))
+STRIP_INSTALLED_PRODUCT = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))
+
+// Packaging reads the toolchain and writes the package from a Run Script phase.
+ENABLE_USER_SCRIPT_SANDBOXING = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))

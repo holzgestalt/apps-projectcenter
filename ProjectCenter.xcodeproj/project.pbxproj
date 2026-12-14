@@ -32,6 +32,10 @@
 		CCDE00000000000000000011 /* fedora-sysroot.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000012 /* fedora-sysroot.py */; };
 		CCDE0000000000000000000B /* debian-depends.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE0000000000000000000C /* debian-depends.py */; };
 		CCDE0000000000000000000D /* plmerge.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE0000000000000000000E /* plmerge.py */; };
+		CCDE00000000000000000020 /* xcode-clang.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000021 /* xcode-clang.py */; };
+		CCDE00000000000000000022 /* xcode-ibtool.sh in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000023 /* xcode-ibtool.sh */; };
+		CCDE00000000000000000024 /* xcode-package.sh in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000025 /* xcode-package.sh */; };
+		CCDE00000000000000000026 /* GNUstep.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000027 /* GNUstep.xcconfig */; };
 		CCDE0000000000000000000F /* libs-base-cross.config in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000010 /* libs-base-cross.config */; };
 		8EE5031E4B998201E781FAB4 /* PCGormXIBWriter.h in Headers */ = {isa = PBXBuildFile; fileRef = 74CC40636211DC279DFCE27A /* PCGormXIBWriter.h */; };
 		1779DF2815ADA3D81CAF6DC3 /* PCGormXIBWriter.m in Sources */ = {isa = PBXBuildFile; fileRef = 0E492F86623F955CB5A64D2B /* PCGormXIBWriter.m */; };
@@ -644,6 +648,10 @@
 		CCDE00000000000000000012 /* fedora-sysroot.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "Framework/Resources/fedora-sysroot.py"; sourceTree = SOURCE_ROOT; };
 		CCDE0000000000000000000C /* debian-depends.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "Framework/Resources/debian-depends.py"; sourceTree = SOURCE_ROOT; };
 		CCDE0000000000000000000E /* plmerge.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "Framework/Resources/plmerge.py"; sourceTree = SOURCE_ROOT; };
+		CCDE00000000000000000021 /* xcode-clang.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "Framework/Resources/xcode-clang.py"; sourceTree = SOURCE_ROOT; };
+		CCDE00000000000000000023 /* xcode-ibtool.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Framework/Resources/xcode-ibtool.sh"; sourceTree = SOURCE_ROOT; };
+		CCDE00000000000000000025 /* xcode-package.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Framework/Resources/xcode-package.sh"; sourceTree = SOURCE_ROOT; };
+		CCDE00000000000000000027 /* GNUstep.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Framework/Resources/GNUstep.xcconfig"; sourceTree = SOURCE_ROOT; };
 		CCDE00000000000000000010 /* libs-base-cross.config */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Framework/Resources/libs-base-cross.config"; sourceTree = SOURCE_ROOT; };
 		2A4DB7D3A577786C1B757843 /* gorm2xib.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = gorm2xib.m; sourceTree = "<group>"; };
 		74CC40636211DC279DFCE27A /* PCGormXIBWriter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCGormXIBWriter.h; sourceTree = "<group>"; };
@@ -1286,6 +1294,10 @@
 				CCDE00000000000000000012 /* fedora-sysroot.py */,
 				CCDE0000000000000000000E /* plmerge.py */,
 				CCDE00000000000000000010 /* libs-base-cross.config */,
+				CCDE00000000000000000021 /* xcode-clang.py */,
+				CCDE00000000000000000023 /* xcode-ibtool.sh */,
+				CCDE00000000000000000025 /* xcode-package.sh */,
+				CCDE00000000000000000027 /* GNUstep.xcconfig */,
 				F84AE18E99CEF44FD09476C9 /* BuildAttributes.xib */,
 				3BE5C2A64070316317644258 /* Builder.xib */,
 				F98B5BF7CABEBD8CAF1D79F0 /* BuilderOptions.xib */,
@@ -2438,6 +2450,10 @@
 				CCDE00000000000000000011 /* fedora-sysroot.py in Resources */,
 				CCDE0000000000000000000D /* plmerge.py in Resources */,
 				CCDE0000000000000000000F /* libs-base-cross.config in Resources */,
+				CCDE00000000000000000020 /* xcode-clang.py in Resources */,
+				CCDE00000000000000000022 /* xcode-ibtool.sh in Resources */,
+				CCDE00000000000000000024 /* xcode-package.sh in Resources */,
+				CCDE00000000000000000026 /* GNUstep.xcconfig in Resources */,
 				32B86604A08E6257CDECC0D3 /* ProjectWindow.xib in Resources */,
 				2D7EE2073FB1AC160D6EB53E /* BuilderPanel.xib in Resources */,
 				D97FB785A089520D33963404 /* Builder.xib in Resources */,
