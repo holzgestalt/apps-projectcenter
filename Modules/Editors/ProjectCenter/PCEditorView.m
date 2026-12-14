@@ -89,6 +89,8 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 - (void)insertEditorText:(NSString *)text;
 @end
 
+NSString *const PCBuildIssueEditorRangeKey = @"EditorRange";
+
 @interface PCEditorView (Private)
 
 - (void)insertSpaceFillAlignedAtTabsOfSize:(NSUInteger)tabSize;
@@ -1494,11 +1496,11 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 {
   NSPoint point = [self convertPoint:[ev locationInWindow] fromView:nil];
 
-  for (NSNumber *line in buildIssueBadges)
+  for (NSNumber *start in buildIssueBadges)
   {
-    if (NSPointInRect(point, [[buildIssueBadges objectForKey:line] rectValue]))
+    if (NSPointInRect(point, [[buildIssueBadges objectForKey:start] rectValue]))
     {
-      [self showBuildIssuesAtLine:[line unsignedIntegerValue] forEvent:ev inView:self];
+      [self showBuildIssuesAtLineStart:[start unsignedIntegerValue] forEvent:ev inView:self];
       return;
     }
   }
@@ -1777,39 +1779,29 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   }
 
   NSString *string = [self string];
-  NSUInteger line = 1, start = 0, end = 0, contentsEnd = 0;
+  NSUInteger length = [string length];
   NSMutableDictionary *lines = [NSMutableDictionary dictionary];
   NSMutableDictionary *ranges = [NSMutableDictionary dictionary];
   NSArray *sorted = [issues sortedArrayUsingDescriptors:@[
-    [NSSortDescriptor sortDescriptorWithKey:@"Line" ascending:YES],
     [NSSortDescriptor sortDescriptorWithKey:@"Type" ascending:YES]]];
 
   for (NSDictionary *issue in sorted)
   {
-    NSNumber *number = [issue objectForKey:@"Line"];
-    NSUInteger target = [number unsignedIntegerValue];
-    NSMutableArray *lineIssues = [lines objectForKey:number];
+    NSRange anchor = [[issue objectForKey:PCBuildIssueEditorRangeKey] rangeValue];
+    NSUInteger start, contentsEnd;
+    NSNumber *number;
+    NSMutableArray *lineIssues;
 
+    if (anchor.location > length || anchor.length > length - anchor.location)
+    {
+      continue;
+    }
+    [string getLineStart:&start end:NULL contentsEnd:&contentsEnd
+                forRange:NSMakeRange(anchor.location, 0)];
+    number = @(start);
+    lineIssues = [lines objectForKey:number];
     if (lineIssues == nil)
     {
-      for (; line < target && start < [string length]; line++, start = end)
-      {
-        [string getLineStart:NULL end:&end contentsEnd:NULL forRange:NSMakeRange(start, 0)];
-        if (end == [string length] && ![[NSCharacterSet newlineCharacterSet]
-                                        characterIsMember:[string characterAtIndex:end - 1]])
-        {
-          break;
-        }
-      }
-      if (line != target)
-      {
-        break;
-      }
-      contentsEnd = start;
-      if (start < [string length])
-      {
-        [string getLineStart:NULL end:NULL contentsEnd:&contentsEnd forRange:NSMakeRange(start, 0)];
-      }
       lineIssues = [NSMutableArray array];
       [lines setObject:lineIssues forKey:number];
       [ranges setObject:[NSValue valueWithRange:NSMakeRange(start, contentsEnd - start)]
@@ -1830,15 +1822,15 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
     ? [NSColor systemRedColor] : [NSColor systemOrangeColor];
 }
 
-- (NSColor *)buildIssueColorAtLine:(NSUInteger)line
+- (NSColor *)buildIssueColorAtLineStart:(NSUInteger)start
 {
-  NSDictionary *issue = [[buildIssueLines objectForKey:@(line)] firstObject];
+  NSDictionary *issue = [[buildIssueLines objectForKey:@(start)] firstObject];
   return issue == nil ? nil : [self _colorForBuildIssue:issue];
 }
 
 /* Clang and Swift's LLVM-style diagnostics report one-based UTF-8 byte columns.
  * The text system uses UTF-16 indices. Missing columns still get a line marker. */
-static NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger column)
+NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger column)
 {
   if (column > 0 && line.length > 0)
   {
@@ -1878,7 +1870,7 @@ static NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger c
   NSString *string = [self string];
   NSUInteger start = 0;
   NSUInteger contentsEnd;
-  NSRange underline, caret;
+  NSRange underline;
 
   for (NSUInteger current = 1; current < line && start < [string length]; current++)
   {
@@ -1890,7 +1882,13 @@ static NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger c
     [string getLineStart:NULL end:NULL contentsEnd:&contentsEnd forRange:NSMakeRange(start, 0)];
   }
   underline = PCBuildIssueUnderline(string, NSMakeRange(start, contentsEnd - start), column);
-  caret = NSMakeRange(underline.location == NSNotFound ? start : underline.location, 0);
+  [self goToBuildIssueAtCharacterIndex:underline.location == NSNotFound ? start : underline.location];
+}
+
+- (void)goToBuildIssueAtCharacterIndex:(NSUInteger)index
+{
+  NSRange caret = NSMakeRange(MIN(index, [[self string] length]), 0);
+
   [self setSelectedRange:caret];
   [self scrollRangeToVisible:caret];
 }
@@ -2046,7 +2044,7 @@ static void PCDrawBuildIssueWave(NSRect rect, NSColor *color)
 
     for (NSDictionary *issue in [issues reverseObjectEnumerator])
     {
-      NSRange underline = PCBuildIssueUnderline(string, source, [[issue objectForKey:@"Column"] integerValue]);
+      NSRange underline = [[issue objectForKey:PCBuildIssueEditorRangeKey] rangeValue];
 
       if (underline.length > 0)
       {
@@ -2077,9 +2075,9 @@ static void PCDrawBuildIssueWave(NSRect rect, NSColor *color)
   [pasteboard setString:[item representedObject] forType:NSPasteboardTypeString];
 }
 
-- (void)showBuildIssuesAtLine:(NSUInteger)line forEvent:(NSEvent *)event inView:(NSView *)view
+- (void)showBuildIssuesAtLineStart:(NSUInteger)start forEvent:(NSEvent *)event inView:(NSView *)view
 {
-  NSArray *issues = [buildIssueLines objectForKey:@(line)];
+  NSArray *issues = [buildIssueLines objectForKey:@(start)];
   NSMenu *menu = [[[NSMenu alloc] initWithTitle:_(@"Build Issues")] autorelease];
 
   for (NSDictionary *issue in issues)

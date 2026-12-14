@@ -610,7 +610,7 @@
 
   [ev setEditable:_isEditable];
   [ev setShowsInvisibles:[self _showsInvisibles]];
-  [ev setBuildIssues:_buildIssues];
+  [ev setBuildIssues:_trackedBuildIssues];
 
   [self _applyColorsToView:ev];
   [ev turnOffLigatures:self];
@@ -849,6 +849,8 @@ static NSData *PCEditorTextData(NSString *text,
 
   RELEASE(_lastSaveDate);
   RELEASE(_buildIssues);
+  RELEASE(_buildIssueSourceDate);
+  RELEASE(_trackedBuildIssues);
 
   [super dealloc];
 }
@@ -858,15 +860,67 @@ static NSData *PCEditorTextData(NSString *text,
   return _path;
 }
 
+- (void)_setTrackedBuildIssues:(NSArray *)issues
+{
+  ASSIGN(_trackedBuildIssues, issues);
+  [_intEditorView setBuildIssues:issues];
+  [_extEditorView setBuildIssues:issues];
+}
+
 - (void)_setBuildIssues:(NSArray *)issues
 {
+  NSString *string = [_storage string];
+  NSUInteger length = [string length];
+  NSUInteger line = 1, start = 0, end = 0, contentsEnd = 0;
+  NSMutableArray *tracked;
+
   if (_buildIssues == issues || [_buildIssues isEqualToArray:issues])
   {
     return;
   }
   ASSIGN(_buildIssues, issues);
-  [_intEditorView setBuildIssues:issues];
-  [_extEditorView setBuildIssues:issues];
+  tracked = [NSMutableArray arrayWithCapacity:[issues count]];
+  for (NSDictionary *issue in [issues sortedArrayUsingDescriptors:@[
+         [NSSortDescriptor sortDescriptorWithKey:@"Line" ascending:YES]]])
+  {
+    NSUInteger target = [[issue objectForKey:@"Line"] unsignedIntegerValue];
+    NSRange range;
+    NSMutableDictionary *entry;
+
+    if (target == 0)
+    {
+      continue;
+    }
+    while (line < target && start < length)
+    {
+      [string getLineStart:NULL end:&end contentsEnd:&contentsEnd forRange:NSMakeRange(start, 0)];
+      if (end == length && contentsEnd == end)
+      {
+        break;
+      }
+      start = end;
+      line++;
+    }
+    if (line != target)
+    {
+      break;
+    }
+    contentsEnd = start;
+    if (start < length)
+    {
+      [string getLineStart:NULL end:NULL contentsEnd:&contentsEnd forRange:NSMakeRange(start, 0)];
+    }
+    range = PCBuildIssueUnderline(string, NSMakeRange(start, contentsEnd - start),
+                                  [[issue objectForKey:@"Column"] integerValue]);
+    if (range.location == NSNotFound)
+    {
+      range = NSMakeRange(start, 0);
+    }
+    entry = [[issue mutableCopy] autorelease];
+    [entry setObject:[NSValue valueWithRange:range] forKey:PCBuildIssueEditorRangeKey];
+    [tracked addObject:entry];
+  }
+  [self _setTrackedBuildIssues:tracked];
 }
 
 - (void)_updateBuildIssuesFromBuilder:(PCProjectBuilder *)builder
@@ -875,7 +929,15 @@ static NSData *PCEditorTextData(NSString *text,
   BOOL matchesBuild = !_isEdited && _lastSaveDate != nil && sourceDate != nil
     && [_lastSaveDate compare:sourceDate] != NSOrderedDescending;
 
-  [self _setBuildIssues:matchesBuild ? [builder issuesForFile:_path] : nil];
+  if (sourceDate != _buildIssueSourceDate && ![sourceDate isEqualToDate:_buildIssueSourceDate])
+  {
+    ASSIGN(_buildIssueSourceDate, sourceDate);
+    [self _setBuildIssues:nil];
+  }
+  if (matchesBuild)
+  {
+    [self _setBuildIssues:[builder issuesForFile:_path]];
+  }
 }
 
 - (void)_buildIssuesChanged:(NSNotification *)notification
@@ -885,10 +947,51 @@ static NSData *PCEditorTextData(NSString *text,
 
 - (void)_buildIssueTextChanged:(NSNotification *)notification
 {
-  if ([_storage editedMask] & NSTextStorageEditedCharacters)
+  NSRange edited;
+  NSUInteger length;
+  NSInteger delta, replacedLength;
+  NSMutableArray *remaining;
+
+  if ([_trackedBuildIssues count] == 0 || !([_storage editedMask] & NSTextStorageEditedCharacters))
   {
-    [self _setBuildIssues:nil];
+    return;
   }
+  /* At WillProcessEditing the characters have changed, but the storage
+   * has not yet expanded the range to fix attributes. */
+  edited = [_storage editedRange];
+  length = [_storage length];
+  delta = [_storage changeInLength];
+  if (edited.location > length)
+  {
+    [self _setTrackedBuildIssues:nil];
+    return;
+  }
+  edited.length = MIN(edited.length, length - edited.location);
+  replacedLength = (NSInteger)edited.length - delta;
+  if (replacedLength < 0)
+  {
+    [self _setTrackedBuildIssues:nil];
+    return;
+  }
+  remaining = [NSMutableArray arrayWithCapacity:[_trackedBuildIssues count]];
+  for (NSMutableDictionary *issue in _trackedBuildIssues)
+  {
+    NSRange range = [[issue objectForKey:PCBuildIssueEditorRangeKey] rangeValue];
+
+    if (edited.location + replacedLength <= range.location)
+    {
+      range.location = (NSInteger)range.location + delta;
+      [issue setObject:[NSValue valueWithRange:range] forKey:PCBuildIssueEditorRangeKey];
+    }
+    else if (edited.location < NSMaxRange(range)
+             || (range.length == 0 && edited.location == range.location))
+    {
+      // The diagnosed text was changed. The next build will diagnose it again.
+      continue;
+    }
+    [remaining addObject:issue];
+  }
+  [self _setTrackedBuildIssues:remaining];
 }
 
 // --- Protocol
@@ -963,7 +1066,7 @@ static NSData *PCEditorTextData(NSString *text,
       [center addObserver:self selector:@selector(_buildIssuesChanged:)
                      name:PCProjectBuilderIssuesDidChangeNotification object:builder];
       [center addObserver:self selector:@selector(_buildIssueTextChanged:)
-                     name:NSTextStorageDidProcessEditingNotification object:_storage];
+                     name:NSTextStorageWillProcessEditingNotification object:_storage];
       [self _updateBuildIssuesFromBuilder:builder];
     }
   }
@@ -1903,6 +2006,18 @@ willChangeSelectionFromCharacterRange:(NSRange)oldSelectedCharRange
 {
   PCEditorView *editorView = _isWindowed ? _extEditorView : _intEditorView;
 
+  for (NSDictionary *issue in _trackedBuildIssues)
+  {
+    if ([[issue objectForKey:@"Line"] unsignedIntegerValue] == line
+        && [[issue objectForKey:@"Column"] integerValue] == column)
+    {
+      NSRange range = [[issue objectForKey:PCBuildIssueEditorRangeKey] rangeValue];
+
+      [editorView goToBuildIssueAtCharacterIndex:range.location];
+      [editorView centerSelectionInVisibleArea:self];
+      return;
+    }
+  }
   [editorView goToBuildIssueAtLine:line column:column];
   [editorView centerSelectionInVisibleArea:self];
 }

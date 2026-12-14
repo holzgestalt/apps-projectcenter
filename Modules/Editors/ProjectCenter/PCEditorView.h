@@ -32,6 +32,9 @@
 @class SyntaxHighlighter;
 @class NSTimer;
 
+extern NSString *const PCBuildIssueEditorRangeKey;
+NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger column);
+
 @interface PCEditorView : NSTextView <CodeEditorView>
 {
   PCEditor          *editor;
@@ -66,8 +69,9 @@
 
 - (void)setBuildIssues:(NSArray *)issues;
 - (void)goToBuildIssueAtLine:(NSUInteger)line column:(NSInteger)column;
-- (NSColor *)buildIssueColorAtLine:(NSUInteger)line;
-- (void)showBuildIssuesAtLine:(NSUInteger)line forEvent:(NSEvent *)event inView:(NSView *)view;
+- (void)goToBuildIssueAtCharacterIndex:(NSUInteger)index;
+- (NSColor *)buildIssueColorAtLineStart:(NSUInteger)start;
+- (void)showBuildIssuesAtLineStart:(NSUInteger)start forEvent:(NSEvent *)event inView:(NSView *)view;
 
 - (void)setEditor:(NSObject <CodeEditor> *)anEditor;
 

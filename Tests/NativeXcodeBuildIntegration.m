@@ -3,9 +3,11 @@
 #import <ProjectCenter/PCProjectManager.h>
 #import <ProjectCenter/PCProject.h>
 #import <ProjectCenter/PCProjectBuilder.h>
+#import <ProjectCenter/PCProjectEditor.h>
 #import <ProjectCenter/PCProjectLauncher.h>
 #import "Framework/PCXcodeProject.h"
 #import "Framework/PCXcodeProjectEditor.h"
+#import "Modules/Editors/ProjectCenter/PCEditorView.h"
 #include <gtk/gtk.h>
 
 static void check(BOOL value,NSString *message) { if(!value) { NSLog(@"FAIL %@",message); exit(1); } }
@@ -19,6 +21,58 @@ static void pump(double seconds) {
     [NSApp updateWindows];
   }
 }
+
+static void checkInlineBuildIssues(PCProject *project)
+{
+  NSFileManager *files = [NSFileManager defaultManager];
+  PCProjectBuilder *builder = [project projectBuilder];
+  NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
+    [NSString stringWithFormat:@"ProjectCenter-issues-%@.m", [[NSUUID UUID] UUIDString]]];
+  NSString *source = @"// fixture\né; badWord();\nlastIssue();\n";
+  id<CodeEditor> editor;
+  PCEditorView *view;
+  NSTextStorage *storage;
+  NSRange badWord;
+  NSUInteger badLine, lastLine;
+
+  check([source writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL],
+        @"write issue tracking fixture");
+  check([files setAttributes:@{NSFileModificationDate:
+          [[builder buildIssueSourceDate] dateByAddingTimeInterval:-1]}
+                 ofItemAtPath:path error:NULL], @"fixture predates the build results");
+  editor = [[project projectEditor] openEditorForFile:path editable:YES windowed:NO];
+  view = (PCEditorView *)[editor editorView];
+  check(view != nil, @"open issue tracking fixture in the editor");
+  storage = [view textStorage];
+
+  [builder logErrorString:[NSString stringWithFormat:@"%@:2:5: error: first diagnostic", path]];
+  [builder logErrorString:[NSString stringWithFormat:@"%@:3:1: warning: second diagnostic", path]];
+  pump(0.3);
+  check([view buildIssueColorAtLineStart:[source rangeOfString:@"é;"].location] != nil,
+        @"build diagnostic appears inline");
+
+  [view setSelectedRange:NSMakeRange(0, 0)];
+  [view insertText:@"// inserted\n"];
+  badWord = [[view string] rangeOfString:@"badWord"];
+  [[view string] getLineStart:&badLine end:NULL contentsEnd:NULL
+                     forRange:NSMakeRange(badWord.location, 0)];
+  lastLine = [[view string] rangeOfString:@"lastIssue"].location;
+  check([view buildIssueColorAtLineStart:badLine] != nil
+        && [view buildIssueColorAtLineStart:lastLine] != nil,
+        @"inline diagnostics follow an inserted line");
+  [editor goToBuildIssueAtLine:2 column:5];
+  check([view selectedRange].location == badWord.location,
+        @"build issue navigation follows the edited position and UTF-8 column");
+
+  [storage replaceCharactersInRange:badWord withString:@"fixed"];
+  lastLine = [[view string] rangeOfString:@"lastIssue"].location;
+  check([view buildIssueColorAtLineStart:badLine] == nil
+        && [view buildIssueColorAtLineStart:lastLine] != nil,
+        @"editing the diagnosed token leaves other inline diagnostics visible");
+  [editor closeFile:nil save:NO];
+  [files removeItemAtPath:path error:NULL];
+}
+
 int main(int argc,char **argv) { @autoreleasepool { @try {
   check(argc==2,@"project argument");
   [NSApplication sharedApplication];
@@ -56,6 +110,7 @@ int main(int argc,char **argv) { @autoreleasepool { @try {
   check([original isEqual:[NSData dataWithContentsOfFile:[path stringByAppendingPathComponent:@"project.pbxproj"]]],@"Build leaves Xcode project unchanged");
   check(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"GNUstep/ProjectCenter.plist"]],@"Build does not create a sidecar");
   check(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"GNUmakefile"]],@"Build does not generate an app makefile");
+  checkInlineBuildIssues(project);
   [manager closeProject:project];
   NSLog(@"PASS ProjectCenter: open %@, Build and Run directly from Xcode metadata without a sidecar or application build script", path.lastPathComponent);
   return 0;

@@ -55,6 +55,8 @@
   BOOL            _isExternal;
   NSDate          *_lastSaveDate;
   NSArray         *_buildIssues;
+  NSDate          *_buildIssueSourceDate;
+  NSArray         *_trackedBuildIssues;
 
   // Search
   NSView          *goToLineView;

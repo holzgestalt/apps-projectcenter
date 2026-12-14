@@ -439,7 +439,7 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
     glyphRect = [layoutManager boundingRectForGlyphRange:NSMakeRange(glyphIndex, 1)
                                          inTextContainer:textContainer];
     markerY = NSMinY(glyphRect) + inset.height - NSMinY(visibleRect);
-    issueColor = [_textView buildIssueColorAtLine:lineNumber];
+    issueColor = [_textView buildIssueColorAtLineStart:lineRange.location];
     if (issueColor != nil)
     {
       [[issueColor colorWithAlphaComponent:0.10] setFill];
@@ -499,7 +499,7 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   [self drawHashMarksAndLabelsInRect:rect];
 }
 
-- (NSUInteger)_lineNumberForPoint:(NSPoint)point
+- (NSUInteger)_characterIndexForPoint:(NSPoint)point
 {
   NSLayoutManager *layoutManager;
   NSTextContainer *textContainer;
@@ -513,7 +513,7 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   string = [_textView string];
   if ([string length] == 0)
   {
-    return 1;
+    return 0;
   }
   
   layoutManager = [_textView layoutManager];
@@ -528,18 +528,19 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   glyphCount = [layoutManager numberOfGlyphs];
   if (glyphCount == 0)
   {
-    return 1;
+    return 0;
   }
   glyphIndex = MIN(glyphIndex, glyphCount - 1);
   
   charRange = [layoutManager characterRangeForGlyphRange:NSMakeRange(glyphIndex, 1)
                                         actualGlyphRange:NULL];
-  return [self _lineNumberForCharacterIndex:charRange.location];
+  return charRange.location;
 }
 
 - (void)mouseDown:(NSEvent *)event
 {
   NSPoint point;
+  NSUInteger index;
   NSUInteger line;
   NSNumber *lineNumber;
   NSString *path;
@@ -548,12 +549,17 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   BOOL hasBreakpoint;
   
   point = [self convertPoint:[event locationInWindow] fromView:nil];
+  index = [self _characterIndexForPoint:point];
   if (point.x >= NSMaxX([self bounds]) - PCBuildIssueStripeWidth)
   {
-    line = [self _lineNumberForPoint:point];
-    if ([_textView buildIssueColorAtLine:line] != nil)
+    NSUInteger start;
+    NSString *string = [_textView string];
+
+    [string getLineStart:&start end:NULL contentsEnd:NULL
+                forRange:NSMakeRange(MIN(index, [string length]), 0)];
+    if ([_textView buildIssueColorAtLineStart:start] != nil)
     {
-      [_textView showBuildIssuesAtLine:line forEvent:event inView:self];
+      [_textView showBuildIssuesAtLineStart:start forEvent:event inView:self];
       return;
     }
   }
@@ -561,7 +567,7 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   {
     return;
   }
-  line = [self _lineNumberForPoint:point];
+  line = [self _lineNumberForCharacterIndex:index];
   lineNumber = [NSNumber numberWithUnsignedInteger:line];
   path = [self _filePath];
   project = [self _project];
