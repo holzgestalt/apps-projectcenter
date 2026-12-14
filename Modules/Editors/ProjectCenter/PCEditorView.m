@@ -1155,6 +1155,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 
   style = [[[NSParagraphStyle defaultParagraphStyle] mutableCopy]
            autorelease];
+  [style setLineSpacing:2.0];
   [style setTabStops:[NSArray array]];
   [style setDefaultTabInterval:[self editorCharacterWidth] *
    [self editorTabWidth]];
