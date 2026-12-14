@@ -33,8 +33,12 @@ SVN_BASE_URL = svn+ssh://svn.gna.org/svn/gnustep/apps
 #
 SUBPROJECTS = \
 	Framework \
-	Modules \
-	Tools/CPUProfiler
+	Modules
+
+# The CPU profiler records with Linux's perf or Apple's xctrace.
+ifeq ($(findstring mingw,$(GNUSTEP_TARGET_OS))$(findstring windows,$(GNUSTEP_TARGET_OS)),)
+SUBPROJECTS += Tools/CPUProfiler
+endif
 
 #
 # Resource files
