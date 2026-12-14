@@ -74,6 +74,7 @@ extern NSString *PCBrowserDidSetPathNotification;
 - (NSString *)pathToSelectedFile;
 - (NSString *)selectedAbsoluteFilePath;
 - (NSString *)xcodeProjectPathForFilePath:(NSString *)filePath;
+- (void)selectXcodeProjectAtPath:(NSString *)path;
 
 // Returns nil if multiple categories selected
 - (NSString *)nameOfSelectedCategory;

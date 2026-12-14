@@ -29,6 +29,7 @@
 #import <AppKit/AppKit.h>
 
 @class PCProject;
+@class PCXcodeProjectEditor;
 @class GSTabBar;
 
 typedef enum _PHSortType
@@ -44,6 +45,7 @@ typedef enum _PHSortType
   NSTableColumn  *filesColumn;
   NSScrollView   *filesScroll;
   NSMutableArray *editedFiles;
+  NSMutableDictionary *projectSettingsEditors;
   GSTabBar       *tabBar;
 
   PHSortType     sortType;
@@ -53,9 +55,10 @@ typedef enum _PHSortType
 - (void)dealloc;
 /* The list, for the Loaded Files panel (tear-off windows). */
 - (NSView *)componentView;
-/* The editor's tabs, one for each open file, which the project window
- * shows above the editor while files are open. */
+/* The open file and project settings tabs above the editor. */
 - (NSView *)tabBarView;
+- (void)openProjectSettingsAtPath:(NSString *)path;
+- (PCXcodeProjectEditor *)projectSettingsEditorForView:(NSView *)view;
 - (void)closeFile:(NSString *)path;
 - (void)closeFilesOtherThan:(NSString *)path;
 - (NSArray *)editedFilesRep;

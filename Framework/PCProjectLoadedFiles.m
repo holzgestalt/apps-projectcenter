@@ -26,7 +26,9 @@
 #import <ProjectCenter/PCDefines.h>
 #import <ProjectCenter/PCProjectManager.h>
 #import <ProjectCenter/PCProject.h>
+#import <ProjectCenter/PCProjectBrowser.h>
 #import <ProjectCenter/PCProjectEditor.h>
+#import <ProjectCenter/PCProjectWindow.h>
 
 #import <ProjectCenter/PCLogController.h>
 
@@ -36,13 +38,14 @@
 #import "Modules/Preferences/Misc/PCMiscPrefs.h"
 #import <GNUstepGUI/GSTabBar.h>
 #import <ProjectCenter/PCEditorManager.h>
+#import "PCXcodeProjectEditor.h"
 
 
 // ============================================================================
 // ==== Editor tabs
 // ============================================================================
 
-/* Each editor tab stores its file path as its represented object. */
+/* The represented object of each tab is the path to its file or project. */
 @interface PCProjectLoadedFiles (TabBar) <GSTabBarDelegate>
 - (void)_setTabPaths:(NSArray *)paths selected:(NSInteger)selected;
 - (void)editorDidChangeEditedState:(NSNotification *)aNotif;
@@ -60,6 +63,7 @@
   {
     project = aProj;
     editedFiles = [[NSMutableArray alloc] init];
+    projectSettingsEditors = [[NSMutableDictionary alloc] init];
 
     // Column
     filesColumn = [(NSTableColumn *)[NSTableColumn alloc]
@@ -157,6 +161,7 @@
   [tabBar setDelegate:nil];
   RELEASE(tabBar);
   RELEASE(editedFiles);
+  RELEASE(projectSettingsEditors);
 
   [super dealloc];
 }
@@ -201,8 +206,58 @@
   [self click:self];
 }
 
+- (void)openProjectSettingsAtPath:(NSString *)path
+{
+  if (![path length]) return;
+  path = [path stringByStandardizingPath];
+  if (![projectSettingsEditors objectForKey:path])
+  {
+    PCXcodeProjectEditor *editor = [[PCXcodeProjectEditor alloc] initWithProject:project];
+    if (!editor) return;
+    NSString *rootPath = [[[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"] stringByStandardizingPath];
+    [editor setProjectPath:[path isEqual:rootPath] ? nil : path];
+    [projectSettingsEditors setObject:editor forKey:path];
+    RELEASE(editor);
+    [editedFiles addObject:path];
+    [self _reloadFiles];
+  }
+  [self _selectRow:[[self editedFilesRep] indexOfObject:path]];
+  [self click:self];
+}
+
+- (PCXcodeProjectEditor *)projectSettingsEditorForView:(NSView *)view
+{
+  for (PCXcodeProjectEditor *editor in [projectSettingsEditors objectEnumerator])
+  {
+    if ([editor view] == view) return editor;
+  }
+  return nil;
+}
+
 - (void)closeFile:(NSString *)path
 {
+  PCXcodeProjectEditor *settings = [projectSettingsEditors objectForKey:path];
+  if (settings)
+  {
+    PCProjectWindow *window = [project projectWindow];
+    NSInteger row = [tabBar indexOfItemWithRepresentedObject:path];
+    NSInteger selected = [tabBar indexOfSelectedItem];
+    BOOL wasShown = [window customContentView] == [settings view];
+    [editedFiles removeObject:path];
+    [self _reloadFiles];
+    if (wasShown)
+    {
+      [window showProjectEditor:self];
+      [self _selectRow:MIN(row, (NSInteger)[editedFiles count] - 1)];
+      [self click:self];
+    }
+    else if (selected != row)
+    {
+      [self _selectRow:selected > row ? selected - 1 : selected];
+    }
+    [projectSettingsEditors removeObjectForKey:path];
+    return;
+  }
   [[project projectEditor] closeEditorForFile:path];
 }
 
@@ -240,14 +295,14 @@
   if ([editedFiles count] > 0)
   {
     row = [filesList selectedRow];
-    filePath = [[self editedFilesRep] objectAtIndex:row];
+    if (row >= 0) filePath = [[self editedFilesRep] objectAtIndex:row];
   }
 
   sortType = type;
   [self _reloadFiles];
 
 
-  if ([editedFiles count] > 0)
+  if (filePath)
   {
     row = [[self editedFilesRep] indexOfObject:filePath];
     [self _selectRow:row];
@@ -296,8 +351,23 @@
 
 - (void)click:(id)sender
 {
-  NSInteger       row = [filesList selectedRow];
-  NSString  *path = [[self editedFilesRep] objectAtIndex:row];
+  NSInteger row = [filesList selectedRow];
+  if (row < 0 || row >= [editedFiles count]) return;
+
+  NSString *path = [[self editedFilesRep] objectAtIndex:row];
+  PCXcodeProjectEditor *settings = [projectSettingsEditors objectForKey:path];
+  if (settings)
+  {
+    PCProjectWindow *window = [project projectWindow];
+    if ([window customContentView] != [settings view])
+    {
+      [window setCustomContentView:[settings view]];
+      [[project projectEditor] setActiveEditor:nil];
+      [settings reload];
+    }
+    [[project projectBrowser] selectXcodeProjectAtPath:path];
+    return;
+  }
 
   [[project projectEditor] orderFrontEditorForFile:path];
 }
@@ -354,17 +424,29 @@
 
   if ([editedFiles containsObject:filePath] == YES)
   {
+    NSString *selectedPath = [[[tabBar selectedItem] representedObject] retain];
     [editedFiles removeObject:filePath];
     [self _reloadFiles];
 
-    if ([editedFiles count] > 0)
+    if (selectedPath && [projectSettingsEditors objectForKey:selectedPath])
     {
-      NSUInteger row;
-
-      filePath = [editedFiles objectAtIndex:0];
-      row = [[self editedFilesRep] indexOfObject:filePath];
-      [self _selectRow:row];
+      [self _selectRow:[[self editedFilesRep] indexOfObject:selectedPath]];
     }
+    else if ([editedFiles count] > 0)
+    {
+      filePath = [editedFiles objectAtIndex:0];
+      for (NSString *path in editedFiles)
+      {
+        if ([projectSettingsEditors objectForKey:path] == nil)
+        {
+          filePath = path;
+          break;
+        }
+      }
+      [self _selectRow:[[self editedFilesRep] indexOfObject:filePath]];
+      if ([projectSettingsEditors objectForKey:filePath]) [self click:self];
+    }
+    [selectedPath release];
   }
 }
 
@@ -498,6 +580,10 @@
 
       [item setToolTip:path];
       [item setRepresentedObject:path];
+      if ([projectSettingsEditors objectForKey:path])
+      {
+        [item setImage:[NSImage imageNamed:@"FileProject"]];
+      }
       if ([[editor path] isEqualToString:path])
       {
         [item setEdited:[editor isEdited]];

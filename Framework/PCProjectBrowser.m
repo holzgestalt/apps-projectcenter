@@ -655,6 +655,20 @@ static NSMenu *FileFilterRecentsMenu(void)
   return [[(item ? item->owner : project) projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
 }
 
+- (void)selectXcodeProjectAtPath:(NSString *)path
+{
+  for (PCSourceItem *item in [sourceItems objectEnumerator])
+  {
+    NSString *itemPath = item->xcodeProject;
+    if (item->projectRoot) itemPath = [[item->owner projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+    if ([[itemPath stringByStandardizingPath] isEqual:path])
+    {
+      [self setPath:item->path];
+      return;
+    }
+  }
+}
+
 - (NSString *)nameOfSelectedCategory
 {
   NSString *category = nil;

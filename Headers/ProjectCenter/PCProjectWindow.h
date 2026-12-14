@@ -66,7 +66,6 @@
   id          breakpointNavigator;
   id          debugNavigator;
   id          issueNavigator;
-  id          xcodeProjectEditor;  // shown when the project row is selected
   NSWindowController *schemeEditor;
   PCFileInspector *fileInspector;
   NSView      *fileInspectorArea;

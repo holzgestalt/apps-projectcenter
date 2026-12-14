@@ -40,7 +40,6 @@
 #import "PCNavigators.h"
 #import "PCFileInspector.h"
 #import "PCInterfaceEditor.h"
-#import "PCXcodeProjectEditor.h"
 #import "PCXcodeProject.h"
 
 #import <Protocols/Preferences.h>
@@ -102,8 +101,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 // ==== Editor area
 // ============================================================================
 
-/* The editor tabs (PCProjectLoadedFiles' tab bar) above the editor box; while
- * no file is open the bar is hidden and the editor takes all of it. */
+/* Hide the tab bar when there are no open tabs. */
 @interface PCEditorAreaView : NSView
 {
   @public
@@ -329,22 +327,16 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 
 - (void)showProjectOverviewOfProjectAtPath:(NSString *)path
 {
-  if (![[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"])
+  NSString *rootPath = [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
+  if ([rootPath length])
   {
-    return;
+    [[project projectLoadedFiles] openProjectSettingsAtPath:path ?: rootPath];
   }
-  if (xcodeProjectEditor == nil)
-  {
-    xcodeProjectEditor = [[PCXcodeProjectEditor alloc] initWithProject:project];
-  }
-  [xcodeProjectEditor setProjectPath:path];
-  [xcodeProjectEditor reload];
-  [self setCustomContentView:[xcodeProjectEditor view]];
 }
 
 - (id)xcodeProjectEditor
 {
-  return xcodeProjectEditor;
+  return [[project projectLoadedFiles] projectSettingsEditorForView:[self customContentView]];
 }
 
 - (void)showDebugArea:(NSView *)view
@@ -975,7 +967,6 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
   RELEASE(breakpointNavigator);
   RELEASE(debugNavigator);
   RELEASE(issueNavigator);
-  RELEASE(xcodeProjectEditor);
   [[schemeEditor window] close];
   RELEASE(schemeEditor);
   RELEASE(fileInspector);
@@ -1007,6 +998,10 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
     return;
   }
 
+  if (subview != [self customContentView] && [self xcodeProjectEditor])
+  {
+    [self makeFirstResponder:nil];
+  }
   [customView setContentView:subview];
   [self _updateFileInspector];
   [customView display];

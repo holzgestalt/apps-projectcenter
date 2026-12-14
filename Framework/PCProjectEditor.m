@@ -396,22 +396,26 @@
 
   [_editorsDict removeObjectForKey:[editor path]];
 
+  PCProjectWindow *window = [_project projectWindow];
+  BOOL isShowingFileEditor = [window customContentView] == _componentView;
   if ([_editorsDict count])
   {
     NSString       *lastEditorKey = [[_editorsDict allKeys] lastObject];
     id<CodeEditor> lastEditor = [_editorsDict objectForKey:lastEditorKey];
 
     [_componentView setContentView:[lastEditor componentView]];
-    [[_project projectWindow] makeFirstResponder:[lastEditor editorView]];
+    if (isShowingFileEditor) [window makeFirstResponder:[lastEditor editorView]];
   }
   else
   {
     PCProjectBrowser *browser = [_project projectBrowser];
 
     [_componentView setContentView:_scrollView];
-    [[_project projectWindow] makeFirstResponder:_scrollView];
-
-    [browser setPath:[browser pathToSelectedCategory]];
+    if (isShowingFileEditor)
+    {
+      [window makeFirstResponder:_scrollView];
+      [browser setPath:[browser pathToSelectedCategory]];
+    }
     [self setActiveEditor:nil];
   }
 }

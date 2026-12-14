@@ -8,7 +8,9 @@
 #import <ProjectCenter/PCProjectBuilder.h>
 #import <ProjectCenter/PCProjectBrowser.h>
 #import <ProjectCenter/PCProjectWindow.h>
+#import <ProjectCenter/PCProjectLoadedFiles.h>
 #import <ProjectCenter/PCFileManager.h>
+#import <GNUstepGUI/GSTabBar.h>
 #import "Framework/PCNavigators.h"
 #import "Framework/PCXcodeProjectEditor.h"
 #import "Framework/PCInterfaceEditor.h"
@@ -344,10 +346,26 @@ int main(int argc, char **argv)
     Check(fabs([sidebar frame].size.width - sidebarWidth) < 1, @"window resize preserves sidebar width");
     Check(fabs([sidebar frame].size.height - [editorPane frame].size.height) < 1, @"sidebar and editor fill available height");
     /* Selecting the project shows targets, build settings and phases. */
+    GSTabBar *tabs = (GSTabBar *)[[project projectLoadedFiles] tabBarView];
+    NSInteger sourceTab = [tabs indexOfSelectedItem];
+    NSUInteger sourceTabCount = [tabs numberOfItems];
     Check([sourceTree setPath:@"/@EditGlyphData"], @"select the project row");
     [sourceTree click:outline];
     PCXcodeProjectEditor *overviewEditor = [[project projectWindow] xcodeProjectEditor];
     Check(overviewEditor != nil && [[overviewEditor view] window] == [[project projectWindow] valueForKey:@"projectWindow"], @"project row shows the project editor");
+    Check([tabs numberOfItems] == sourceTabCount + 1 && [tabs indexOfSelectedItem] != sourceTab, @"project settings open in their own selected tab");
+    NSInteger settingsTab = [tabs indexOfSelectedItem];
+    [tabs performSelectItemAtIndex:sourceTab];
+    Check([[project projectWindow] customContentView] == [[project projectEditor] componentView], @"source tab restores the source editor");
+    [tabs performSelectItemAtIndex:settingsTab];
+    Check([[project projectWindow] xcodeProjectEditor] == overviewEditor, @"settings tab restores the project editor");
+    [sourceTree click:outline];
+    Check([tabs numberOfItems] == sourceTabCount + 1, @"selecting the project again reuses its settings tab");
+    [tabs performCloseItemAtIndex:settingsTab];
+    Check([tabs numberOfItems] == sourceTabCount && [[project projectWindow] xcodeProjectEditor] == nil, @"closing project settings restores the source editor");
+    Check([sourceTree setPath:@"/@EditGlyphData"], @"select the project row again");
+    [sourceTree click:outline];
+    overviewEditor = [[project projectWindow] xcodeProjectEditor];
     NSArray *overviewTargets = [[[overviewEditor overview] objectForKey:@"Targets"] valueForKey:@"Name"];
     Check([overviewTargets containsObject:@"EditGlyphData"] && [overviewTargets containsObject:@"EditGlyphDataTests"], @"project editor lists the targets");
     Check([[[overviewEditor selection] objectForKey:@"Name"] isEqual:@"EditGlyphData Linux"], @"the Linux build target is selected first");
