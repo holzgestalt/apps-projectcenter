@@ -33,6 +33,7 @@
 #import <ProjectCenter/PCProjectWindow.h>
 #import "../Headers/ProjectCenter/PCProjectBrowser.h"
 #import <ProjectCenter/PCProjectEditor.h>
+#import <ProjectCenter/PCProjectLoadedFiles.h>
 
 #import <ProjectCenter/PCLogController.h>
 
@@ -336,6 +337,7 @@
   {
     [_componentView setContentView:[editor componentView]];
     [[_project projectWindow] setCustomContentView:_componentView];
+    [[_project projectLoadedFiles] selectEditorTabForFile:path];
     [[_project projectWindow] makeFirstResponder:[editor editorView]];
     [[_project projectWindow] makeKeyAndOrderFront:self];
 

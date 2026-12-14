@@ -46,6 +46,10 @@
 // ============================================================================
 
 /* The represented object of each tab is the path to its file or project. */
+@interface NSView (PCEditorTabVisibility)
+- (void)updateEditorTabVisibility;
+@end
+
 @interface PCProjectLoadedFiles (TabBar) <GSTabBarDelegate>
 - (void)_setTabPaths:(NSArray *)paths selected:(NSInteger)selected;
 - (void)editorDidChangeEditedState:(NSNotification *)aNotif;
@@ -194,6 +198,15 @@
   [tabBar selectItemAtIndex:row];
 }
 
+- (void)selectEditorTabForFile:(NSString *)path
+{
+  NSUInteger row = path ? [[self editedFilesRep] indexOfObject:path] : NSNotFound;
+  if (row != NSNotFound)
+  {
+    [self _selectRow:row];
+  }
+}
+
 - (void)tabClicked:(id)sender
 {
   NSInteger row = [tabBar indexOfSelectedItem];
@@ -248,8 +261,15 @@
     if (wasShown)
     {
       [window showProjectEditor:self];
-      [self _selectRow:MIN(row, (NSInteger)[editedFiles count] - 1)];
-      [self click:self];
+      if ([editedFiles count] > 0)
+      {
+        [self _selectRow:MIN(row, (NSInteger)[editedFiles count] - 1)];
+        [self click:self];
+      }
+      else
+      {
+        [[project projectBrowser] setPath:nil];
+      }
     }
     else if (selected != row)
     {
@@ -364,6 +384,7 @@
       [window setCustomContentView:[settings view]];
       [[project projectEditor] setActiveEditor:nil];
       [settings reload];
+      [window makeFirstResponder:[settings targetOutlineView]];
     }
     [[project projectBrowser] selectXcodeProjectAtPath:path];
     return;
@@ -603,7 +624,11 @@
   [tabBar setHidden:[paths count] == 0];
   if (wasHidden != [tabBar isHidden])
   {
-    [[tabBar superview] resizeSubviewsWithOldSize:[[tabBar superview] bounds].size];
+    NSView *area = [tabBar superview];
+    if ([area respondsToSelector:@selector(updateEditorTabVisibility)])
+    {
+      [area updateEditorTabVisibility];
+    }
   }
 }
 

@@ -101,29 +101,57 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 // ==== Editor area
 // ============================================================================
 
-/* Hide the tab bar when there are no open tabs. */
+/* Keep the tab bar and editor in separate rows. Store the preferred tab height
+ * so a hidden tab bar can expand again from its zero-height layout. */
 @interface PCEditorAreaView : NSView
 {
-  @public
-  NSView *tabBar;   // not retained, subviews
-  NSView *content;
+  NSLayoutConstraint *tabHeightConstraint; // owned by the view's constraints
+  CGFloat tabBarHeight;
 }
+- (void)installEditor:(NSView *)editor tabBar:(NSView *)tabs;
+- (void)updateEditorTabVisibility;
 @end
 
 @implementation PCEditorAreaView
 
-- (BOOL)isFlipped
+- (void)installEditor:(NSView *)editor tabBar:(NSView *)tabs
 {
-  return YES;
+  NSDictionary *views;
+
+  [editor setTranslatesAutoresizingMaskIntoConstraints:NO];
+  [self addSubview:editor];
+  if (tabs)
+  {
+    tabBarHeight = NSHeight([tabs frame]);
+    [tabs setTranslatesAutoresizingMaskIntoConstraints:NO];
+    [self addSubview:tabs];
+    views = [NSDictionary dictionaryWithObjectsAndKeys:editor, @"editor", tabs, @"tabs", nil];
+    [self addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|[tabs]|"
+                                                                  options:0 metrics:nil views:views]];
+    [self addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|[tabs][editor]|"
+                                                                  options:0 metrics:nil views:views]];
+    tabHeightConstraint = [NSLayoutConstraint constraintWithItem:tabs attribute:NSLayoutAttributeHeight
+          relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute
+          multiplier:1 constant:0];
+    [self addConstraint:tabHeightConstraint];
+    [self updateEditorTabVisibility];
+  }
+  else
+  {
+    views = [NSDictionary dictionaryWithObject:editor forKey:@"editor"];
+    [self addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|[editor]|"
+                                                                  options:0 metrics:nil views:views]];
+  }
+  [self addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|[editor]|"
+                                                                options:0 metrics:nil views:views]];
 }
 
-- (void)resizeSubviewsWithOldSize:(NSSize)oldSize
+- (void)updateEditorTabVisibility
 {
-  NSRect  bounds = [self bounds];
-  CGFloat barHeight = (tabBar && ![tabBar isHidden]) ? NSHeight([tabBar frame]) : 0;
-
-  [tabBar setFrame:NSMakeRect(0, 0, NSWidth(bounds), NSHeight([tabBar frame]))];
-  [content setFrame:NSMakeRect(0, barHeight, NSWidth(bounds), MAX(0, NSHeight(bounds) - barHeight))];
+  NSView *tabs = [tabHeightConstraint firstItem];
+  [tabHeightConstraint setConstant:[tabs isHidden] ? 0 : tabBarHeight];
+  [self setNeedsLayout:YES];
+  [self setNeedsDisplay:YES];
 }
 
 @end
@@ -154,17 +182,9 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   [contentSplit setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
   editorArea = [[PCEditorAreaView alloc] initWithFrame:[customView frame]];
   [editorArea setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-  [editorArea addSubview:customView];
-  ((PCEditorAreaView *)editorArea)->content = customView;
+  [(PCEditorAreaView *)editorArea installEditor:customView
+                                       tabBar:[[project projectLoadedFiles] tabBarView]];
   RELEASE(customView);
-  if ([[project projectLoadedFiles] tabBarView])
-  {
-    NSView *tabBar = [[project projectLoadedFiles] tabBarView];
-
-    [editorArea addSubview:tabBar];
-    ((PCEditorAreaView *)editorArea)->tabBar = tabBar;
-  }
-  [editorArea resizeSubviewsWithOldSize:[editorArea bounds].size];
   [contentSplit addSubview:editorArea];
   RELEASE(editorArea);
 

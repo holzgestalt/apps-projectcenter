@@ -59,6 +59,7 @@ typedef enum _PHSortType
 - (NSView *)tabBarView;
 - (void)openProjectSettingsAtPath:(NSString *)path;
 - (PCXcodeProjectEditor *)projectSettingsEditorForView:(NSView *)view;
+- (void)selectEditorTabForFile:(NSString *)path;
 - (void)closeFile:(NSString *)path;
 - (void)closeFilesOtherThan:(NSString *)path;
 - (NSArray *)editedFilesRep;
