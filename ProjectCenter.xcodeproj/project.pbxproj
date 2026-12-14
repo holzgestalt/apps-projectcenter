@@ -320,6 +320,7 @@
 		F141ED9176C441AD87487954 /* Swift.syntax in Resources */ = {isa = PBXBuildFile; fileRef = 751ECAA9E333486EAB4CDED2 /* Swift.syntax */; };
 		F183C6BA256B181C609CA7F2 /* PCFileNameIcon.h in Headers */ = {isa = PBXBuildFile; fileRef = C00E40ED9F6BEF83B0EDA084 /* PCFileNameIcon.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		F227801BF16BE360D94BE038 /* PCProjectLoadedFiles.m in Sources */ = {isa = PBXBuildFile; fileRef = AF7FFD5D7587B2363C7C82F0 /* PCProjectLoadedFiles.m */; };
+		F416389767DFAE63E14D3A7A /* GSTabBar.m in Sources */ = {isa = PBXBuildFile; fileRef = F416389767DFAE63E14D3A7B /* GSTabBar.m */; };
 		F25CBAF4E931C287CA150F0D /* Run.tiff in Resources */ = {isa = PBXBuildFile; fileRef = 86098F4D5403CF1CA2A64811 /* Run.tiff */; };
 		F325C1F5D3F05FF7D258EF00 /* Version in Resources */ = {isa = PBXBuildFile; fileRef = 53D71787C4BE1CD10079A2E8 /* Version */; };
 		F435A7C01DEA59BBCEC8A6E8 /* projectSuitcase.tiff in Resources */ = {isa = PBXBuildFile; fileRef = 379C063B8133C74B6689E2E0 /* projectSuitcase.tiff */; };
@@ -878,6 +879,7 @@
 		AEA784BDFAD1E00CB55EC86D /* Preferences.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Preferences.h; sourceTree = "<group>"; };
 		AEC923BAA2B9D0A00BE842BD /* Library.project */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Library.project; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF7FFD5D7587B2363C7C82F0 /* PCProjectLoadedFiles.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProjectLoadedFiles.m; sourceTree = "<group>"; };
+		F416389767DFAE63E14D3A7B /* GSTabBar.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = GSTabBar.m; path = Source/GSTabBar.m; sourceTree = GNUSTEP_GUI_SOURCE_ROOT; };
 		AFB13CDF8AEFB5D0D11F6407 /* GSStepOverTemplate.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = GSStepOverTemplate.tiff; sourceTree = "<group>"; };
 		B0486D3BE0883B1EC6533F29 /* Main.gorm */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Main.gorm; sourceTree = "<group>"; };
 		B09D25435664CD92BE8A7BF5 /* Debug.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = Debug.tiff; sourceTree = "<group>"; };
@@ -1341,6 +1343,7 @@
 				5087EFE8D9C0033A4076FBE3 /* PCProjectLauncher.m */,
 				3BCC6C292543138B489788A3 /* PCProjectLauncherPanel.m */,
 				AF7FFD5D7587B2363C7C82F0 /* PCProjectLoadedFiles.m */,
+				F416389767DFAE63E14D3A7B /* GSTabBar.m */,
 				22A6161417857453A713C79A /* PCProjectLoadedFilesPanel.m */,
 				1838A01C0D20BC42A4720FD2 /* PCProjectManager.m */,
 				E6F9FF6BCE5F897A43CB30A2 /* PCProjectWindow.m */,
@@ -2882,6 +2885,7 @@
 				B4B4E038B611D80A24270276 /* PCProjectEditor.m in Sources */,
 				FF7004D34EB8B40A08FE46B3 /* PCProjectBrowser.m in Sources */,
 				F227801BF16BE360D94BE038 /* PCProjectLoadedFiles.m in Sources */,
+				F416389767DFAE63E14D3A7A /* GSTabBar.m in Sources */,
 				C05AA42394A8AD7F476BBF38 /* PCProjectLoadedFilesPanel.m in Sources */,
 				9CB3D4B8C44030B893AA4C67 /* PCButton.m in Sources */,
 				5B9AE331FC2948FE28A8495B /* PCFileNameField.m in Sources */,
@@ -3148,11 +3152,13 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
+				GNUSTEP_GUI_SOURCE_ROOT = "$(SRCROOT)/../../gnuStep/libs-gui";
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)",
 					"$(SRCROOT)/Headers",
 					"$(SRCROOT)/Framework",
+					"$(GNUSTEP_GUI_SOURCE_ROOT)/Headers/Additions",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MARKETING_VERSION = 0.7.0;
@@ -3380,11 +3386,13 @@
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = Headers/ProjectCenter/PCCompat.h;
+				GNUSTEP_GUI_SOURCE_ROOT = "$(SRCROOT)/../../gnuStep/libs-gui";
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)",
 					"$(SRCROOT)/Headers",
 					"$(SRCROOT)/Framework",
+					"$(GNUSTEP_GUI_SOURCE_ROOT)/Headers/Additions",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MARKETING_VERSION = 0.7.0;

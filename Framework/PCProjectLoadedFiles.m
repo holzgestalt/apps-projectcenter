@@ -34,339 +34,19 @@
 #import <ProjectCenter/PCProjectLoadedFiles.h>
 
 #import "Modules/Preferences/Misc/PCMiscPrefs.h"
-#ifdef GNUSTEP
 #import <GNUstepGUI/GSTabBar.h>
 #import <ProjectCenter/PCEditorManager.h>
-#endif
 
 
 // ============================================================================
 // ==== Editor tabs
 // ============================================================================
 
-#ifndef GNUSTEP
-/* On Cocoa, the tabs above the editor are a segmented control, one segment
- * for each open file, which themes draw as their platform's tabs or linked buttons. The
- * control's identifier, PCEditorTabs, tells a theme that it is a tab bar. */
-@interface PCEditorTabControl : NSSegmentedControl
-{
-  @public
-  PCProjectLoadedFiles *files;   // not retained
-  NSArray              *paths;
-}
-- (NSInteger)_segmentAtPoint:(NSPoint)point;
-@end
-
-@interface PCEditorTabBar : NSView
-{
-  @public
-  PCEditorTabControl *control;
-  NSBox              *separator;
-  NSMutableArray     *closeButtons;
-  NSInteger          hoveredTab;
-}
-- (void)setPaths:(NSArray *)paths selected:(NSInteger)index;
-- (void)selectTabAtIndex:(NSInteger)index;
-- (void)tile;
-@end
-
-static const CGFloat PCEditorTabBarHeight = 30;
-static const CGFloat PCEditorTabMaxWidth = 200;
-static const CGFloat PCEditorTabMinWidth = 60;
-
-@implementation PCEditorTabControl
-
-- (void)dealloc
-{
-  [paths release];
-  [super dealloc];
-}
-
-- (NSInteger)_segmentAtPoint:(NSPoint)point
-{
-  NSInteger i;
-  CGFloat   x = 0;
-
-  for (i = 0; i < [self segmentCount]; i++)
-  {
-    x += [self widthForSegment:i];
-    if (point.x < x)
-    {
-      return i;
-    }
-  }
-  return -1;
-}
-
-- (NSString *)_pathForEvent:(NSEvent *)event
-{
-  NSInteger segment = [self _segmentAtPoint:[self convertPoint:[event locationInWindow] fromView:nil]];
-
-  return segment >= 0 && segment < [paths count] ? [paths objectAtIndex:segment] : nil;
-}
-
-- (void)closeTab:(id)sender
-{
-  [files closeFile:[sender representedObject]];
-}
-
-- (void)closeOtherTabs:(id)sender
-{
-  [files closeFilesOtherThan:[sender representedObject]];
-}
-
-- (NSMenu *)menuForEvent:(NSEvent *)event
-{
-  NSString   *path = [self _pathForEvent:event];
-  NSMenu     *menu;
-  NSMenuItem *item;
-
-  if (path == nil)
-  {
-    return [super menuForEvent:event];
-  }
-  menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
-  item = [menu addItemWithTitle:@"Close Tab" action:@selector(closeTab:) keyEquivalent:@""];
-  [item setTarget:self];
-  [item setRepresentedObject:path];
-  item = [menu addItemWithTitle:@"Close Other Tabs" action:@selector(closeOtherTabs:) keyEquivalent:@""];
-  [item setTarget:self];
-  [item setRepresentedObject:path];
-  [item setEnabled:[paths count] > 1];
-  return menu;
-}
-
-/* A middle click closes the tab, as in browsers. */
-- (void)otherMouseUp:(NSEvent *)event
-{
-  NSString *path = [self _pathForEvent:event];
-
-  if ([event buttonNumber] == 2 && path != nil)
-  {
-    [files closeFile:path];
-    return;
-  }
-  [super otherMouseUp:event];
-}
-
-@end
-
-@implementation PCEditorTabBar
-
-- (id)initWithFrame:(NSRect)frame
-{
-  if ((self = [super initWithFrame:frame]))
-  {
-    [self setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
-    control = [[PCEditorTabControl alloc] initWithFrame:NSMakeRect(6, 3, 100, 24)];
-    [control setIdentifier:@"PCEditorTabs"];
-    [[control cell] setTrackingMode:NSSegmentSwitchTrackingSelectOne];
-    [control setSegmentCount:0];
-    [self addSubview:control];
-    separator = [[NSBox alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(frame), 1)];
-    [separator setBoxType:NSBoxSeparator];
-    [separator setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
-    [self addSubview:separator];
-    closeButtons = [NSMutableArray new];
-    hoveredTab = -1;
-  }
-  return self;
-}
-
-- (void)dealloc
-{
-  [control release];
-  [separator release];
-  [closeButtons release];
-  [super dealloc];
-}
-
-/* Each tab's close button, at its start. On Cocoa it shows on the selected
- * tab and the one under the mouse, as in Xcode; GNUstep views have no
- * tracking areas, so there it always shows. */
-- (NSButton *)_newCloseButton
-{
-  NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
-  NSImage  *image = nil;
-
-#ifndef GNUSTEP
-  image = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Close"];
-  image = [image imageWithSymbolConfiguration:
-           [NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightSemibold]];
-#else
-  image = [NSImage imageNamed:NSImageNameStopProgressTemplate];
-#endif
-  [button setBordered:NO];
-  [button setButtonType:NSButtonTypeMomentaryChange];
-  if (image)
-  {
-    [button setImage:image];
-    [button setImagePosition:NSImageOnly];
-  }
-  else
-  {
-    [button setTitle:@"\u00D7"];
-  }
-  [button setToolTip:@"Close Tab"];
-  [button setTarget:self];
-  [button setAction:@selector(closeTabButton:)];
-  return button;
-}
-
-- (void)closeTabButton:(id)sender
-{
-  NSInteger index = [closeButtons indexOfObjectIdenticalTo:sender];
-
-  if (index != NSNotFound && index < [control->paths count])
-  {
-    [control->files closeFile:[control->paths objectAtIndex:index]];
-  }
-}
-
-- (void)_updateCloseButtons
-{
-  NSInteger i;
-
-  for (i = 0; i < [closeButtons count]; i++)
-  {
-#ifdef GNUSTEP
-    [[closeButtons objectAtIndex:i] setHidden:NO];
-#else
-    [[closeButtons objectAtIndex:i] setHidden:i != [control selectedSegment] && i != hoveredTab];
-#endif
-  }
-}
-
-#ifndef GNUSTEP
-- (void)updateTrackingAreas
-{
-  for (NSTrackingArea *area in [self trackingAreas])
-  {
-    [self removeTrackingArea:area];
-  }
-  [self addTrackingArea:[[[NSTrackingArea alloc] initWithRect:NSZeroRect
-                                                      options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited
-                                                              | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
-                                                        owner:self
-                                                     userInfo:nil] autorelease]];
-  [super updateTrackingAreas];
-}
-
-- (void)mouseMoved:(NSEvent *)event
-{
-  NSPoint   point = [control convertPoint:[event locationInWindow] fromView:nil];
-  NSInteger tab = NSPointInRect(point, [control bounds]) ? [control _segmentAtPoint:point] : -1;
-
-  if (tab != hoveredTab)
-  {
-    hoveredTab = tab;
-    [self _updateCloseButtons];
-  }
-}
-
-- (void)mouseExited:(NSEvent *)event
-{
-  hoveredTab = -1;
-  [self _updateCloseButtons];
-}
-#endif
-
-- (void)tile
-{
-  NSInteger count = [control segmentCount];
-  CGFloat   available = NSWidth([self bounds]) - 12;
-  CGFloat   width = count ? floor(available / count) : 0;
-  NSInteger i;
-
-  width = MAX(PCEditorTabMinWidth, MIN(PCEditorTabMaxWidth, width));
-  for (i = 0; i < count; i++)
-  {
-    [control setWidth:width forSegment:i];
-  }
-  [control sizeToFit];
-  [control setFrameOrigin:NSMakePoint(6, floor((NSHeight([self bounds]) - NSHeight([control frame])) / 2))];
-
-  /* One close button for each tab, above the control. */
-  while ([closeButtons count] > count)
-  {
-    [[closeButtons lastObject] removeFromSuperview];
-    [closeButtons removeLastObject];
-  }
-  while ([closeButtons count] < count)
-  {
-    NSButton *button = [self _newCloseButton];
-
-    [closeButtons addObject:button];
-    [self addSubview:button positioned:NSWindowAbove relativeTo:control];
-    [button release];
-  }
-  {
-    NSRect  frame = [control frame];
-    CGFloat x = NSMinX(frame);
-
-    for (i = 0; i < count; i++)
-    {
-      NSButton *button = [closeButtons objectAtIndex:i];
-
-      [button setFrame:NSMakeRect(x + 5, NSMidY(frame) - 8, 16, 16)];
-      x += [control widthForSegment:i];
-    }
-  }
-  [self _updateCloseButtons];
-}
-
-- (void)resizeSubviewsWithOldSize:(NSSize)oldSize
-{
-  [super resizeSubviewsWithOldSize:oldSize];
-  [self tile];
-}
-
-- (void)setPaths:(NSArray *)paths selected:(NSInteger)index
-{
-  NSInteger i;
-  BOOL      wasHidden = [self isHidden];
-
-  ASSIGN(control->paths, paths);
-  [control setSegmentCount:[paths count]];
-  for (i = 0; i < [paths count]; i++)
-  {
-    NSString *path = [paths objectAtIndex:i];
-
-    [control setLabel:[path lastPathComponent] forSegment:i];
-    [[control cell] setToolTip:path forSegment:i];
-  }
-  [self tile];
-  [self selectTabAtIndex:index];
-  /* Shown while files are open; the editor area makes room for it. */
-  [self setHidden:[paths count] == 0];
-  if (wasHidden != [self isHidden])
-  {
-    [[self superview] resizeSubviewsWithOldSize:[[self superview] bounds].size];
-  }
-  [self setNeedsDisplay:YES];
-}
-
-- (void)selectTabAtIndex:(NSInteger)index
-{
-  if (index >= 0 && index < [control segmentCount])
-  {
-    [control setSelectedSegment:index];
-  }
-  [self _updateCloseButtons];
-}
-
-@end
-#endif
-
-#ifdef GNUSTEP
-/* On GNUstep, the tabs above the editor are a GSTabBar, which the theme
- * shows as its platform's tabs (AdwTabBar, GtkNotebook). Each tab's
- * represented object is its file's path. */
+/* Each editor tab stores its file path as its represented object. */
 @interface PCProjectLoadedFiles (TabBar) <GSTabBarDelegate>
 - (void)_setTabPaths:(NSArray *)paths selected:(NSInteger)selected;
 - (void)editorDidChangeEditedState:(NSNotification *)aNotif;
 @end
-#endif
 
 @implementation PCProjectLoadedFiles
 
@@ -412,7 +92,6 @@ static const CGFloat PCEditorTabMinWidth = 60;
     [filesScroll setBorderType:NSNoBorder];
 
     // Tabs
-#ifdef GNUSTEP
     tabBar = [[GSTabBar alloc] initWithFrame:NSMakeRect(0, 0, 400, [GSTabBar defaultHeight])];
     [tabBar setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
     [tabBar setDelegate:self];
@@ -430,12 +109,6 @@ static const CGFloat PCEditorTabMinWidth = 60;
                                              selector:@selector(editorDidChangeEditedState:)
                                                  name:PCEditorDidRevertNotification
                                                object:nil];
-#else
-    tabBar = [[PCEditorTabBar alloc] initWithFrame:NSMakeRect(0, 0, 400, PCEditorTabBarHeight)];
-    tabBar->control->files = self;
-    [tabBar->control setTarget:self];
-    [tabBar->control setAction:@selector(tabClicked:)];
-#endif
     [tabBar setHidden:YES];
 
     sortType = PHSortByTime;
@@ -481,11 +154,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
   RELEASE(filesColumn);
   RELEASE(filesList);
   RELEASE(filesScroll);
-#ifdef GNUSTEP
   [tabBar setDelegate:nil];
-#else
-  tabBar->control->files = nil;
-#endif
   RELEASE(tabBar);
   RELEASE(editedFiles);
 
@@ -507,11 +176,7 @@ static const CGFloat PCEditorTabMinWidth = 60;
 - (void)_reloadFiles
 {
   [filesList reloadData];
-#ifdef GNUSTEP
   [self _setTabPaths:[self editedFilesRep] selected:[filesList selectedRow]];
-#else
-  [tabBar setPaths:[self editedFilesRep] selected:[filesList selectedRow]];
-#endif
 }
 
 - (void)_selectRow:(NSInteger)row
@@ -521,20 +186,12 @@ static const CGFloat PCEditorTabMinWidth = 60;
     return;
   }
   [filesList selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
-#ifdef GNUSTEP
   [tabBar selectItemAtIndex:row];
-#else
-  [tabBar selectTabAtIndex:row];
-#endif
 }
 
 - (void)tabClicked:(id)sender
 {
-#ifdef GNUSTEP
   NSInteger row = [tabBar indexOfSelectedItem];
-#else
-  NSInteger row = [tabBar->control selectedSegment];
-#endif
 
   if (row < 0 || row >= [editedFiles count])
   {
@@ -813,7 +470,6 @@ static const CGFloat PCEditorTabMinWidth = 60;
 @end
 
 
-#ifdef GNUSTEP
 @implementation PCProjectLoadedFiles (TabBar)
 
 /* The tabs show the paths in order, with the same one selected as the list.
@@ -909,4 +565,3 @@ static const CGFloat PCEditorTabMinWidth = 60;
 }
 
 @end
-#endif

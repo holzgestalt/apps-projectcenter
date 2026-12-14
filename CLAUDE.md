@@ -37,6 +37,10 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
 - **macOS:** open `ProjectCenter.xcodeproj`. There are two schemes:
   - `ProjectCenter` builds the framework, the 14 module bundles and the app.
   - `XcodeProjectTests` builds a Foundation-only test tool.
+  - The app scheme compiles `GSTabBar.m` directly from the GNUstep `libs-gui`
+    checkout against Cocoa. Set the Xcode project build setting
+    `GNUSTEP_GUI_SOURCE_ROOT` to that checkout if it is somewhere other than
+    `../../gnuStep/libs-gui` relative to the ProjectCenter repository.
   - The app icon is `Images/ProjectCenter.icns`, made once with `sips` and `iconutil` from
     `Images/ProjectCenterx4.tiff`, a 192 px upscale of the GNUstep icon `Images/ProjectCenter.tiff`.
     It holds sizes up to 128 px; macOS scales up for larger ones. `Resources/Info-macOS.plist` holds the Info.plist keys that Xcode

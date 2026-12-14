@@ -29,11 +29,7 @@
 #import <AppKit/AppKit.h>
 
 @class PCProject;
-#ifdef GNUSTEP
 @class GSTabBar;
-#else
-@class PCEditorTabBar;
-#endif
 
 typedef enum _PHSortType
 {
@@ -48,11 +44,7 @@ typedef enum _PHSortType
   NSTableColumn  *filesColumn;
   NSScrollView   *filesScroll;
   NSMutableArray *editedFiles;
-#ifdef GNUSTEP
   GSTabBar       *tabBar;
-#else
-  PCEditorTabBar *tabBar;
-#endif
 
   PHSortType     sortType;
 }
