@@ -886,9 +886,11 @@ class Build:
                 if prefix:
                     command += ['-include', str(project.root / project.expand(prefix, ref, settings))]
             # As Xcode does: warning flags, then other flags, then the file's own.
-            command += words(settings.get('WARNING_CFLAGS', ''))
-            command += words(settings.get('OTHER_CFLAGS', ''))
-            command += words(file_settings.get('COMPILER_FLAGS', ''))
+            xcode_flags = (words(settings.get('WARNING_CFLAGS', ''))
+                           + words(settings.get('OTHER_CFLAGS', ''))
+                           + words(file_settings.get('COMPILER_FLAGS', '')))
+            # Apple Clang's explicit opt-out is unknown to upstream Clang.
+            command += [flag for flag in xcode_flags if flag != '-fno-bounds-safety']
             command += ['-c', str(source), '-o', str(obj)]
             objects.append(obj)
             # The Swift header is written by this build, so its time is read when

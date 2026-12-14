@@ -19,7 +19,8 @@ with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
     (root / 'Info.plist').write_bytes(plistlib.dumps({
         'CFBundleDocumentTypes': [{'CFBundleTypeName':'Fixture Text', 'LSItemContentTypes':['org.fixture.text'], 'NSDocumentClass':'FixtureDocument'}],
         'UTExportedTypeDeclarations': [{'UTTypeIdentifier':'org.fixture.text', 'UTTypeTagSpecification':{'public.filename-extension':'fixture'}}]}))
-    (root / 'Settings.xcconfig').write_text('FIXTURE = 7\nGCC_PREPROCESSOR_DEFINITIONS = FIXTURE=$(FIXTURE)\nCLANG_ENABLE_OBJC_ARC = YES\n')
+    (root / 'Settings.xcconfig').write_text('FIXTURE = 7\nGCC_PREPROCESSOR_DEFINITIONS = FIXTURE=$(FIXTURE)\n'
+                                           'CLANG_ENABLE_OBJC_ARC = YES\nOTHER_CFLAGS = -fno-bounds-safety\n')
     (root / 'Main.m').write_text('''#import <Foundation/Foundation.h>
 #if FIXTURE != 7
 #error XCConfig settings were not applied
@@ -58,7 +59,9 @@ int main(void) { @autoreleasepool {
     }
     for key, name in [('MAIN','Main.m'),('ORIGINAL','Original.m'),('ADDED','Added.m'),('EXCLUDED','Excluded.m'),('RESOURCE','Message.txt'),('SETTINGS','Settings.xcconfig'),('SUBPROJECT','Dependency/Library.xcodeproj')]:
         objects[key] = {'isa':'PBXFileReference','path':name,'sourceTree':'<group>'}
-        objects[key+'_BUILD'] = {'isa':'PBXBuildFile','fileRef':key,'settings':{'COMPILER_FLAGS':'-fno-objc-arc'} if key in ('ORIGINAL','ADDED') else {}}
+        objects[key+'_BUILD'] = {'isa':'PBXBuildFile','fileRef':key,
+                                 'settings':{'COMPILER_FLAGS':'-fno-bounds-safety -fno-objc-arc'}
+                                 if key in ('ORIGINAL','ADDED') else {}}
     dep = {
       'PROJECT': {'isa':'PBXProject','mainGroup':'GROUP','targets':['LIB'],'buildConfigurationList':'CONFIGS'},
       'GROUP': {'isa':'PBXGroup','children':['SOURCE','HEADER']},
