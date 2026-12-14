@@ -29,6 +29,8 @@
 #import "PCInfoController.h"
 #import "PCPrefController.h"
 #import <ProjectCenter/PCConvertController.h>
+#import "Framework/PCToolchainWindowController.h"
+#import "Framework/PCXcodeProject.h"
 
 @implementation PCMenuController
 
@@ -126,6 +128,11 @@
 }
 
 // Info
+- (void)showToolchains:(id)sender
+{
+  [[PCToolchainWindowController sharedController] showToolchainsAtPath:nil];
+}
+
 - (void)showPrefWindow:(id)sender
 {
   [[appController prefController] showPanel:sender];
@@ -383,6 +390,12 @@
   PCProjectBrowser *projectBrowser = [aProject projectBrowser];
 
 	SEL action = [menuItem action];
+  if (action == @selector(runTarget:) || action == @selector(debugTarget:))
+  {
+    PCProject *root = [projectManager rootActiveProject];
+    return [root isExecutable] && [PCXcodeProject canRunProject:[root projectDict]]
+      && (action == @selector(runTarget:) || [[root projectLauncher] canDebug]);
+  }
 	if (action == @selector(executeBuild:) || action == @selector(startClean:) || action == @selector(startArchive:)) {
 		PCProject *rootProject = [projectManager rootActiveProject];
 		PCProjectBuilder *builder = [rootProject projectBuilder];

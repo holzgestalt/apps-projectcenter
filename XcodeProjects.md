@@ -270,7 +270,7 @@ Xcode's own breakpoint files are not read.
 The debugger needs gdb (Preferences → Build → Debugger, default `/usr/bin/gdb`)
 and a build with debug information.
 
-## Schemes, configurations and run destinations
+## Schemes, configurations and destinations
 
 As in Xcode, the toolbar of an Xcode project chooses what Build and Run do:
 
@@ -282,6 +282,13 @@ As in Xcode, the toolbar of an Xcode project chooses what Build and Run do:
   hides schemes. A scheme without a run target (a framework, say) only
   builds. Schemes added or changed in Xcode appear the next time the menu
   opens.
+- **Manage Schemes…** at the bottom of the Scheme menu lets you show or hide
+  schemes and add a single-target scheme from the project or a referenced
+  subproject. The target picker groups targets by project and lets you search
+  by either name. A framework or library scheme is build-only. With
+  ProjectCenter's GNUstep compiler, selecting a framework or library as the
+  build product writes a standalone `.a` archive. Xcode produces the native
+  target product on macOS.
 - **Destination**: On GNUstep, **This Computer** shows the architecture used
   for local builds. On macOS, **My Mac** builds for this Mac's architecture,
   **My Mac (Rosetta)** for x86_64 on Apple silicon with Rosetta installed, and
@@ -290,13 +297,20 @@ As in Xcode, the toolbar of an Xcode project chooses what Build and Run do:
   destination's architecture and Release builds both. **My Mac (GNUstep)**,
   shown where GNUstep is installed, builds and runs with GNUstep instead (see
   below).
+- **Cross toolchains** appear in the Destination menu for GNUstep schemes
+  and library schemes added in ProjectCenter. The entries include the
+  distribution, release and CPU architecture. Cross destinations support
+  Build and Clean. Run and Debug are disabled. Use **Manage Toolchains…**
+  to make or register an installation. The chosen destination is remembered
+  for each scheme. Archive uses the platforms configured in Deployment.
 - **Configuration**: the build configuration for Build and Run (Debug,
   Release, or the project's own). A scheme starts with its Run action's
   configuration, as Xcode's Edit Scheme sets it; a different choice is kept
   for each scheme. Choosing the scheme's own configuration again removes it.
 
 Opening a project selects the scheme of its application target. The choices
-are kept per user in ProjectCenter's defaults (`PCXcodeBuildSelections`); the
+are kept per user in ProjectCenter's defaults (`PCXcodeBuildSelections` and
+`PCManagedSchemes`); the
 Xcode project and its schemes are not changed. Configurations for Test,
 Profile and Analyze are read but not used, because ProjectCenter has only
 Build, Run and Archive; a macOS platform of the Deployment (below) archives
@@ -360,9 +374,11 @@ its platforms here, not its `SDKROOT`.
   comes from the Xcode project and its scheme.
 - A **Linux target** lists the distributions it is packaged for. Add one with
   **+**, remove the selected one with **−**. Its settings are shown on the
-  right, starting with **Distribution**, which changes it into another (say,
-  Debian / Ubuntu into Fedora / openSUSE; the settings both have are kept),
-  and **Architectures**, the target's `ARCHS` for all its distributions
+  right, starting with **Archive Target**, which selects the package format
+  and toolchain together. Switching formats keeps the settings both share.
+  Debian toolchains can make `.deb` packages, Fedora toolchains can make
+  `.rpm` packages, and either can make Linux tarballs.
+  **Architectures** is the target's `ARCHS` for all its distributions
   (`x86_64`, `aarch64` or both; This Computer leaves it unset). Archive
   packages each distribution once for every architecture.
 - **Theme**, in each GNUstep platform's Build section, is the GNUstep theme
@@ -435,17 +451,19 @@ platform can't be added to a target yet.
   - **Native**: with this computer's GNUstep, for its own system and
     architecture.
   - **Cross Toolchain**: with a GNUstep installation made for the target, such
-    as a cross compiled sysroot or an MSYS2 MinGW tree; **Toolchain** is the
-    folder of its `GNUstep.sh`. The package is made on this computer, so it
+    as a cross compiled sysroot or an MSYS2 MinGW tree. Choose the installation
+    in **Archive Target**, or pick **Other Toolchain Folder…** to locate its
+    `GNUstep.sh` folder. The package is made on this computer, so it
     needs `dpkg-deb` or `rpmbuild` (on a Mac: `brew install dpkg`,
     `brew install rpm`). For Debian packages, RPMs and Linux tarballs on
-    arm64 and amd64, **Make Toolchain…** next to **Toolchain** makes one on
-    the Mac, without Docker. It downloads the distribution's packages
+    arm64 and amd64, **Toolchains…** opens the app-wide manager to make one
+    on the Mac without Docker. It downloads the distribution's packages
     (Debian's, or Fedora's for RPMs) into a sysroot and cross-builds GNUstep,
     libdispatch and GTK4Native into it, with its steps in the build log. It
     first fast-forwards the git checkouts in `GNUstepSources` (not one with
     local changes, which it builds as it is, with a warning). It makes the toolchain in `~/gnustep-toolchains/debian-trixie-<arch>` or
-    `~/gnustep-toolchains/fedora-45-<arch>`, the default **Toolchain**.
+    `~/gnustep-toolchains/fedora-45-<arch>`. **Automatic** uses these paths
+    for the architecture Archive is building.
     Once that is there, a platform whose **Build** is left at its default
     builds with it rather than in a container. The toolchain's
     `bin/debian-depends` (`bin/rpm-requires` for RPMs) gives the package's

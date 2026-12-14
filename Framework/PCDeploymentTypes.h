@@ -65,7 +65,7 @@ extern PCBuildMethod const PCBuildMethodContainer; // Container
  * build settings of the target, GNUSTEP_<KIND>_<SETTING> (+[PCPackageKind
  * buildSettingForSetting:]); macOS only Architectures (ARCHS). */
 typedef NSString *PCDeploymentSetting NS_TYPED_EXTENSIBLE_ENUM;
-/* The form's Distribution choice: changes the package kind; not kept. */
+/* The package-format part of the Archive Target choice; not kept separately. */
 extern PCDeploymentSetting const PCDeploymentSettingPackageFormat;
 /* ARCHS of the target, for all its kinds; empty for Xcode's standard ones
  * or this computer's. */

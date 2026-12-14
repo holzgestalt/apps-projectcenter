@@ -12,6 +12,7 @@
  (at your option) any later version.
  */
 
+#import "PCToolchain.h"
 #import "PCDeployment.h"
 #import "PCPackageKind.h"
 #import "PCXcodeProject.h"
@@ -601,39 +602,10 @@ static NSDictionary *FixedDefaults(void)
 
 - (NSArray *)makeToolchainArgumentsForProject:(NSDictionary *)projectDict
 {
-  NSString       *arch = [kind toolchainArchitectureFor:[self architecture]];
-  NSString       *script = [PCDeployment pathOfResource:@"make-toolchain.sh"];
-  NSString       *folder = [[self valueForSetting:PCDeploymentSettingToolchain project:projectDict]
-                            stringByExpandingTildeInPath];
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-  NSString       *sources = [[defaults stringForKey:@"GNUstepSources"] stringByExpandingTildeInPath];
-  NSString       *swiftCompiler = [[defaults stringForKey:@"GNUstepSwiftCompiler"] stringByExpandingTildeInPath];
-  NSString       *swiftResources = [[defaults stringForKey:@"GNUstepSwiftResources"] stringByExpandingTildeInPath];
-  NSMutableArray *arguments;
-
-  if (arch == nil || script == nil || ![folder length]) return nil;
-  arguments = [NSMutableArray arrayWithObjects:script, @"--distribution", [kind toolchainDistribution],
-               @"--arch", arch, @"--release", [kind toolchainRelease], nil];
-  if ([sources length]) [arguments addObjectsFromArray:@[@"--sources", sources]];
-  /* A toolchain serves every project, so it has Swift, with Objective-C
-   * interop for GNUstep, unless GNUstepSwift is set to NO;
-   * GNUstepSwiftObjCInterop set to NO asks for stock Swift. */
-  if ([defaults objectForKey:@"GNUstepSwift"] == nil || [defaults boolForKey:@"GNUstepSwift"])
-  {
-    [arguments addObject:@"--swift"];
-  }
-  if ([swiftCompiler length]) [arguments addObjectsFromArray:@[@"--swift-compiler", swiftCompiler]];
-  if ([swiftResources length]) [arguments addObjectsFromArray:@[@"--swift-resources", swiftResources]];
-  if ([defaults objectForKey:@"GNUstepSwiftObjCInterop"] != nil && ![defaults boolForKey:@"GNUstepSwiftObjCInterop"])
-  {
-    [arguments addObject:@"--no-swift-objc-interop"];
-  }
-  for (NSString *theme in [PCDeployment themeSources])
-  {
-    [arguments addObjectsFromArray:@[@"--theme", theme]];
-  }
-  [arguments addObject:folder];
-  return arguments;
+  return [PCToolchain setupArgumentsForDistribution:[kind toolchainDistribution]
+                                            release:[kind toolchainRelease]
+                                       architecture:[kind toolchainArchitectureFor:[self architecture]]
+                                             folder:[self valueForSetting:PCDeploymentSettingToolchain project:projectDict]];
 }
 
 + (NSString *)_containerTool
@@ -706,24 +678,31 @@ static NSDictionary *FixedDefaults(void)
 
     if (![toolchain length])
     {
-      [problems addObject:@"Set Toolchain to the folder of GNUstep.sh of a GNUstep made for the target."];
+      [problems addObject:@"Choose a toolchain folder in Archive Target."];
     }
     else if (![[NSFileManager defaultManager] fileExistsAtPath:[toolchain stringByAppendingPathComponent:@"GNUstep.sh"]])
     {
       BOOL standard = [toolchain isEqual:[self standardToolchainForProject:projectDict]];
 
       [problems addObject:[NSString stringWithFormat:standard
-                           ? @"There is no toolchain in %@ yet: make it with Make Toolchain... (next to "
-                             @"Toolchain)."
+                           ? @"There is no toolchain in %@ yet. Open Toolchains and choose Make Toolchain."
                            : @"There is no GNUstep.sh in %@.", toolchain]];
     }
-    else if (HasSwiftSources(projectDict)
-             && ![[NSFileManager defaultManager] isExecutableFileAtPath:
-                  [toolchain stringByAppendingPathComponent:@"bin/swiftc"]])
+    else
     {
-      [problems addObject:[NSString stringWithFormat:@"The project has Swift sources, and the toolchain in %@ has no Swift: "
-                           @"make the toolchain again with Make Toolchain... (next to Toolchain), with the user "
-                           @"default GNUstepSwift not set to NO.", toolchain]];
+      NSDictionary *installation = [PCToolchain installationAtPath:toolchain];
+      NSString *machine = [kind toolchainArchitectureFor:arch];
+      NSString *cpu = [@[@"aarch64", @"arm64"] containsObject:machine ?: @""] ? @"arm64" : @"x86_64";
+      if (installation && ![kind acceptsToolchainDistribution:[installation objectForKey:@"Distribution"]])
+        [problems addObject:[NSString stringWithFormat:@"The %@ toolchain cannot produce a %@ package.",
+                             [installation objectForKey:@"Name"], [kind title]]];
+      if (installation && machine && ![[installation objectForKey:@"CPU"] isEqual:cpu])
+        [problems addObject:[NSString stringWithFormat:@"The toolchain in %@ targets %@, but this deployment uses %@.",
+                             toolchain, [installation objectForKey:@"CPU"], arch]];
+      if (HasSwiftSources(projectDict) && ![[NSFileManager defaultManager] isExecutableFileAtPath:
+                                          [toolchain stringByAppendingPathComponent:@"bin/swiftc"]])
+        [problems addObject:[NSString stringWithFormat:@"The project has Swift sources, and the toolchain in %@ has no Swift: "
+                             @"update it in Toolchains with GNUstepSwift enabled.", toolchain]];
     }
   }
   else if ([build isEqual:PCBuildMethodContainer])
@@ -927,7 +906,15 @@ static NSArray *ArchiveDeployments(PCDeployment *deployment, NSUInteger macTarge
     {
       /* One macOS archive, of the selected scheme. */
       if (addedMacArchive) continue;
-      [deployment setOwnValue:[scheme objectForKey:@"Name"] forSetting:PCDeploymentSettingScheme];
+      NSString *archiveScheme = [scheme objectForKey:@"Name"];
+      if ([[scheme objectForKey:@"ProjectCenter"] boolValue])
+      {
+        archiveScheme = [deployment targetName];
+        for (NSDictionary *original in [PCXcodeProject schemesOfProjectAtPath:[projectDict objectForKey:@"XCODE_PROJECT_PATH"]])
+          if ([[original objectForKey:@"RunTarget"] isEqual:[deployment targetName]])
+          { archiveScheme = [original objectForKey:@"Name"]; break; }
+      }
+      [deployment setOwnValue:archiveScheme forSetting:PCDeploymentSettingScheme];
       addedMacArchive = YES;
     }
     [deployments addObject:deployment];
@@ -1049,36 +1036,90 @@ static PCPackageKind *GNUstepKind(PCPackageFormat format, NSString **error)
            projectAtPath:(NSString *)path
                    error:(NSString **)error
 {
+  return [self _changeDeployment:deployment toFormat:format archiveToolchain:nil
+                        ofTarget:target projectAtPath:path error:error];
+}
+
++ (BOOL)selectArchiveTargetForDeployment:(PCDeployment *)deployment
+                                  format:(PCPackageFormat)format
+                               toolchain:(NSString *)folder
+                                  target:(PCXcodeTarget *)target
+                           projectAtPath:(NSString *)path
+                                   error:(NSString **)error
+{
+  return [self _changeDeployment:deployment toFormat:format archiveToolchain:Trimmed(folder) ?: @""
+                        ofTarget:target projectAtPath:path error:error];
+}
+
++ (BOOL)_changeDeployment:(PCDeployment *)deployment
+                 toFormat:(PCPackageFormat)format
+         archiveToolchain:(NSString *)folder
+                 ofTarget:(PCXcodeTarget *)target
+            projectAtPath:(NSString *)path
+                    error:(NSString **)error
+{
   PCPackageKind  *aKind = GNUstepKind(format, error);
-  PCDeployment   *changed = [deployment deploymentChangedToFormat:format];
+  PCPackageKind  *oldKind = [deployment kind];
   NSMutableArray *kinds;
+  NSMutableDictionary *edits = [NSMutableDictionary dictionary];
   NSUInteger     index;
 
-  if (aKind == nil || changed == nil) return NO;
-  if (changed == deployment) return YES;
+  if (aKind == nil || oldKind == nil) return NO;
   target = [target reloadedFromProjectAtPath:path];
   kinds = [NSMutableArray arrayWithArray:[self packageKindsOfTarget:target]];
-  if ([kinds containsObject:aKind])
+  if (oldKind != aKind && [kinds containsObject:aKind])
   {
     if (error) *error = [NSString stringWithFormat:@"The target already has %@.", [aKind title]];
     return NO;
   }
-  index = [kinds indexOfObject:[deployment kind]];
+  index = [kinds indexOfObject:oldKind];
   if (index == NSNotFound) return NO;
-  [kinds replaceObjectAtIndex:index withObject:aKind];
-  if (!RemoveSettings([deployment kind], target, path, error)) return NO;
-  for (PCDeploymentSetting setting in [changed values])
+  if (oldKind != aKind)
   {
-    NSString *buildSetting = [aKind buildSettingForSetting:setting];
+    PCDeployment *current = DeploymentOfTarget(oldKind, target);
+    PCDeployment *changed = [current deploymentChangedToFormat:format];
 
-    if (buildSetting == nil || [setting isEqual:PCDeploymentSettingArchitectures]) continue;
-    if (![target setBuildSetting:buildSetting to:[changed ownValueForSetting:setting]
-                 ofProjectAtPath:path error:error])
+    [kinds replaceObjectAtIndex:index withObject:aKind];
+    [edits setObject:[[kinds valueForKey:@"format"] componentsJoinedByString:@" "]
+              forKey:@"GNUSTEP_DISTRIBUTIONS"];
+    for (PCDeploymentSetting setting in [oldKind settings])
     {
-      return NO;
+      NSString *key = [oldKind buildSettingForSetting:setting];
+      if (key && ![setting isEqual:PCDeploymentSettingArchitectures])
+        [edits setObject:[NSNull null] forKey:key];
+    }
+    for (PCDeploymentSetting setting in [changed values])
+    {
+      NSString *key = [aKind buildSettingForSetting:setting];
+      if (key && ![setting isEqual:PCDeploymentSettingArchitectures])
+        [edits setObject:[changed ownValueForSetting:setting] forKey:key];
     }
   }
-  return [self _setPackageKinds:kinds ofTarget:target projectAtPath:path error:error];
+  if (folder != nil)
+  {
+    NSString *toolchainSetting = [aKind buildSettingForSetting:PCDeploymentSettingToolchain];
+    if (toolchainSetting == nil) return NO;
+    if (folder.length)
+    {
+      NSDictionary *installation = [PCToolchain installationAtPath:folder];
+      if (installation && ![aKind acceptsToolchainDistribution:[installation objectForKey:@"Distribution"]])
+      {
+        if (error) *error = [NSString stringWithFormat:@"Choose a toolchain for %@.", [aKind title]];
+        return NO;
+      }
+    }
+    [edits setObject:folder.length ? (id)folder : [NSNull null] forKey:toolchainSetting];
+    if (folder.length)
+      [edits setObject:PCBuildMethodToolchain forKey:[aKind buildSettingForSetting:PCDeploymentSettingBuild]];
+  }
+  if ([edits count] == 0) return YES;
+  NSArray *configurations = [[target configurations] valueForKey:@"Identifier"];
+  if ([configurations count] == 0)
+  {
+    if (error) *error = @"The target has no build configurations.";
+    return NO;
+  }
+  return [PCXcodeProject setBuildSettings:edits inConfigurations:configurations ofProjectAtPath:path error:error];
 }
 
 // --- Themes and tools

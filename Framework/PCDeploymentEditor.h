@@ -35,7 +35,7 @@
   NSMutableArray      *deployments; // PCDeployment each
   NSMutableDictionary *controls;    // PCDeploymentSetting -> control of the form
   NSView              *form;        // the form scroll view's document
-  NSButton            *makeToolchainButton; // next to Toolchain, in the form
+  NSButton            *makeToolchainButton; // next to Archive Target
 
   IBOutlet NSTableView   *platformsTable;
   IBOutlet NSPopUpButton *addButton;
@@ -62,8 +62,7 @@
 - (void)addPlatformOfFormat:(PCPackageFormat)format;
 - (void)removePlatformAtIndex:(NSUInteger)index;
 
-/* Make Toolchain..., next to the Toolchain field: makes the selected
- * platform's cross toolchain with the project's builder. */
+/* Opens the shared Toolchains window from the Archive Target field. */
 - (IBAction)makeToolchain:(id)sender;
 - (NSButton *)makeToolchainButton;
 

@@ -1,8 +1,10 @@
 #import "PCXcodeProject.h"
 #import "PCDeployment.h"
 #import "PCPackageKind.h"
+#import "PCToolchain.h"
 #import "PCXcodeTarget.h"
 #import <ProjectCenter/PCLaunchPath.h>
+#include <stdint.h>
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -1565,15 +1567,31 @@ static NSArray *PathList(NSString *list)
 + (NSString *)themeForProject:(NSDictionary *)projectDict
 {
   NSString     *path = [projectDict objectForKey:PCXcodeProjectMarker];
+  NSDictionary *selection;
+  NSDictionary *scheme;
+  NSDictionary *cross;
   NSString     *name;
   PCDeployment *native;
   NSString     *theme;
 
-  /* On the Mac, the deployment is the Mac target's: native UI, no theme. */
-  if (path == nil || ![[PCPackageKind hostKind] buildsWithGNUstep]) return nil;
-  name = [[[self buildSelectionForProject:projectDict] objectForKey:@"Scheme"] objectForKey:@"RunTarget"];
+  if (path == nil) return nil;
+  selection = [self buildSelectionForProject:projectDict];
+  scheme = [selection objectForKey:@"Scheme"];
+  cross = [[selection objectForKey:@"Destination"] objectForKey:@"Toolchain"];
+  if (cross == nil && ![[PCPackageKind hostKind] buildsWithGNUstep]) return nil;
+  name = [scheme objectForKey:@"RunTarget"] ?: [[scheme objectForKey:@"Targets"] firstObject];
   if (![name length]) name = [projectDict objectForKey:@"XCODE_TARGET"];
-  native = [PCDeployment nativeDeploymentOfTarget:[PCXcodeTarget targetNamed:name ofProjectAtPath:path]];
+  PCXcodeTarget *target = [PCXcodeTarget targetNamed:name ofProjectAtPath:path];
+  if (cross)
+  {
+    PCPackageFormat format = [[cross objectForKey:@"Distribution"] isEqual:@"fedora"]
+      ? PCPackageFormatRPM : PCPackageFormatDebian;
+    native = [PCDeployment deploymentOfTarget:target forHostKind:[PCPackageKind kindWithFormat:format]];
+  }
+  else
+  {
+    native = [PCDeployment nativeDeploymentOfTarget:target];
+  }
   theme = [native valueForSetting:PCDeploymentSettingTheme project:projectDict];
   return [theme length] ? theme : nil;
 }
@@ -1588,6 +1606,7 @@ static NSArray *PathList(NSString *list)
 // --- Schemes, configurations and run destinations
 
 static NSString * const PCXcodeSelectionsDefault = @"PCXcodeBuildSelections";
+static NSString * const PCManagedSchemesDefault = @"PCManagedSchemes";
 
 static NSString *ProjectBundlePath(NSString *path)
 {
@@ -1616,6 +1635,19 @@ static NSDictionary *ProjectObjects(NSString *path, NSDictionary **project)
     *project = root;
   }
   return objects;
+}
+
+static NSString *ReferenceProjectPath(NSDictionary *reference, NSString *root)
+{
+  NSString *path = [reference objectForKey:@"Project"];
+  if ([path length] == 0) return root;
+  if (![path isAbsolutePath]) path = [[root stringByDeletingLastPathComponent] stringByAppendingPathComponent:path];
+  return [path stringByStandardizingPath];
+}
+
+static NSString *SchemeKey(NSDictionary *scheme)
+{
+  return [scheme objectForKey:@"Identifier"] ?: [scheme objectForKey:@"Name"];
 }
 
 static NSString *UserDataPath(NSString *path)
@@ -1666,14 +1698,26 @@ static NSArray *Elements(NSXMLNode *node, NSString *query)
   return nodes ? nodes : [NSArray array];
 }
 
+static NSDictionary *ReadBuildReference(NSXMLElement *element, NSString *fallback)
+{
+  NSString *name = Attribute(element, @"BlueprintName");
+  if (name == nil) return nil;
+  NSString *project = Attribute(element, @"ReferencedContainer");
+  if ([project hasPrefix:@"container:"]) project = [project substringFromIndex:10];
+  return @{@"Name":name, @"Identifier":Attribute(element, @"BlueprintIdentifier") ?: name,
+           @"Project":project ?: fallback};
+}
+
 /* {Name, Shared, Targets, RunTarget, ArchiveTargets, Configurations} from an .xcscheme. */
-static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared)
+static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared, NSString *project)
 {
   NSData              *data = [NSData dataWithContentsOfFile:file];
   NSXMLDocument       *document;
   NSXMLElement        *root;
   NSMutableArray      *targets = [NSMutableArray array];
   NSMutableArray      *allTargets = [NSMutableArray array];
+  NSMutableArray      *references = [NSMutableArray array];
+  NSMutableArray      *allReferences = [NSMutableArray array];
 	NSMutableArray *archiveTargets = nil;
   NSMutableDictionary *configurations = [NSMutableDictionary dictionary];
   NSMutableDictionary *scheme;
@@ -1692,14 +1736,15 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared)
   }
   for (NSXMLElement *entry in Elements(root, @"BuildAction/BuildActionEntries/BuildActionEntry"))
   {
-    NSString *name = Attribute([Elements(entry, @"BuildableReference") lastObject],
-                               @"BlueprintName");
+    NSDictionary *reference = ReadBuildReference([Elements(entry, @"BuildableReference") lastObject], project);
+    NSString *name = [reference objectForKey:@"Name"];
 
     if (name == nil)
     {
       continue;
     }
     [allTargets addObject:name];
+    [allReferences addObject:reference];
 	NSString *archive = Attribute(entry, @"buildForArchiving");
 	if (archive) {
 		if (archiveTargets == nil) archiveTargets = [NSMutableArray array];
@@ -1708,6 +1753,7 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared)
     if ([Attribute(entry, @"buildForRunning") isEqual:@"YES"])
     {
       [targets addObject:name];
+      [references addObject:reference];
     }
   }
   actions = [NSDictionary dictionaryWithObjectsAndKeys:
@@ -1724,17 +1770,20 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared)
       [configurations setObject:configuration forKey:[actions objectForKey:action]];
     }
   }
-  runTarget = Attribute([Elements(root, @"LaunchAction/BuildableProductRunnable/BuildableReference")
-                         lastObject], @"BlueprintName");
+  NSDictionary *runReference = ReadBuildReference(
+    [Elements(root, @"LaunchAction/BuildableProductRunnable/BuildableReference") lastObject], project);
+  runTarget = [runReference objectForKey:@"Name"];
   scheme = [NSMutableDictionary dictionaryWithObjectsAndKeys:
             [[file lastPathComponent] stringByDeletingPathExtension], @"Name",
             [NSNumber numberWithBool:shared], @"Shared",
             [NSNumber numberWithBool:NO], @"Implicit",
             ([targets count] ? targets : allTargets), @"Targets",
+            ([references count] ? references : allReferences), @"BuildReferences",
             configurations, @"Configurations", nil];
   if (runTarget)
   {
     [scheme setObject:runTarget forKey:@"RunTarget"];
+    [scheme setObject:runReference forKey:@"RunReference"];
   }
 	if (archiveTargets) [scheme setObject:archiveTargets forKey:@"ArchiveTargets"];
   return scheme;
@@ -1787,12 +1836,12 @@ static NSArray *ReadSchemes(NSString *path)
   }
   for (NSString *file in SchemeFiles([path stringByAppendingPathComponent:@"xcshareddata/xcschemes"]))
   {
-    NSMutableDictionary *scheme = ReadScheme(file, YES);
+    NSMutableDictionary *scheme = ReadScheme(file, YES, [path lastPathComponent]);
     if (scheme) [schemes addObject:scheme];
   }
   for (NSString *file in SchemeFiles([user stringByAppendingPathComponent:@"xcschemes"]))
   {
-    NSMutableDictionary *scheme = ReadScheme(file, NO);
+    NSMutableDictionary *scheme = ReadScheme(file, NO, [path lastPathComponent]);
     if (scheme) [schemes addObject:scheme];
   }
   for (NSDictionary *scheme in schemes)
@@ -1824,6 +1873,8 @@ static NSArray *ReadSchemes(NSString *path)
               name, @"Name", [NSNumber numberWithBool:YES], @"Shared",
               [NSNumber numberWithBool:YES], @"Implicit", @[name], @"Targets",
               [NSMutableDictionary dictionary], @"Configurations", nil];
+    NSDictionary *reference = @{@"Name":name, @"Identifier":identifier, @"Project":[path lastPathComponent]};
+    [scheme setObject:@[reference] forKey:@"BuildReferences"];
     if (runConfiguration)
     {
       for (NSString *action in @[@"Run", @"Test", @"Analyze"])
@@ -1838,18 +1889,31 @@ static NSArray *ReadSchemes(NSString *path)
         || [type isEqual:@"com.apple.product-type.tool"])
     {
       [scheme setObject:name forKey:@"RunTarget"];
+      [scheme setObject:reference forKey:@"RunReference"];
     }
     [schemes addObject:scheme];
   }
 
-  /* A native GNUstep target can coexist with the original Apple targets. */
+  /* Build-only schemes can also be explicitly GNUstep targets. */
   for (NSMutableDictionary *scheme in schemes)
-    for (NSString *identifier in [project objectForKey:@"targets"])
+  {
+    NSArray *references = [scheme objectForKey:@"BuildReferences"];
+    BOOL buildsWithGNUstep = [references count] > 0;
+    for (NSDictionary *reference in references)
     {
-      NSDictionary *target = [objects objectForKey:identifier];
-      if (![[target objectForKey:@"name"] isEqual:[scheme objectForKey:@"RunTarget"]]) continue;
-      if (SupportsGNUstep(target, objects)) [scheme setObject:@YES forKey:@"SupportsGNUstep"];
+      NSString *container = [reference objectForKey:@"Project"];
+      if (![container isAbsolutePath]) container = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:container];
+      NSDictionary *owner = nil;
+      NSDictionary *entries = [container isEqual:path] ? objects : ProjectObjects(container, &owner);
+      NSDictionary *target = [entries objectForKey:[reference objectForKey:@"Identifier"]];
+      if (target == nil)
+        for (NSString *identifier in [(owner ?: project) objectForKey:@"targets"])
+          if ([[[entries objectForKey:identifier] objectForKey:@"name"] isEqual:[reference objectForKey:@"Name"]])
+          { target = [entries objectForKey:identifier]; break; }
+      if (!SupportsGNUstep(target, entries)) buildsWithGNUstep = NO;
     }
+    if (buildsWithGNUstep) [scheme setObject:@YES forKey:@"SupportsGNUstep"];
+  }
 
   /* The order and visibility the user chose in Manage Schemes. */
   state = [[NSDictionary dictionaryWithContentsOfFile:
@@ -1922,6 +1986,169 @@ static NSString *NativeArchitecture(void)
   return schemes;
 }
 
+static void CollectSchemeTargets(NSString *path, NSString *root, NSMutableSet *visited, NSMutableArray *groups)
+{
+  NSString *absolute = [path stringByResolvingSymlinksInPath];
+  if ([visited containsObject:absolute]) return;
+  [visited addObject:absolute];
+  NSDictionary *project = nil;
+  NSDictionary *objects = ProjectObjects(absolute, &project);
+  if (objects == nil) return;
+  NSString *rootFolder = [root stringByDeletingLastPathComponent];
+  NSString *prefix = [rootFolder stringByAppendingString:@"/"];
+  NSString *container = [absolute hasPrefix:prefix] ? [absolute substringFromIndex:[prefix length]] : absolute;
+  NSMutableArray *targets = [NSMutableArray array];
+  for (NSString *identifier in [project objectForKey:@"targets"])
+  {
+    NSDictionary *target = [objects objectForKey:identifier];
+    NSString *name = [target objectForKey:@"name"];
+    if ([name length]) [targets addObject:@{@"Name":name, @"Identifier":identifier, @"Project":container}];
+  }
+  if ([targets count])
+    [groups addObject:@{@"Name":container, @"Targets":[targets sortedArrayUsingDescriptors:
+      @[[NSSortDescriptor sortDescriptorWithKey:@"Name" ascending:YES]]]}];
+  NSMutableDictionary *paths = [NSMutableDictionary dictionary];
+  NSString *folder = [absolute stringByDeletingLastPathComponent];
+  ReadGroup([project objectForKey:@"mainGroup"], folder, folder, folder, objects,
+            paths, nil, nil, nil, [NSMutableSet set], nil);
+  for (NSString *file in [[paths allValues] sortedArrayUsingSelector:@selector(localizedStandardCompare:)])
+    if ([[file pathExtension] isEqual:@"xcodeproj"]) CollectSchemeTargets(file, root, visited, groups);
+}
+
++ (NSArray *)schemeTargetGroupsAtPath:(NSString *)path
+{
+  NSMutableArray *groups = [NSMutableArray array];
+  NSString *root = [ProjectBundlePath(path) stringByResolvingSymlinksInPath];
+  CollectSchemeTargets(root, root, [NSMutableSet set], groups);
+  return groups;
+}
+
+static NSDictionary *ManagedSchemeState(NSString *path)
+{
+  return [[[NSUserDefaults standardUserDefaults] dictionaryForKey:PCManagedSchemesDefault] objectForKey:path];
+}
+
+static void SaveManagedSchemeState(NSString *path, NSDictionary *state)
+{
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:PCManagedSchemesDefault]];
+  [all setObject:state forKey:path];
+  [defaults setObject:all forKey:PCManagedSchemesDefault];
+}
+
++ (NSArray *)managedSchemesAtPath:(NSString *)path
+{
+  path = ProjectBundlePath(path);
+  NSDictionary *state = ManagedSchemeState(path);
+  NSArray *hidden = [state objectForKey:@"Hidden"];
+  NSMutableArray *schemes = [NSMutableArray array];
+  for (NSDictionary *original in [self schemesOfProjectAtPath:path])
+  {
+    NSMutableDictionary *scheme = [[original mutableCopy] autorelease];
+    [scheme setObject:@(![hidden containsObject:SchemeKey(scheme)]) forKey:@"Visible"];
+    [schemes addObject:scheme];
+  }
+  for (NSDictionary *entry in [state objectForKey:@"Custom"])
+  {
+    NSDictionary *reference = [entry objectForKey:@"Target"];
+    NSString *projectPath = ReferenceProjectPath(reference, path);
+    NSDictionary *project = nil;
+    NSDictionary *objects = ProjectObjects(projectPath, &project);
+    NSString *identifier = [reference objectForKey:@"Identifier"];
+    NSDictionary *target = [[project objectForKey:@"targets"] containsObject:identifier] ? [objects objectForKey:identifier] : nil;
+    NSString *name = [target objectForKey:@"name"] ?: [reference objectForKey:@"Name"];
+    NSString *type = [target objectForKey:@"productType"];
+    NSMutableDictionary *scheme = [NSMutableDictionary dictionaryWithDictionary:entry];
+    [scheme setObject:@(![hidden containsObject:SchemeKey(scheme)]) forKey:@"Visible"];
+    [scheme setObject:@YES forKey:@"ProjectCenter"];
+    [scheme setObject:@(target == nil) forKey:@"Unavailable"];
+    [scheme setObject:@[name] forKey:@"Targets"];
+    [scheme setObject:@[@{@"Name":name, @"Project":[reference objectForKey:@"Project"],
+                         @"Identifier":identifier}] forKey:@"BuildReferences"];
+    if ([type isEqual:@"com.apple.product-type.application"] || [type isEqual:@"com.apple.product-type.tool"])
+      [scheme setObject:name forKey:@"RunTarget"];
+    [scheme setObject:([type isEqual:@"com.apple.product-type.application"] && [projectPath isEqual:path]
+                       ? @[name] : @[]) forKey:@"ArchiveTargets"];
+    if ([type hasPrefix:@"com.apple.product-type.framework"] || [type hasPrefix:@"com.apple.product-type.library"])
+      [scheme setObject:@YES forKey:@"AllowsCrossToolchain"];
+    if (SupportsGNUstep(target, objects)) [scheme setObject:@YES forKey:@"SupportsGNUstep"];
+    NSArray *configurations = [self buildConfigurationsForScheme:scheme atPath:path];
+    NSString *configuration = [configurations containsObject:@"Debug"] ? @"Debug" : [configurations firstObject];
+    [scheme setObject:configuration ? @{@"Run":configuration} : @{} forKey:@"Configurations"];
+    [schemes addObject:scheme];
+  }
+  return schemes;
+}
+
++ (NSArray *)toolbarSchemesAtPath:(NSString *)path
+{
+  NSMutableArray *visible = [NSMutableArray array];
+  for (NSDictionary *scheme in [self managedSchemesAtPath:path])
+    if ([[scheme objectForKey:@"Visible"] boolValue]) [visible addObject:scheme];
+  return visible;
+}
+
++ (NSArray *)buildConfigurationsForScheme:(NSDictionary *)scheme atPath:(NSString *)path
+{
+  if ([[scheme objectForKey:@"ProjectCenter"] boolValue])
+  {
+    NSDictionary *reference = [[scheme objectForKey:@"BuildReferences"] firstObject];
+    NSString *owner = ReferenceProjectPath(reference, path);
+    NSDictionary *objects = ProjectObjects(owner, NULL);
+    NSDictionary *target = [objects objectForKey:[reference objectForKey:@"Identifier"]];
+    NSArray *names = [Configurations(objects, [target objectForKey:@"buildConfigurationList"]) valueForKey:@"Name"];
+    return [names count] > 0 ? names : [self configurationsOfProjectAtPath:owner];
+  }
+  return [self configurationsOfProjectAtPath:path];
+}
+
++ (NSString *)saveSchemeNamed:(NSString *)name target:(NSDictionary *)target
+                   identifier:(NSString *)identifier atPath:(NSString *)path
+{
+  path = ProjectBundlePath(path);
+  name = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if ([name length] == 0 || target == nil) return nil;
+  for (NSDictionary *scheme in [self managedSchemesAtPath:path])
+    if ([[scheme objectForKey:@"Name"] isEqual:name] && ![SchemeKey(scheme) isEqual:identifier])
+      return nil;
+  NSMutableDictionary *state = [NSMutableDictionary dictionaryWithDictionary:ManagedSchemeState(path)];
+  NSMutableArray *custom = [NSMutableArray arrayWithArray:[state objectForKey:@"Custom"] ?: @[]];
+  NSString *key = identifier ?: [[NSUUID UUID] UUIDString];
+  NSDictionary *entry = @{@"Identifier":key, @"Name":name, @"Target":target};
+  NSUInteger index = [[custom valueForKey:@"Identifier"] indexOfObject:key];
+  if (index == NSNotFound) [custom addObject:entry];
+  else [custom replaceObjectAtIndex:index withObject:entry];
+  [state setObject:custom forKey:@"Custom"];
+  SaveManagedSchemeState(path, state);
+  return key;
+}
+
++ (void)setScheme:(NSDictionary *)scheme visible:(BOOL)visible atPath:(NSString *)path
+{
+  path = ProjectBundlePath(path);
+  NSMutableDictionary *state = [NSMutableDictionary dictionaryWithDictionary:ManagedSchemeState(path)];
+  NSMutableArray *hidden = [NSMutableArray arrayWithArray:[state objectForKey:@"Hidden"] ?: @[]];
+  NSString *key = SchemeKey(scheme);
+  if (key == nil) return;
+  [hidden removeObject:key];
+  if (!visible) [hidden addObject:key];
+  [state setObject:hidden forKey:@"Hidden"];
+  SaveManagedSchemeState(path, state);
+}
+
++ (void)removeManagedScheme:(NSDictionary *)scheme atPath:(NSString *)path
+{
+  if (![[scheme objectForKey:@"ProjectCenter"] boolValue]) return;
+  path = ProjectBundlePath(path);
+  NSMutableDictionary *state = [NSMutableDictionary dictionaryWithDictionary:ManagedSchemeState(path)];
+  NSMutableArray *custom = [NSMutableArray arrayWithArray:[state objectForKey:@"Custom"] ?: @[]];
+  NSUInteger index = [[custom valueForKey:@"Identifier"] indexOfObject:SchemeKey(scheme)];
+  if (index == NSNotFound) return;
+  [custom removeObjectAtIndex:index];
+  [state setObject:custom forKey:@"Custom"];
+  SaveManagedSchemeState(path, state);
+}
+
 + (NSArray *)configurationsOfProjectAtPath:(NSString *)path
 {
   NSDictionary *project = nil;
@@ -1975,6 +2202,47 @@ static NSDictionary *Named(NSArray *entries, NSString *name)
   return nil;
 }
 
++ (NSArray *)buildDestinationsForProject:(NSDictionary *)projectDict scheme:(NSDictionary *)scheme
+{
+  NSArray *local = [self runDestinations];
+  BOOL requiresGNUstep = [[scheme objectForKey:@"SupportsGNUstep"] boolValue];
+  if (!requiresGNUstep && ![[scheme objectForKey:@"AllowsCrossToolchain"] boolValue])
+  {
+    return local;
+  }
+  NSMutableArray *result = [NSMutableArray array];
+  for (NSDictionary *destination in local)
+    if (!requiresGNUstep || [[destination objectForKey:@"GNUstep"] boolValue])
+      [result addObject:destination];
+  NSArray *installations = [PCToolchain installations];
+  for (NSDictionary *toolchain in installations)
+  {
+    NSString *folder = [toolchain objectForKey:@"Path"];
+    NSString *name = [toolchain objectForKey:@"Name"];
+    BOOL duplicate = NO;
+    for (NSDictionary *other in installations)
+      if (other != toolchain && [[other objectForKey:@"Name"] isEqual:name]) duplicate = YES;
+    if (duplicate) name = [NSString stringWithFormat:@"%@ (%@)", name, [folder stringByAbbreviatingWithTildeInPath]];
+    BOOL updating = [PCToolchain isSettingUpAtPath:folder];
+    if (updating) name = [name stringByAppendingString:@" (Updating)"];
+    [result addObject:@{@"Name": name, @"Identifier": folder, @"Toolchain": toolchain, @"Unavailable":@(updating),
+                        @"Architecture": [toolchain objectForKey:@"CPU"],
+                        @"BuildOnly": @YES, @"GNUstep": @YES}];
+  }
+  if ([result count] == 0)
+    [result addObject:@{@"Name": @"No GNUstep Toolchain", @"Unavailable": @YES,
+                        @"GNUstep": @YES, @"BuildOnly": @YES}];
+  return result;
+}
+
+static NSDictionary *DestinationNamed(NSArray *destinations, NSString *identifier)
+{
+  for (NSDictionary *destination in destinations)
+    if ([([destination objectForKey:@"Identifier"] ?: [destination objectForKey:@"Name"]) isEqual:identifier])
+      return destination;
+  return nil;
+}
+
 static NSDictionary *SavedSelection(NSString *path)
 {
   return [[[NSUserDefaults standardUserDefaults] dictionaryForKey:PCXcodeSelectionsDefault]
@@ -1987,7 +2255,7 @@ static NSDictionary *SavedSelection(NSString *path)
   NSString     *application = [projectDict objectForKey:@"XCODE_TARGET"];
   NSArray      *schemes;
   NSArray      *configurations;
-  NSArray      *destinations = [self runDestinations];
+  NSArray      *destinations;
   NSDictionary *saved;
   NSDictionary *scheme = nil;
   NSString     *configuration;
@@ -2001,10 +2269,10 @@ static NSDictionary *SavedSelection(NSString *path)
   {
     application = [projectDict objectForKey:@"PROJECT_NAME"];
   }
-  schemes = [self schemesOfProjectAtPath:path];
-  configurations = [self configurationsOfProjectAtPath:path];
+  schemes = [self toolbarSchemesAtPath:path];
   saved = SavedSelection(path);
-  scheme = Named(schemes, [saved objectForKey:@"Scheme"]);
+  for (NSDictionary *candidate in schemes)
+    if ([SchemeKey(candidate) isEqual:[saved objectForKey:@"Scheme"]]) { scheme = candidate; break; }
 #ifdef GNUSTEP
   if (scheme == nil)
     for (NSDictionary *candidate in schemes)
@@ -2030,13 +2298,19 @@ static NSDictionary *SavedSelection(NSString *path)
   {
     scheme = [schemes firstObject];
   }
-  if (scheme == nil && application)
+  if (scheme == nil && [[self managedSchemesAtPath:path] count])
+  {
+    scheme = @{@"Name":@"No Visible Schemes", @"Targets":@[], @"Unavailable":@YES};
+  }
+  else if (scheme == nil && application)
   {
     scheme = @{@"Name": application, @"Shared": @YES, @"Implicit": @YES,
                @"Targets": @[application], @"RunTarget": application,
                @"Configurations": @{}};
   }
-  configuration = [[saved objectForKey:@"Configurations"] objectForKey:[scheme objectForKey:@"Name"]];
+  configurations = [self buildConfigurationsForScheme:scheme atPath:path];
+  NSString *key = SchemeKey(scheme);
+  configuration = key ? [[saved objectForKey:@"Configurations"] objectForKey:key] : nil;
   if (![configurations containsObject:configuration])
   {
     configuration = [[scheme objectForKey:@"Configurations"] objectForKey:@"Run"];
@@ -2046,7 +2320,15 @@ static NSDictionary *SavedSelection(NSString *path)
     configuration = [configurations containsObject:@"Debug"] || [configurations count] == 0
       ? @"Debug" : [configurations firstObject];
   }
-  destination = Named(destinations, [saved objectForKey:@"Destination"]);
+  destinations = [self buildDestinationsForProject:projectDict scheme:scheme];
+  NSString *identifier = key ? [[saved objectForKey:@"Destinations"] objectForKey:key] : nil;
+  if (identifier == nil) identifier = [saved objectForKey:@"Destination"];
+  destination = DestinationNamed(destinations, identifier);
+  if (destination == nil && [identifier isAbsolutePath])
+  {
+    destination = @{@"Name": [NSString stringWithFormat:@"%@ (Unavailable)", [identifier lastPathComponent]],
+                     @"Identifier":identifier, @"Unavailable":@YES, @"GNUstep":@YES, @"BuildOnly":@YES};
+  }
   if (destination == nil)
   {
     destination = [destinations firstObject];
@@ -2081,26 +2363,28 @@ static NSDictionary *SavedSelection(NSString *path)
   {
     [saved setObject:scheme forKey:@"Scheme"];
   }
-  if (destination)
-  {
-    [saved setObject:destination forKey:@"Destination"];
-  }
   [all setObject:saved forKey:path];
   [defaults setObject:all forKey:PCXcodeSelectionsDefault];
-  if (configuration)
+  if (configuration || destination)
   {
     current = [self buildSelectionForProject:projectDict];
-    schemeName = [[current objectForKey:@"Scheme"] objectForKey:@"Name"];
+    schemeName = SchemeKey([current objectForKey:@"Scheme"]);
     own = [[[current objectForKey:@"Scheme"] objectForKey:@"Configurations"] objectForKey:@"Run"];
-    if ([configuration isEqual:own])
+    if (configuration && [configuration isEqual:own] && schemeName)
     {
       [overrides removeObjectForKey:schemeName];
     }
-    else if (schemeName)
+    else if (configuration && schemeName)
     {
       [overrides setObject:configuration forKey:schemeName];
     }
     [saved setObject:overrides forKey:@"Configurations"];
+    if (destination && schemeName)
+    {
+      NSMutableDictionary *choices = [NSMutableDictionary dictionaryWithDictionary:[saved objectForKey:@"Destinations"]];
+      [choices setObject:destination forKey:schemeName];
+      [saved setObject:choices forKey:@"Destinations"];
+    }
     [all setObject:saved forKey:path];
     [defaults setObject:all forKey:PCXcodeSelectionsDefault];
   }
@@ -2258,12 +2542,16 @@ static NSString *XcodebuildOfDeveloperFolder(NSString *folder)
   NSString       *name = [scheme objectForKey:@"Name"];
   NSMutableArray *arguments;
 
-  if (path == nil || name == nil)
+  if (path == nil || name == nil || [[scheme objectForKey:@"Unavailable"] boolValue]
+      || [[destination objectForKey:@"Unavailable"] boolValue] || [destination objectForKey:@"Toolchain"])
   {
     return nil;
   }
-  arguments = [NSMutableArray arrayWithObjects:@"-project", path, nil];
-  if ([knownSchemes containsObject:name])
+  NSDictionary *reference = [scheme objectForKey:@"RunReference"] ?: [[scheme objectForKey:@"BuildReferences"] firstObject];
+  BOOL useScheme = ![[scheme objectForKey:@"ProjectCenter"] boolValue] && [knownSchemes containsObject:name];
+  NSString *owner = useScheme ? path : ReferenceProjectPath(reference, path);
+  arguments = [NSMutableArray arrayWithObjects:@"-project", owner, nil];
+  if (useScheme)
   {
     [arguments addObjectsFromArray:@[@"-scheme", name,
                                      @"-configuration", [selection objectForKey:@"Configuration"]]];
@@ -2276,7 +2564,7 @@ static NSString *XcodebuildOfDeveloperFolder(NSString *folder)
 
   /* Without a scheme there is no run destination: ask for its
    * architectures instead. */
-  NSString *target = [scheme objectForKey:@"RunTarget"];
+  NSString *target = [reference objectForKey:@"Name"] ?: [scheme objectForKey:@"RunTarget"];
   if (target == nil)
   {
     target = [[scheme objectForKey:@"Targets"] firstObject];
@@ -2321,16 +2609,19 @@ static NSString *XcodebuildOfDeveloperFolder(NSString *folder)
   {
     return nil;
   }
+  NSDictionary *selection = [self buildSelectionForProject:projectDict];
   return [self xcodebuildArgumentsForProject:projectDict
                                       action:action
-                                   selection:[self buildSelectionForProject:projectDict]
-                                knownSchemes:[self _xcodebuildSchemesOfProjectAtPath:path]];
+                                   selection:selection
+                                knownSchemes:[[[selection objectForKey:@"Scheme"] objectForKey:@"ProjectCenter"] boolValue]
+                                  ? @[] : [self _xcodebuildSchemesOfProjectAtPath:path]];
 }
 
 + (BOOL)canRunProject:(NSDictionary *)projectDict
 {
   NSDictionary *selection = [self buildSelectionForProject:projectDict];
 
+  if (![projectDict objectForKey:PCXcodeProjectMarker]) return YES;
   return [[selection objectForKey:@"Scheme"] objectForKey:@"RunTarget"] != nil
     && ![[[selection objectForKey:@"Destination"] objectForKey:@"BuildOnly"] boolValue];
 }
@@ -2348,19 +2639,60 @@ static NSString *XcodebuildOfDeveloperFolder(NSString *folder)
   return [[NSBundle bundleForClass:self] pathForResource:@"pc-xcode-build" ofType:@"py"];
 }
 
++ (NSString *)crossToolchainForProject:(NSDictionary *)projectDict
+{
+  return [[[[self buildSelectionForProject:projectDict] objectForKey:@"Destination"]
+           objectForKey:@"Toolchain"] objectForKey:@"Path"];
+}
+
++ (NSString *)buildScriptForProject:(NSDictionary *)projectDict
+{
+  NSString *script = [projectDict objectForKey:@"XCODE_BuildScript"];
+  if (script && [[[[self buildSelectionForProject:projectDict] objectForKey:@"Scheme"]
+                  objectForKey:@"ProjectCenter"] boolValue])
+    return nil;
+  return script;
+}
+
+static NSString *BuildDirectoryKey(NSString *value)
+{
+  NSData *data = [value dataUsingEncoding:NSUTF8StringEncoding];
+  const unsigned char *bytes = [data bytes];
+  uint64_t hash = UINT64_C(14695981039346656037);
+  for (NSUInteger i = 0; i < [data length]; i++)
+    hash = (hash ^ bytes[i]) * UINT64_C(1099511628211);
+  return [NSString stringWithFormat:@"%016llx", (unsigned long long)hash];
+}
+
++ (NSString *)crossBuildDirectoryForProject:(NSDictionary *)projectDict
+{
+  NSDictionary *selection = [self buildSelectionForProject:projectDict];
+  NSString *toolchain = [[[selection objectForKey:@"Destination"] objectForKey:@"Toolchain"] objectForKey:@"Path"];
+  if (toolchain == nil) return nil;
+  NSString *root = [[projectDict objectForKey:PCXcodeProjectMarker] stringByDeletingLastPathComponent];
+  NSString *folder = [NSString stringWithFormat:@"%@-%@", [toolchain lastPathComponent], BuildDirectoryKey(toolchain)];
+  NSString *configuration = [selection objectForKey:@"Configuration"];
+  NSString *variant = [NSString stringWithFormat:@"%@-%@", [configuration lastPathComponent],
+                        BuildDirectoryKey(configuration)];
+  return [root stringByAppendingPathComponent:[NSString stringWithFormat:@"build/ProjectCenter/Cross/%@/%@/%@",
+          folder, BuildDirectoryKey(SchemeKey([selection objectForKey:@"Scheme"])), variant]];
+}
+
 + (NSArray *)GNUstepBuildArgumentsForProject:(NSDictionary *)projectDict action:(NSString *)action
 {
   NSString *path = [projectDict objectForKey:PCXcodeProjectMarker];
   NSString *tool = [self GNUstepBuildTool];
   if (!path || !tool || ![self buildsWithGNUstepForProject:projectDict]
-      || [projectDict objectForKey:@"XCODE_BuildScript"]) return nil;
+      || [self buildScriptForProject:projectDict]) return nil;
   NSDictionary *selection = [self buildSelectionForProject:projectDict];
   NSDictionary *scheme = [selection objectForKey:@"Scheme"];
-  NSMutableArray *targets = [NSMutableArray array];
-  NSString *runTarget = [scheme objectForKey:@"RunTarget"];
-  if (runTarget) [targets addObject:runTarget];
-  for (NSString *target in [scheme objectForKey:@"Targets"])
-    if (![targets containsObject:target]) [targets addObject:target];
+  if ([[scheme objectForKey:@"Unavailable"] boolValue]
+      || [[[selection objectForKey:@"Destination"] objectForKey:@"Unavailable"] boolValue]) return nil;
+  NSMutableArray *references = [NSMutableArray array];
+  NSDictionary *runReference = [scheme objectForKey:@"RunReference"];
+  if (runReference) [references addObject:runReference];
+  for (NSDictionary *reference in [scheme objectForKey:@"BuildReferences"])
+    if (![references containsObject:reference]) [references addObject:reference];
 #ifdef _WIN32
   /* MSYS2's python, not a native one: the script runs gnustep-config, a shell
    * script, and MSYS2 hands the native compiler Windows paths. */
@@ -2370,7 +2702,20 @@ static NSString *XcodebuildOfDeveloperFolder(NSString *folder)
 #endif
   NSMutableArray *arguments = [NSMutableArray arrayWithObjects:python, PCMSYS2Path(tool),
     @"--project", PCMSYS2Path(path), @"--configuration", [selection objectForKey:@"Configuration"] ?: @"Debug", nil];
-  for (NSString *target in targets) [arguments addObjectsFromArray:@[@"--target", target]];
+  if ([references count])
+  {
+    for (NSDictionary *reference in references)
+      [arguments addObjectsFromArray:@[@"--target-reference", PCMSYS2Path(ReferenceProjectPath(reference, path)),
+                                      [reference objectForKey:@"Identifier"]]];
+  }
+  else
+  {
+    for (NSString *target in [scheme objectForKey:@"Targets"])
+      [arguments addObjectsFromArray:@[@"--target", target]];
+  }
+  NSString *buildDirectory = [self crossBuildDirectoryForProject:projectDict];
+  if (buildDirectory)
+    [arguments addObjectsFromArray:@[@"--build-dir", PCMSYS2Path(buildDirectory)]];
   NSString *theme = [self themeForProject:projectDict];
   if (theme.length) [arguments addObjectsFromArray:@[@"--theme", theme]];
   if ([action isEqual:@"describe"]) [arguments addObject:@"--describe"];
@@ -2389,7 +2734,7 @@ static NSString *XcodebuildOfDeveloperFolder(NSString *folder)
   NSString     *executable;
 
   if (path && [self buildsWithGNUstepForProject:projectDict]
-      && ![projectDict objectForKey:@"XCODE_BuildScript"])
+      && ![self buildScriptForProject:projectDict])
   {
     if (![[[self buildSelectionForProject:projectDict] objectForKey:@"Scheme"] objectForKey:@"RunTarget"]) return nil;
     NSArray *arguments = [self GNUstepBuildArgumentsForProject:projectDict action:@"describe"];
@@ -2542,7 +2887,7 @@ static BOOL IsGNUstepMakefiles(NSString *path)
 
   if (!IsGNUstepMakefiles(makefiles)) return nil;
   /* The environment GNUstep.sh sets up, as a shell that sources it has. */
-  output = RunTool(@"/bin/sh", @[@"-c", @". \"$1/GNUstep.sh\" >/dev/null 2>&1; exec /usr/bin/env",
+  output = RunTool(@"/bin/sh", @[@"-c", @". \"$1/GNUstep.sh\" >/dev/null 2>&1 && exec /usr/bin/env",
                                  @"sh", makefiles]);
   text = output ? [[[NSString alloc] initWithData:output encoding:NSUTF8StringEncoding] autorelease] : nil;
   for (NSString *line in [text componentsSeparatedByString:@"\n"])
@@ -2598,17 +2943,29 @@ static BOOL IsGNUstepMakefiles(NSString *path)
 
 + (NSDictionary *)buildEnvironmentForProject:(NSDictionary *)projectDict
 {
+  NSDictionary *environment = [self GNUstepBuildEnvironmentForProject:projectDict];
+  if (environment == nil && [self crossToolchainForProject:projectDict] != nil)
+    return nil;
+  return [self buildEnvironmentForProject:projectDict
+                          baseEnvironment:environment ?: [[NSProcessInfo processInfo] environment]];
+}
+
++ (NSDictionary *)GNUstepBuildEnvironmentForProject:(NSDictionary *)projectDict
+{
 #ifdef _WIN32
   /* The environment that GNUstep.sh's shell prints is in MSYS2's form
    * (PATH=/usr/bin:...), which MSYS2's tools don't expect from a native parent.
    * ProjectCenter is started from a console that has sourced GNUstep.sh. */
-  NSDictionary *environment = nil;
+  return nil;
 #else
-  NSDictionary *environment = [self GNUstepEnvironment];
+  NSString *toolchain = [self crossToolchainForProject:projectDict];
+  if (toolchain)
+  {
+    NSDictionary *environment = [self GNUstepEnvironmentForMakefiles:toolchain];
+    return [[environment objectForKey:@"GNUSTEP_TOOLCHAIN"] length] ? environment : nil;
+  }
+  return [self GNUstepEnvironment];
 #endif
-
-  return [self buildEnvironmentForProject:projectDict
-                          baseEnvironment:environment ?: [[NSProcessInfo processInfo] environment]];
 }
 
 + (BOOL)buildsWithGNUstepForProject:(NSDictionary *)projectDict

@@ -13,6 +13,8 @@
  */
 
 #import "PCDeploymentEditor.h"
+#import "PCToolchain.h"
+#import "PCToolchainWindowController.h"
 #import "PCDeployment.h"
 #import "PCPackageKind.h"
 #import "PCXcodeProject.h"
@@ -20,7 +22,6 @@
 
 #import <ProjectCenter/PCDefines.h>
 #import <ProjectCenter/PCProject.h>
-#import <ProjectCenter/PCProjectBuilder.h>
 #import <ProjectCenter/PCProjectWindow.h>
 
 /* The form's document view, filled from the top. */
@@ -52,10 +53,9 @@ static const CGFloat FieldSpacing = 8;
   formRows = [[NSMutableArray alloc] init];
   deployments = [[NSMutableArray alloc] init];
   [platformsTable setTarget:self];
-  /* Make Toolchain... is enabled while the builder is free. */
   [[NSNotificationCenter defaultCenter] addObserver:self
-                                           selector:@selector(_builderChanged:)
-                                               name:PCProjectBuilderDidChangeNotification
+                                           selector:@selector(_toolchainsChanged:)
+                                               name:PCToolchainsDidChangeNotification
                                              object:nil];
   /* No project nor target yet: only the note. */
   [self _fillAddButton];
@@ -105,13 +105,9 @@ static const CGFloat FieldSpacing = 8;
 - (NSDictionary *)controls { return controls; }
 - (NSButton *)makeToolchainButton { return makeToolchainButton; }
 
-- (void)_builderChanged:(NSNotification *)notification
+- (void)_toolchainsChanged:(NSNotification *)notification
 {
-  if ([[notification object] respondsToSelector:@selector(project)] && [[notification object] project] == project)
-  {
-    /* A toolchain just made becomes the default. */
-    [self _updateForm];
-  }
+  [self _updateForm];
 }
 
 - (void)makeToolchain:(id)sender
@@ -119,11 +115,9 @@ static const CGFloat FieldSpacing = 8;
   NSInteger index = [self selectedIndex];
 
   if (index < 0 || index >= (NSInteger)[deployments count]) return;
-  [[project projectBuilder] performMakeToolchainForDeployment:[deployments objectAtIndex:index]];
-  if ([[project projectBuilder] isMakingToolchain])
-  {
-    [[project projectWindow] showProjectBuild:self];
-  }
+  PCDeployment *deployment = [deployments objectAtIndex:index];
+  [[PCToolchainWindowController sharedController] showToolchainsAtPath:
+    [deployment valueForSetting:PCDeploymentSettingToolchain project:[project projectDict]]];
 }
 
 - (BOOL)_isGNUstepTarget
@@ -371,7 +365,7 @@ static const CGFloat FieldSpacing = 8;
 }
 
 /* The control of a field; -_sizeForm places it. */
-- (id)_controlForField:(PCDeploymentField *)field kind:(PCPackageKind *)kind
+- (id)_controlForField:(PCDeploymentField *)field
 {
   id control;
 
@@ -381,15 +375,6 @@ static const CGFloat FieldSpacing = 8;
     case PCDeploymentFieldChoice:
       /* The Theme menu is filled with the installed themes by -_updateForm. */
       control = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
-      if ([[field setting] isEqual:PCDeploymentSettingPackageFormat])
-      {
-        /* The kinds of the same system. */
-        for (PCPackageKind *other in [PCPackageKind kindsForOperatingSystem:[kind operatingSystem]])
-        {
-          [control addItemWithTitle:[other title]];
-          [[control lastItem] setRepresentedObject:[other format]];
-        }
-      }
       for (PCDeploymentChoice *choice in [field choices])
       {
         [control addItemWithTitle:[choice title]];
@@ -412,19 +397,17 @@ static const CGFloat FieldSpacing = 8;
   }
 }
 
-/* Make Toolchain..., next to the Toolchain field. */
+/* Open the application-wide catalog from the Archive Target field. */
 - (NSButton *)_makeToolchainButton
 {
   NSButton *button = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
 
   [button setButtonType:NSButtonTypeMomentaryPushIn];
   [button setBezelStyle:NSBezelStylePush];
-  [button setTitle:@"Make Toolchain…"];
+  [button setTitle:@"Toolchains…"];
   [button setTarget:self];
   [button setAction:@selector(makeToolchain:)];
-  [button setToolTip:@"Makes a GNUstep cross toolchain for this platform in "
-          @"~/gnustep-toolchains (make-toolchain.sh): Debian's or Fedora's packages and "
-          @"GNUstep built for them, without Docker."];
+  [button setToolTip:@"Open the shared toolchain manager."];
   return button;
 }
 
@@ -466,7 +449,9 @@ static const CGFloat FieldSpacing = 8;
     [self _addSectionTitle:[section title]];
     for (PCDeploymentField *field in [section fields])
     {
-      id          control = [self _controlForField:field kind:[deployment kind]];
+      /* Kept in the model for existing projects and Archive scripts. */
+      if ([[field setting] isEqual:PCDeploymentSettingToolchain]) continue;
+      id          control = [self _controlForField:field];
       NSTextField *label = [self _labelWithTitle:[field title]];
       NSString    *help = [field help];
 
@@ -476,7 +461,7 @@ static const CGFloat FieldSpacing = 8;
       [controls setObject:control forKey:[field setting]];
       [label setToolTip:help];
       [form addSubview:label];
-      if ([[field setting] isEqual:PCDeploymentSettingToolchain])
+      if ([[field setting] isEqual:PCDeploymentSettingPackageFormat])
       {
         makeToolchainButton = [self _makeToolchainButton];
         [form addSubview:makeToolchainButton];
@@ -492,6 +477,59 @@ static const CGFloat FieldSpacing = 8;
   [self _sizeForm];
   [[formScroll contentView] scrollToPoint:NSZeroPoint];
   [formScroll reflectScrolledClipView:[formScroll contentView]];
+}
+
+static NSMenuItem *AddArchiveTarget(NSPopUpButton *popUp, NSString *title, PCPackageFormat format, NSString *folder)
+{
+  [popUp addItemWithTitle:title];
+  NSMenuItem *item = [popUp lastItem];
+  [item setRepresentedObject:@{@"Format":format, @"Toolchain":folder}];
+  if ([folder length]) [item setToolTip:folder];
+  return item;
+}
+
+- (void)_fillArchiveTargets:(NSPopUpButton *)popUp deployment:(PCDeployment *)deployment
+{
+  NSArray *toolchains = [PCToolchain installations];
+  PCPackageFormat currentFormat = [deployment format];
+  NSString *ownFolder = [deployment ownValueForSetting:PCDeploymentSettingToolchain];
+  NSString *selectedPath = [[[ownFolder stringByExpandingTildeInPath] stringByStandardizingPath]
+                             stringByResolvingSymlinksInPath];
+  NSMenuItem *selected = nil;
+
+  [popUp removeAllItems];
+  for (PCPackageKind *kind in [PCPackageKind kindsForOperatingSystem:[[deployment kind] operatingSystem]])
+  {
+    PCPackageFormat format = [kind format];
+    BOOL current = [format isEqual:currentFormat];
+    if (!current && [[self _formats] containsObject:format]) continue;
+
+    NSString *extension = [[[kind summary] componentsSeparatedByString:@" "] firstObject];
+    if ([popUp numberOfItems]) [[popUp menu] addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *automatic = AddArchiveTarget(popUp,
+      [NSString stringWithFormat:@"%@ (%@) — Automatic", [kind title], extension], format, @"");
+    if (current && ![ownFolder length]) selected = automatic;
+
+    for (NSDictionary *installation in toolchains)
+    {
+      if (![kind acceptsToolchainDistribution:[installation objectForKey:@"Distribution"]]) continue;
+      NSString *path = [installation objectForKey:@"Path"];
+      NSString *title = [NSString stringWithFormat:@"%@ (%@)", [installation objectForKey:@"Name"], extension];
+      if ([popUp indexOfItemWithTitle:title] >= 0)
+        title = [NSString stringWithFormat:@"%@ — %@", title, [path stringByAbbreviatingWithTildeInPath]];
+      NSMenuItem *item = AddArchiveTarget(popUp, title, format, path);
+      if (current && [path isEqual:selectedPath]) selected = item;
+    }
+
+    /* A manually configured path stays selected even on another machine. */
+    if (current && selected == nil && [ownFolder length])
+      selected = AddArchiveTarget(popUp, [NSString stringWithFormat:@"%@ (%@) — %@",
+                                   [kind title], extension, [ownFolder lastPathComponent]], format, ownFolder);
+  }
+  [[popUp menu] addItem:[NSMenuItem separatorItem]];
+  [popUp addItemWithTitle:@"Other Toolchain Folder…"];
+  [[popUp lastItem] setRepresentedObject:[NSNull null]];
+  if (selected) [popUp selectItem:selected];
 }
 
 /* Application Default (empty: no theme), then the themes the deployment's
@@ -538,7 +576,11 @@ static const CGFloat FieldSpacing = 8;
     NSString *value = [setting isEqual:PCDeploymentSettingPackageFormat] ? [deployment format]
                     : [deployment valueForSetting:setting project:projectDict];
 
-    if ([setting isEqual:PCDeploymentSettingTheme] && [control isKindOfClass:[NSPopUpButton class]])
+    if ([setting isEqual:PCDeploymentSettingPackageFormat])
+    {
+      [self _fillArchiveTargets:control deployment:deployment];
+    }
+    else if ([setting isEqual:PCDeploymentSettingTheme] && [control isKindOfClass:[NSPopUpButton class]])
     {
       [self _fillThemePopUp:control selected:value deployment:deployment];
     }
@@ -563,13 +605,7 @@ static const CGFloat FieldSpacing = 8;
   }
   if (makeToolchainButton)
   {
-    PCProjectBuilder *builder = [project projectBuilder];
-
-    /* Also while Build is Container: a deployment whose Build is the
-     * default builds with the toolchain once it is made. */
-    [makeToolchainButton setEnabled:deployment != nil
-     && [deployment makeToolchainArgumentsForProject:projectDict] != nil
-     && ![builder isBuilding] && ![builder isCleaning]];
+    [makeToolchainButton setEnabled:deployment != nil];
   }
 
   if (deployment == nil)
@@ -693,13 +729,57 @@ static const CGFloat FieldSpacing = 8;
   [self _textChanged:[notification object]];
 }
 
+- (void)_selectArchiveTarget:(id)choice
+{
+  PCDeployment *deployment = [self _deploymentAtIndex:[self selectedIndex]];
+  PCPackageFormat format;
+  NSString *folder;
+  NSString *error = nil;
+
+  if (choice == nil || deployment == nil) return;
+  if (choice == [NSNull null])
+  {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    [panel setCanChooseFiles:NO];
+    [panel setCanChooseDirectories:YES];
+    [panel setMessage:@"Choose the folder containing the toolchain's GNUstep.sh."];
+    if ([panel runModal] != NSModalResponseOK)
+    {
+      [self _updateForm];
+      return;
+    }
+    format = [deployment format];
+    folder = [[[panel URLs] firstObject] path];
+  }
+  else
+  {
+    format = [choice objectForKey:@"Format"];
+    folder = [choice objectForKey:@"Toolchain"];
+  }
+  BOOL saved = [PCDeployment selectArchiveTargetForDeployment:deployment format:format toolchain:folder
+                                  target:target projectAtPath:[self _projectPath] error:&error];
+  if (saved)
+  {
+    ASSIGN(target, [target reloadedFromProjectAtPath:[self _projectPath]]);
+    [self reload];
+  }
+  else
+  {
+    [self _updateForm];
+  }
+  [self _succeeded:saved error:error];
+}
+
 - (void)_choiceChanged:(id)sender
 {
   PCDeploymentSetting setting = [self _settingOfControl:sender];
 
   if (setting && [self selectedIndex] >= 0)
   {
-    [self setValue:[[sender selectedItem] representedObject] forSetting:setting
+    id choice = [[sender selectedItem] representedObject];
+    if ([setting isEqual:PCDeploymentSettingPackageFormat])
+      [self _selectArchiveTarget:choice];
+    else [self setValue:choice forSetting:setting
 ofDeploymentAtIndex:[self selectedIndex]];
   }
 }

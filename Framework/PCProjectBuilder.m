@@ -39,6 +39,7 @@
 #import <ProjectCenter/PCProjectBuilderOptions.h>
 #import "PCXcodeProject.h"
 #import "PCDeployment.h"
+#import "PCToolchain.h"
 
 #import <ProjectCenter/PCProjectEditor.h>
 #import <Protocols/CodeEditor.h>
@@ -152,7 +153,11 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   RELEASE(buildArgs);
   RELEASE(archiveScript);
   RELEASE(archiveFolder);
-  RELEASE(toolchainArguments);
+  if (buildToolchain) [PCToolchain endBuildAtPath:buildToolchain];
+  for (NSString *folder in archiveToolchains) [PCToolchain endBuildAtPath:folder];
+  RELEASE(buildToolchain);
+  RELEASE(toolchainEnvironment);
+  RELEASE(archiveToolchains);
   RELEASE(buildOptions);
 
   RELEASE(successSound);
@@ -178,7 +183,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
 - (void)_updateBuildControls {
 	if (_isBuilding) {
 		SetBuildControl(buildButton, @"stop.fill", NSImageNameStopProgressTemplate,
-			_isMakingToolchain ? @"Stop Making Toolchain" : _isArchiving ? @"Stop Archive" : @"Stop Build");
+			_isArchiving ? @"Stop Archive" : @"Stop Build");
 	}
 	else {
 		SetBuildControl(buildButton, @"hammer", @"GSBuildTemplate", @"Build");
@@ -292,7 +297,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
 #else
   NSDictionary *projectDict = [project projectDict];
 
-  if ([projectDict objectForKey:@"XCODE_BuildScript"] != nil
+  if ([PCXcodeProject buildScriptForProject:projectDict] != nil
       || [PCXcodeProject buildsWithGNUstepForProject:projectDict])
   {
     return nil;
@@ -559,65 +564,6 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   return _isArchiving;
 }
 
-- (BOOL)isMakingToolchain
-{
-  return _isMakingToolchain;
-}
-
-- (void)performMakeToolchainForDeployment:(PCDeployment *)deployment
-{
-  NSDictionary *projectDict = [project projectDict];
-  NSArray      *arguments;
-  NSString     *folder;
-
-  if (_isBuilding || _isCleaning) return;
-  arguments = [deployment makeToolchainArgumentsForProject:projectDict];
-  if (arguments == nil)
-  {
-    PCRunAlert(@"Make Toolchain", @"ProjectCenter makes cross toolchains for Debian packages, "
-                    @"RPMs and Linux tarballs, on arm64 and amd64.", @"OK", nil, nil);
-    return;
-  }
-  folder = [arguments lastObject];
-  if (PCRunAlert(@"Make Toolchain",
-                      @"Make the cross toolchain for %@ in %@?\n\nIt downloads the distribution's "
-                      @"packages (about 110 MB for Debian, 155 MB for Fedora) and builds GNUstep, "
-                      @"libdispatch and GTK4Native for it, which takes a while. The git checkouts in "
-                      @"the GNUstep sources are fetched and fast-forwarded first, except those with "
-                      @"local changes. It needs LLVM, lld, GNU "
-                      @"make, CMake, pkgconf, and dpkg for Debian or rpm for Fedora (brew install llvm "
-                      @"lld make cmake pkgconf dpkg rpm). The build log shows its steps.%@",
-                      @"Make Toolchain", @"Cancel", nil,
-                      [deployment name], folder,
-                      ![arguments containsObject:@"--swift"] ? @""
-                      : [arguments containsObject:@"--no-swift-objc-interop"]
-                      ? @"\n\nWith stock Swift (GNUstepSwiftObjCInterop is NO): Xcode's Swift compiler, "
-                        @"with swift.org's Linux runtime of its version, downloaded once (about 1.1 GB, "
-                        @"checked with gpg: brew install gnupg)."
-                      : @"\n\nWith Swift for GNUstep: the compiler and Linux runtime of the GNUstep Swift "
-                        @"toolchain, downloaded once from holzgestalt/gnustep-swift-toolchain, and GNUstep "
-                        @"built on the libobjc2 it needs.")
-      != NSAlertFirstButtonReturn)
-  {
-    return;
-  }
-  ASSIGN(toolchainArguments, arguments);
-  DESTROY(archiveFolder);
-  currentEL = ELNone;
-  lastEL = ELNone;
-  nextEL = ELNone;
-  lastIndentString = @"";
-  [self _setTargetDescription:[folder lastPathComponent]];
-  buildStatus = @"Making toolchain…";
-  [buildStatusTarget setString:@"Make Toolchain"];
-  [buildButton setState:NSControlStateValueOn];
-  [cleanButton setEnabled:NO];
-  _isBuilding = YES;
-  _isArchiving = YES;
-  _isMakingToolchain = YES;
-  [self build:self];
-}
-
 - (NSArray *)buildArguments
 {
   NSDictionary   *projectDict = [project projectDict];
@@ -873,15 +819,34 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     return;
   }
 
+  NSMutableArray *reserved = [NSMutableArray array];
+  for (PCDeployment *deployment in ready)
+  {
+    if (![[deployment buildMethodForProject:projectDict] isEqual:PCBuildMethodToolchain]) continue;
+    NSString *toolchain = [[deployment valueForSetting:PCDeploymentSettingToolchain project:projectDict]
+                            stringByExpandingTildeInPath];
+    if ([reserved containsObject:toolchain]) continue;
+    if (![PCToolchain beginBuildAtPath:toolchain])
+    {
+      for (NSString *used in reserved) [PCToolchain endBuildAtPath:used];
+      PCRunAlert(@"Archive", @"%@ is being set up. Start Archive when it is ready.",
+                 @"Close", nil, nil, [toolchain lastPathComponent]);
+      return;
+    }
+    [reserved addObject:toolchain];
+  }
+
   folder = [PCDeployment archiveFolderForProject:projectDict];
   script = [PCDeployment writeArchiveScriptsForProject:projectDict deployments:ready folder:folder
                                               makeTool:buildTool error:&error];
   if (script == nil)
   {
+    for (NSString *used in reserved) [PCToolchain endBuildAtPath:used];
     PCRunAlert(@"Archive", @"%@", @"OK", nil, nil, error);
     return;
   }
   ASSIGN(archiveScript, script);
+  ASSIGN(archiveToolchains, reserved);
   ASSIGN(archiveFolder, folder);
   currentEL = ELNone;
   lastEL = ELNone;
@@ -964,7 +929,11 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   }
 
   _isArchiving = NO;
-  _isMakingToolchain = NO;
+  if (buildToolchain) [PCToolchain endBuildAtPath:buildToolchain];
+  for (NSString *folder in archiveToolchains) [PCToolchain endBuildAtPath:folder];
+  DESTROY(buildToolchain);
+  DESTROY(toolchainEnvironment);
+  DESTROY(archiveToolchains);
 	[self _updateBuildControls];
   [buildArgs removeAllObjects];
   [buildStatusTarget setString:@"Default"];
@@ -987,8 +956,34 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   NSInteger             ret;
 
   NSDictionary *metadata = [project projectDict];
+  NSDictionary *selection = [PCXcodeProject buildSelectionForProject:metadata];
+  if ([[[selection objectForKey:@"Destination"] objectForKey:@"Unavailable"] boolValue]
+      || [[[selection objectForKey:@"Scheme"] objectForKey:@"Unavailable"] boolValue])
+  {
+    PCRunAlert(@"Project Build", @"Choose an available scheme and destination in the toolbar.",
+               @"Close", nil, nil);
+    return NO;
+  }
+  NSString *toolchain = [PCXcodeProject crossToolchainForProject:metadata];
+  if (toolchain)
+  {
+    if (![PCToolchain beginBuildAtPath:toolchain])
+    {
+      PCRunAlert(@"Project Build", @"%@ is being set up. Start the build when it is ready.",
+                 @"Close", nil, nil, [toolchain lastPathComponent]);
+      return NO;
+    }
+    ASSIGN(buildToolchain, toolchain);
+    ASSIGN(toolchainEnvironment, [PCXcodeProject buildEnvironmentForProject:metadata]);
+    if (toolchainEnvironment == nil)
+    {
+      PCRunAlert(@"Project Build", @"Could not load the GNUstep environment in %@.",
+                 @"Close", nil, nil, toolchain);
+      return NO;
+    }
+  }
 #ifndef GNUSTEP
-  if ([PCXcodeProject buildsWithGNUstepForProject:metadata] && [PCXcodeProject GNUstepEnvironment] == nil)
+  if (buildToolchain == nil && [PCXcodeProject buildsWithGNUstepForProject:metadata] && [PCXcodeProject GNUstepEnvironment] == nil)
   {
     if ([PCXcodeProject GNUstepMakefiles] == nil)
     {
@@ -1008,7 +1003,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   }
 #endif
   if ([metadata objectForKey:@"XCODE_PROJECT_PATH"] &&
-      ![metadata objectForKey:@"XCODE_BuildScript"] &&
+      ![PCXcodeProject buildScriptForProject:metadata] &&
       [self _xcodebuildArgumentsForAction:@"build"] == nil &&
       [PCXcodeProject GNUstepBuildArgumentsForProject:metadata action:@"build"] == nil)
   {
@@ -1127,18 +1122,14 @@ static NSString *IssueFile(NSString *path, NSString *folder)
                             object:nil];
 
   makeTask = [[NSTask alloc] init];
-  NSString *script = [[project projectDict] objectForKey:@"XCODE_BuildScript"];
+  NSString *script = [PCXcodeProject buildScriptForProject:[project projectDict]];
   NSArray  *xcodebuildArgs = _isArchiving ? nil : [self _xcodebuildArgumentsForAction:
                               _isCleaning ? @"clean" : @"build"];
   NSArray *nativeArgs = _isArchiving ? nil
     : [PCXcodeProject GNUstepBuildArgumentsForProject:[project projectDict]
         action:_isCleaning ? @"clean" : @"build"];
   _usesXcodebuild = (xcodebuildArgs != nil) && !_isArchiving;
-  if (_isMakingToolchain)
-  {
-    [makeTask setArguments:toolchainArguments];
-  }
-  else if (_isArchiving)
+  if (_isArchiving)
   {
     [makeTask setArguments:[NSArray arrayWithObject:archiveScript]];
   }
@@ -1158,6 +1149,9 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   {
     NSMutableArray *arguments = [NSMutableArray arrayWithObject:script];
     [arguments addObjectsFromArray:buildArgs];
+    if (buildToolchain)
+      [arguments addObject:[@"GNUSTEP_BUILD_DIR=" stringByAppendingString:
+                            [PCXcodeProject crossBuildDirectoryForProject:[project projectDict]]]];
     [makeTask setArguments:arguments];
   }
   else [makeTask setArguments:buildArgs];
@@ -1165,7 +1159,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
    * Archive's scripts set up their own. */
   if (!_usesXcodebuild && !_isArchiving)
   {
-    [makeTask setEnvironment:[PCXcodeProject buildEnvironmentForProject:[project projectDict]]];
+    [makeTask setEnvironment:toolchainEnvironment ?: [PCXcodeProject buildEnvironmentForProject:[project projectDict]]];
   }
   [makeTask setCurrentDirectoryPath:[project projectPath]];
   [makeTask setLaunchPath:PCLaunchPath(_isArchiving ? @"/bin/sh"
@@ -1255,7 +1249,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   RELEASE(stdOutPipe);
   RELEASE(stdErrorPipe);
 
-	if (_isArchiving && !_isMakingToolchain && status == 0) {
+	if (_isArchiving && status == 0) {
 		NSURL *archiveURL = [NSURL fileURLWithPath:archiveFolder isDirectory:YES];
 		NSArray *files = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:archiveURL
 			includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:NULL];
@@ -1274,20 +1268,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
 	statusString = buildResult;
 	logString = [NSString stringWithFormat:@"=== %@ ===", buildResult];
 	[self logBuildString:logString newLine:YES];
-	if (_isMakingToolchain) {
-		if (!buildSucceeded) {
-			statusString = [NSString stringWithFormat:@"Make Toolchain failed (exit status %d).", status];
-			NSArray *lines = [[logOutput string] componentsSeparatedByString:@"\n"];
-			for (NSString *line in [lines reverseObjectEnumerator]) {
-				if ([line hasPrefix:@"error: "]) {
-					statusString = [line substringFromIndex:[@"error: " length]];
-					break;
-				}
-			}
-			[[project projectWindow] showProjectBuild:self];
-		}
-	}
-	else if (_isArchiving) {
+	if (_isArchiving) {
 		if (buildSucceeded) {
 			[[NSWorkspace sharedWorkspace] selectFile:archiveFolder inFileViewerRootedAtPath:@""];
 		}

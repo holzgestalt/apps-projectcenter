@@ -181,6 +181,50 @@ NSInteger PCRunAlert(NSString *title, NSString *format,
   return result;
 }
 
+BOOL PCRunFormPanel(NSString *title, NSString *message, NSView *form, NSString *confirmTitle)
+{
+  NSSize size = [form frame].size;
+  CGFloat width = MAX(290, size.width);
+  CGFloat height = 68 + size.height + (message.length ? 44 : 0);
+  NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width + 32, height)
+      styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+  [panel setTitle:title];
+  [panel setReleasedWhenClosed:NO];
+  NSView *content = [panel contentView];
+
+  if ([message length])
+  {
+    NSTextField *label = [NSTextField labelWithString:message];
+    [label setFrame:NSMakeRect(16, 51 + size.height, width, 42)];
+    [[label cell] setWraps:YES];
+    [content addSubview:label];
+  }
+  [form setFrameOrigin:NSMakePoint(16, 51)];
+  [content addSubview:form];
+  if ([form acceptsFirstResponder]) [panel setInitialFirstResponder:form];
+
+  NSButton *accept = [[[NSButton alloc] initWithFrame:NSMakeRect(width - 124, 12, 140, 27)] autorelease];
+  [accept setTitle:confirmTitle];
+  [accept setBezelStyle:NSBezelStyleRounded];
+  [accept setKeyEquivalent:@"\r"];
+  [accept setTarget:NSApp];
+  [accept setAction:@selector(stopModal)];
+  [content addSubview:accept];
+  NSButton *cancel = [[[NSButton alloc] initWithFrame:NSMakeRect(width - 211, 12, 82, 27)] autorelease];
+  [cancel setTitle:@"Cancel"];
+  [cancel setBezelStyle:NSBezelStyleRounded];
+  [cancel setKeyEquivalent:@"\e"];
+  [cancel setTarget:NSApp];
+  [cancel setAction:@selector(abortModal)];
+  [content addSubview:cancel];
+  [panel center];
+  BOOL accepted = [NSApp runModalForWindow:panel] == NSModalResponseStop;
+  [panel orderOut:nil];
+  [form removeFromSuperview];
+  [panel release];
+  return accepted;
+}
+
 BOOL PCLoadNib(NSString *name, id owner)
 {
   NSBundle *bundle = [NSBundle bundleForClass:[owner class]];

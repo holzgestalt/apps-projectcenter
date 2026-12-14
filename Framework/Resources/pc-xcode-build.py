@@ -480,6 +480,19 @@ def output(command):
     return subprocess.check_output(list(map(str, command)), text=True).strip()
 
 
+def path_in_build_environment(value):
+    """Translate a target path from pkg-config to the host's sysroot path."""
+    path = Path(value)
+    sysroot = os.environ.get('GNUSTEP_SYSROOT')
+    if sysroot and path.is_absolute():
+        root = Path(sysroot)
+        if not path.is_relative_to(root):
+            candidate = root.joinpath(*path.parts[1:])
+            if candidate.exists():
+                return candidate
+    return path
+
+
 def link_corebase(libs, folders):
     """Links gnustep-corebase where GNUstep's libraries have it. As on macOS,
     where Foundation brings CoreFoundation along, GNUstep's Foundation.h
@@ -597,6 +610,8 @@ class Project:
 
 
 FRAMEWORK_TYPES = ('com.apple.product-type.framework', 'com.apple.product-type.framework.static')
+LIBRARY_TYPES = (*FRAMEWORK_TYPES, 'com.apple.product-type.library.static',
+                 'com.apple.product-type.library.dynamic')
 
 
 class Build:
@@ -620,7 +635,7 @@ class Build:
                 self.theme_package = None
         module = output(['pkg-config', '--variable=xcode_sdk', self.theme_package]) if self.theme_package else ''
         if module:
-            spec = importlib.util.spec_from_file_location('theme_sdk', module)
+            spec = importlib.util.spec_from_file_location('theme_sdk', path_in_build_environment(module))
             self.sdk = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(self.sdk)
         self.replacements = getattr(self.sdk, 'REPLACED_FRAMEWORKS', {})
@@ -630,12 +645,24 @@ class Build:
         self.requirements = {}
         self.load(args.project)
         self.root = self.projects[args.project.resolve()]
-        names = args.target or [self.choose_target()]
         self.build_dir = (args.build_dir or self.root.root / 'build/ProjectCenter' / args.configuration).resolve()
-        for name in names:
-            self.visit(self.root, self.root.targets[name])
-        self.selected = (self.root, self.root.targets[names[0]])
-        selected_settings = self.root.settings(self.selected[1])
+        self.selected_targets = []
+        if args.target_reference:
+            for path, identifier in args.target_reference:
+                project = self.load(posix_path(Path(path)))
+                ref = identifier if identifier in project.targets.values() else project.targets.get(identifier)
+                if ref is None:
+                    raise ValueError(f'Target {identifier} is missing from {project.path}')
+                target = (project, ref)
+                if target not in self.selected_targets:
+                    self.selected_targets.append(target)
+        else:
+            self.selected_targets = [(self.root, self.root.targets[name])
+                                     for name in args.target or [self.choose_target()]]
+        for project, ref in self.selected_targets:
+            self.visit(project, ref)
+        self.selected = self.selected_targets[0]
+        selected_settings = self.selected[0].settings(self.selected[1])
         self.option_flags = [flag for key, flags in GNUSTEP_OPTIONS.items()
                              if str(selected_settings.get(key, '')).upper() == 'YES' for flag in flags]
         self.commands = []
@@ -726,8 +753,7 @@ class Build:
         suffix = hashlib.sha256(str(project.path).encode()).hexdigest()[:8]
         return self.build_dir / (self.name(project, ref) + '-' + suffix)
 
-    def executable(self):
-        project, ref = self.selected
+    def product_path(self, project, ref):
         name = self.name(project, ref)
         kind = project.objects[ref]['productType']
         suffix = '.exe' if WINDOWS else ''
@@ -735,10 +761,10 @@ class Build:
             return self.build_dir / (name + '.app') / (name + suffix)
         if kind == 'com.apple.product-type.tool':
             return self.build_dir / (name + suffix)
-        return self.directory(project, ref) / ('lib' + name + '.a')
+        return self.directory(project, ref) / 'Products' / ('lib' + name + '.a')
 
     def describe(self):
-        return dict(executable=native_path(self.executable()), build_directory=native_path(self.build_dir),
+        return dict(executable=native_path(self.product_path(*self.selected)), build_directory=native_path(self.build_dir),
                     targets=[dict(project=native_path(p.path), target=p.objects[r]['name'],
                                   sources=[native_path(p.paths[f]) for f, _ in p.files(r, 'PBXSourcesBuildPhase')])
                              for p, r in self.ordered])
@@ -820,7 +846,7 @@ class Build:
         common += self.option_flags
         common += ['-O' + str(settings.get('GCC_OPTIMIZATION_LEVEL', '0'))]
         entries = [(project.paths[fileid], flags) for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
-        if (project, ref) == self.selected and self.sdk:
+        if (project, ref) in self.selected_targets and self.sdk:
             entries += [(Path(source), {'COMPILER_FLAGS': '-fobjc-arc'}) for source in self.sdk.SOURCES]
         headers = [p for q in self.projects.values() for p in q.paths.values() if p.suffix in ('.h', '.pch', '.xcconfig') and p.is_file()]
         headers += [Path(__file__)]
@@ -895,7 +921,7 @@ class Build:
             # snippet lines that repeat them.
             command = [swiftc, '-whole-module-optimization', '-module-name', module_name,
                        '-module-cache-path', str(directory / 'SwiftModuleCache'), '-diagnostic-style=llvm']
-            if (project, ref) != self.selected or all(source.name != 'main.swift' for source in swift_sources):
+            if (project, ref) not in self.selected_targets or all(source.name != 'main.swift' for source in swift_sources):
                 command.append('-parse-as-library')
             if settings.get('SWIFT_VERSION'):
                 command += ['-swift-version', str(settings['SWIFT_VERSION']).split('.')[0]]
@@ -1043,7 +1069,7 @@ class Build:
         tool_archives = [archives[target] for target in self.closure(tool) if target in archives]
         archive_flags = ['-Wl,--whole-archive', *map(str, tool_archives), '-Wl,--no-whole-archive'] if tool_archives else []
         libs = words(output(['gnustep-config', '--base-libs']))
-        folders = [Path(flag[2:]) for flag in libs if flag.startswith('-L')]
+        folders = [path_in_build_environment(flag[2:]) for flag in libs if flag.startswith('-L')]
         if '-ldispatch' not in libs and any((folder / lib).exists() for folder in folders for lib in ('libdispatch.so', 'libdispatch.a')):
             libs.append('-ldispatch')
         link_corebase(libs, folders)
@@ -1057,6 +1083,19 @@ class Build:
             signature.write_text(key)
         shutil.copy2(executable, destination / executable.name)
 
+    def archive_objects(self, archive, members):
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        command = [os.environ.get('AR', 'ar'), 'rcs', str(archive), *map(str, members)]
+        signature = archive.with_suffix('.command')
+        key = shlex.join(command)
+        if (not archive.exists() or not signature.exists() or signature.read_text() != key
+                or any(obj.stat().st_mtime_ns > archive.stat().st_mtime_ns for obj in members)):
+            temporary = archive.with_suffix('.tmp.a')
+            temporary.unlink(missing_ok=True)
+            subprocess.run([*command[:2], str(temporary), *command[3:]], check=True)
+            temporary.replace(archive)
+            signature.write_text(key)
+
     def build(self):
         include = self.prepare_headers()
         target_objects = {(p, r): self.compile_target(p, r, include) for p, r in self.ordered}
@@ -1067,29 +1106,38 @@ class Build:
             list(pool.map(self.compile_one, [entry for entry in self.commands if entry not in swift]))
         archives = {}
         for project, ref in self.ordered:
-            if (project, ref) == self.selected or self.is_tool(project, ref):
+            if self.is_tool(project, ref):
                 continue
             members = [obj for obj in target_objects[project, ref] if obj not in self.swift_objects]
             if not members:
                 continue
             archive = self.directory(project, ref) / ('lib' + self.name(project, ref) + '.a')
-            archive_command = ['ar', 'rcs', str(archive), *map(str, members)]
-            signature = archive.with_suffix('.command')
-            key = shlex.join(archive_command)
-            if not archive.exists() or not signature.exists() or signature.read_text() != key or any(o.stat().st_mtime_ns > archive.stat().st_mtime_ns for o in members):
-                archive.unlink(missing_ok=True)
-                subprocess.run(archive_command, check=True)
-                signature.write_text(key)
+            if not any((project, ref) in self.requirements.get(target, []) for target in self.ordered):
+                continue
+            self.archive_objects(archive, members)
             archives[project, ref] = archive
-        project, ref = self.selected
+        for project, ref in self.selected_targets:
+            kind = project.objects[ref].get('productType')
+            if kind in LIBRARY_TYPES:
+                archive = self.product_path(project, ref)
+                self.archive_objects(archive, target_objects[project, ref])
+                print(archive, flush=True)
+            elif kind in ('com.apple.product-type.application', 'com.apple.product-type.tool'):
+                self.link_product(project, ref, target_objects, archives)
+            else:
+                raise ValueError(f'{project.objects[ref]["name"]}: unsupported build product {kind}')
+
+    def link_product(self, project, ref, target_objects, archives):
         settings = project.settings(ref)
-        executable = self.executable()
+        executable = self.product_path(project, ref)
         executable.parent.mkdir(parents=True, exist_ok=True)
         resources = executable.parent / 'Resources' if executable.parent.suffix == '.app' else self.build_dir / 'Resources'
         if resources.exists():
             shutil.rmtree(resources)
         resources.mkdir(parents=True)
-        for p, r in self.ordered:
+        product = (project, ref)
+        app_targets = self.closure(product)
+        for p, r in app_targets:
             self.resources(p, r, resources)
         if self.sdk:
             self.sdk.prepare_resources(resources)
@@ -1131,7 +1179,7 @@ class Build:
         # Cocoa code calls GCD (dispatch_once, dispatch_async) without
         # linking anything, as libSystem holds it. gnustep-config doesn't
         # list libdispatch, so link it wherever GNUstep's libraries have it.
-        folders = [Path(flag[2:]) for flag in libs if flag.startswith('-L')]
+        folders = [path_in_build_environment(flag[2:]) for flag in libs if flag.startswith('-L')]
         if '-ldispatch' not in libs and any((folder / name).exists() for folder in folders for name in ('libdispatch.so', 'libdispatch.a')):
             libs.append('-ldispatch')
         link_corebase(libs, folders)
@@ -1142,16 +1190,16 @@ class Build:
             libs.append('-lopal')
         if self.sdk:
             libs += self.sdk.link_flags()
-        app_targets = self.closure(self.selected)
         self.external_libraries(app_targets, libs)
-        tools = [target for target in app_targets if target != self.selected and self.is_tool(*target)]
+        tools = [target for target in app_targets if target != product and self.is_tool(*target)]
         for tool in tools:
             self.link_tool(tool, target_objects, archives, executable.parent)
-        archives = [archives[target] for target in app_targets if target in archives]
-        objects = list(target_objects[self.selected])
-        objects += sorted(self.swift_objects.difference(objects))
+        archives = [archives[target] for target in app_targets if target != product and target in archives]
+        objects = list(target_objects[product])
+        swift_inputs = {obj for target in app_targets for obj in target_objects[target] if obj in self.swift_objects}
+        objects += sorted(swift_inputs.difference(objects))
         archive_flags = ['-Wl,--whole-archive', *map(str, archives), '-Wl,--no-whole-archive'] if archives else []
-        if self.swift_objects:
+        if swift_inputs:
             swiftc = os.environ.get('SWIFTC') or shutil.which('swiftc')
             command = [swiftc, *map(str, objects), '-o', str(executable)]
             for flag in [*archive_flags, *libs, '-lstdc++']:
@@ -1162,7 +1210,8 @@ class Build:
         signature = self.build_dir / (name + '.link-command')
         inputs = [*objects, *archives]
         if self.theme_package:
-            inputs += [Path(p) for p in words(output(['pkg-config', '--variable=archives', self.theme_package]))]
+            inputs += [path_in_build_environment(p)
+                       for p in words(output(['pkg-config', '--variable=archives', self.theme_package]))]
         key = shlex.join(command)
         if not executable.exists() or not signature.exists() or signature.read_text() != key or any(p.stat().st_mtime_ns > executable.stat().st_mtime_ns for p in inputs):
             subprocess.run(command, check=True)
@@ -1174,6 +1223,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--target', action='append')
+    parser.add_argument('--target-reference', nargs=2, action='append', metavar=('PROJECT', 'TARGET_ID'))
     parser.add_argument('--configuration', default='Debug')
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--theme')
@@ -1193,11 +1243,12 @@ def main():
             if args.action == 'clean':
                 for p, r in build.ordered:
                     shutil.rmtree(build.directory(p, r), ignore_errors=True)
-                executable = build.executable()
-                if executable.parent.suffix == '.app':
-                    shutil.rmtree(executable.parent, ignore_errors=True)
-                elif executable.is_file():
-                    executable.unlink()
+                for project, ref in build.selected_targets:
+                    product = build.product_path(project, ref)
+                    if product.parent.suffix == '.app':
+                        shutil.rmtree(product.parent, ignore_errors=True)
+                    elif product.is_file():
+                        product.unlink()
             else:
                 build.build()
 

@@ -67,6 +67,7 @@
   id          debugNavigator;
   id          issueNavigator;
   id          xcodeProjectEditor;  // shown when the project row is selected
+  NSWindowController *schemeEditor;
   PCFileInspector *fileInspector;
   NSView      *fileInspectorArea;
   BOOL         showsFileInspector;
@@ -102,6 +103,7 @@
 - (void)showProjectBuild:(id)sender;
 - (void)showProjectLaunch:(id)sender;
 - (void)showProjectEditor:(id)sender;
+- (void)updateBuildSelection;
 - (void)toggleNavigator:(id)sender;
 - (void)toggleFileInspector:(id)sender;
 - (void)showDebugArea:(NSView *)view;

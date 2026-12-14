@@ -32,6 +32,11 @@
                                     <action selector="showLogPanel:" target="g227" id="x54"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="Toolchains…" id="pc-toolchains-menu">
+                                <connections>
+                                    <action selector="showToolchains:" target="g227" id="pc-toolchains-action"/>
+                                </connections>
+                            </menuItem>
                         </items>
                     </menu>
                 </menuItem>

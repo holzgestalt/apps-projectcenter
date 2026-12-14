@@ -2,8 +2,8 @@
 #
 # make-toolchain.sh: makes a GNUstep cross toolchain for Debian or Fedora on
 # this computer (a Mac or a Linux machine), without Docker, a virtual machine
-# or root. Make Toolchain... in ProjectCenter's Deployment tab runs it
-# (+[PCDeployment makeToolchainArgumentsForDeployment:project:]); Archive
+# or root. ProjectCenter's Toolchains window runs it. Build can use the
+# installation as a cross-build destination. Archive
 # then builds a Linux target with it when its Build is Cross Toolchain and
 # its Toolchain is the folder this makes (see CrossToolchain.md).
 #
@@ -1914,6 +1914,20 @@ step theme step_theme
 step swift step_swift
 step swift-foundation step_swift_foundation
 step package step_package
+
+if [ -f "$SYSROOT$PREFIX/lib/libgnustep-gui.so" ] && [ -f "$DEST/GNUstep.sh" ]; then
+  python3 - "$DEST" "$DISTRIBUTION" "$RELEASE" "$ARCH" <<'PY'
+import plistlib
+from pathlib import Path
+import sys
+
+folder, distribution, release, arch = sys.argv[1:]
+manifest = Path(folder) / "Toolchain.plist"
+temporary = manifest.with_suffix(".tmp")
+temporary.write_bytes(plistlib.dumps(dict(Distribution=distribution, Release=release, Architecture=arch)))
+temporary.replace(manifest)
+PY
+fi
 
 if [ "$ONLY" = swift ]; then
   printf '\nSwift is installed in %s.\n' "$DEST"

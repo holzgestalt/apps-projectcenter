@@ -182,6 +182,14 @@
                 ofTarget:(PCXcodeTarget *)target
            projectAtPath:(NSString *)path
                    error:(NSString **)error;
+/* Change the package format and toolchain together. An empty path restores
+ * the automatic toolchain. Choosing an installation selects Cross Toolchain. */
++ (BOOL)selectArchiveTargetForDeployment:(PCDeployment *)deployment
+                                  format:(PCPackageFormat)format
+                               toolchain:(NSString *)folder
+                                  target:(PCXcodeTarget *)target
+                           projectAtPath:(NSString *)path
+                                   error:(NSString **)error;
 
 // --- Archive
 

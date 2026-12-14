@@ -115,6 +115,14 @@
  * (absent when it starts none), and Configurations maps the actions Run,
  * Test, Profile, Analyze and Archive to a build configuration. */
 + (NSArray *)schemesOfProjectAtPath:(NSString *)path;
++ (NSArray *)managedSchemesAtPath:(NSString *)path;
++ (NSArray *)toolbarSchemesAtPath:(NSString *)path;
++ (NSArray *)schemeTargetGroupsAtPath:(NSString *)path;
++ (NSString *)saveSchemeNamed:(NSString *)name target:(NSDictionary *)target
+                   identifier:(NSString *)identifier atPath:(NSString *)path;
++ (void)setScheme:(NSDictionary *)scheme visible:(BOOL)visible atPath:(NSString *)path;
++ (void)removeManagedScheme:(NSDictionary *)scheme atPath:(NSString *)path;
++ (NSArray *)buildConfigurationsForScheme:(NSDictionary *)scheme atPath:(NSString *)path;
 /* The project's build configuration names ("Debug", "Release"). */
 + (NSArray *)configurationsOfProjectAtPath:(NSString *)path;
 /* The run destinations of this computer: [{Name, Destination,
@@ -124,6 +132,11 @@
  * xcodebuild's -destination; BuildOnly is YES for "Any Mac", which builds
  * every architecture but cannot be run. */
 + (NSArray *)runDestinations;
++ (NSArray *)buildDestinationsForProject:(NSDictionary *)projectDict scheme:(NSDictionary *)scheme;
++ (NSString *)crossToolchainForProject:(NSDictionary *)projectDict;
++ (NSString *)crossBuildDirectoryForProject:(NSDictionary *)projectDict;
++ (NSDictionary *)GNUstepBuildEnvironmentForProject:(NSDictionary *)projectDict;
++ (NSString *)buildScriptForProject:(NSDictionary *)projectDict;
 
 /* GNUstep on macOS: the "My Mac (GNUstep)" run destination, offered where
  * GNUstep is installed, builds with GNUstep's make in the environment of

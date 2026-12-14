@@ -1,9 +1,8 @@
 # Cross toolchain: Debian packages and RPMs without Docker
 
-ProjectCenter makes a GNUstep cross toolchain for Debian or Fedora on a Mac, or on another
-Linux computer. It needs no Docker, no virtual machine and no root. Archive then builds
-and packages a Linux target with it: Debian packages and Linux tarballs with Debian's,
-RPMs with Fedora's.
+ProjectCenter makes a GNUstep cross toolchain for Debian or Fedora on a Mac or Linux.
+It needs no Docker, virtual machine or root. Any project can use the installation for
+an incremental cross-build or to package a GNUstep target with Archive.
 
 ```bash
 brew install llvm lld make cmake pkgconf dpkg rpm
@@ -13,18 +12,20 @@ brew install llvm lld make cmake pkgconf dpkg rpm
 
 ## In ProjectCenter
 
-1. In the Deployment tab, select a Debian, Fedora / openSUSE (RPM) or Linux (tarball)
-   platform of the Linux target, for arm64 or amd64.
-2. Click **Make Toolchain…** next to **Toolchain**. After you confirm, the build log shows
-   the steps of `make-toolchain.sh`, which takes about half an hour the first time. Stop
-   ends it. Clicking it again updates the sources and rebuilds what changed (see
-   *Rebuilding*).
-3. The toolchain goes to `~/gnustep-toolchains/debian-trixie-<arch>` (`arm64`, `amd64`)
-   or, for RPMs, `~/gnustep-toolchains/fedora-45-<arch>` (`aarch64`, `x86_64`), the
-   platform's default **Toolchain**. Once it's there, a platform whose **Build** is left
-   at its default builds with it (Cross Toolchain) instead of a container. Debian
-   packages and Linux tarballs of one architecture share one toolchain.
-4. **Archive** builds and packages on the Mac.
+1. Open **Toolchains…** from the app menu. This window works with every project closed.
+   It discovers existing installations under `~/gnustep-toolchains`. Use **Register…**
+   to add an existing installation from another folder.
+2. Choose **New…** to make a Debian or Fedora toolchain for arm64 or x86_64.
+   The window shows the setup log and has **Stop** and **Update** controls.
+   Update refreshes the sources and rebuilds the parts that changed.
+3. In a project window, choose its GNUstep scheme and select the installation from
+   **Destination**. **Build** compiles and links the target and **Clean** removes products
+   for that selection. Cross-build products are under `build/ProjectCenter/Cross`,
+   separated by installation, scheme and configuration.
+4. To package a build, use **Archive**. In Deployment, **Archive Target** combines the
+   package format and toolchain in one choice. Pick an installation or use
+   **Other Toolchain Folder…** for an existing path. **Automatic** uses the standard
+   toolchain for each selected architecture when cross-building.
 
 The GNUstep sources are the folders in the `GNUstepSources` user default, as for the
 container (`defaults write org.gnustep.ProjectCenter GNUstepSources ~/Code/gnuStep` for

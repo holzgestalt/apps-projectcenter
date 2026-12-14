@@ -174,6 +174,8 @@ extern NSImage *PCSymbolImage(NSString *symbol, NSString *label, NSString *fallb
 extern NSInteger PCRunAlert(NSString *title, NSString *format,
                             NSString *firstButton, NSString *secondButton,
                             NSString *thirdButton, ...) NS_FORMAT_FUNCTION(2, 6);
+@class NSView;
+extern BOOL PCRunFormPanel(NSString *title, NSString *message, NSView *form, NSString *confirmTitle);
 extern BOOL PCLoadNib(NSString *name, id owner);
 
 #ifdef GNUSTEP

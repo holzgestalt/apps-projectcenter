@@ -132,6 +132,16 @@ int main(void) { @autoreleasepool {
     build(['--configuration','Release'])
     release=Path(json.loads(subprocess.check_output([*command,'--configuration','Release','--describe'],text=True))['executable'])
     assert release!=executable and release.exists()
+    framework_command = [sys.executable, str(engine), '--project', str(project),
+                         '--target-reference', str(library), 'LIB',
+                         '--build-dir', str(root / 'isolated-framework')]
+    framework = json.loads(subprocess.check_output([*framework_command, '--describe'], text=True))
+    assert [entry['target'] for entry in framework['targets']] == ['Library']
+    subprocess.run(framework_command, check=True)
+    archive = Path(framework['executable'])
+    assert archive.read_bytes().startswith(b'!<arch>\n')
+    subprocess.run([*framework_command, '--action', 'clean'], check=True)
+    assert not archive.exists() and executable.exists() and release.exists()
     # A GNUstep option of the built target reaches its dependencies too.
     for name in ('DEBUG','RELEASE'):
         objects[name]['buildSettings']['GNUSTEP_SUPPRESS_NON_PORTABLE_CODE_WARNINGS'] = 'YES'

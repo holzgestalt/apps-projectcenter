@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D60C12161F00000000000102 /* PCSchemeWindowController.m in Sources */ = {isa = PBXBuildFile; fileRef = D60C12161F00000000000202 /* PCSchemeWindowController.m */; };
+		D60C12161F00000000000101 /* PCToolchainWindowController.m in Sources */ = {isa = PBXBuildFile; fileRef = D60C12161F00000000000201 /* PCToolchainWindowController.m */; };
+		D60C12161F00000000000100 /* PCToolchain.m in Sources */ = {isa = PBXBuildFile; fileRef = D60C12161F00000000000200 /* PCToolchain.m */; };
 		C091F110000000000000000B /* CPUProfiler_main.m in Sources */ = {isa = PBXBuildFile; fileRef = C091F1100000000000000001 /* CPUProfiler_main.m */; };
 		C091F110000000000000000D /* PCProfile.m in Sources */ = {isa = PBXBuildFile; fileRef = C091F1100000000000000003 /* PCProfile.m */; };
 		C091F110000000000000000F /* PCProfileRecorder.m in Sources */ = {isa = PBXBuildFile; fileRef = C091F1100000000000000005 /* PCProfileRecorder.m */; };
@@ -613,6 +616,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D60C12161F00000000000202 /* PCSchemeWindowController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCSchemeWindowController.m; sourceTree = "<group>"; };
+		D60C12161F00000000000201 /* PCToolchainWindowController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCToolchainWindowController.m; sourceTree = "<group>"; };
+		D60C12161F00000000000200 /* PCToolchain.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCToolchain.m; sourceTree = "<group>"; };
 		C091F1100000000000000001 /* CPUProfiler_main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CPUProfiler_main.m; sourceTree = "<group>"; };
 		C091F1100000000000000002 /* PCProfile.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCProfile.h; sourceTree = "<group>"; };
 		C091F1100000000000000003 /* PCProfile.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PCProfile.m; sourceTree = "<group>"; };
@@ -1356,6 +1362,9 @@
 				800933EA4D5A3DFACE98A071 /* PCInterfaceDocument.m */,
 				4FE12E514F550AC7632F3723 /* PCXcodeProject.h */,
 				3DD55CD424FFE8D9EE0E5AA7 /* PCXcodeProject.m */,
+				D60C12161F00000000000202 /* PCSchemeWindowController.m */,
+				D60C12161F00000000000201 /* PCToolchainWindowController.m */,
+				D60C12161F00000000000200 /* PCToolchain.m */,
 				0FAFA04BB9EFD90FD6B2B8DB /* PCDeployment.m */,
 				955FC4E24376C52D170A2D7D /* PCDeployment.h */,
 				1269904A7B74CBE62877D137 /* PCDeploymentTypes.h */,
@@ -2867,6 +2876,9 @@
 				1779DF2815ADA3D81CAF6DC3 /* PCGormXIBWriter.m in Sources */,
 				1F6196A53152EDFF0E69150C /* PCInterfaceDocument.m in Sources */,
 				BD3559D12C621D9E4000D2FA /* PCXcodeProject.m in Sources */,
+				D60C12161F00000000000102 /* PCSchemeWindowController.m in Sources */,
+				D60C12161F00000000000101 /* PCToolchainWindowController.m in Sources */,
+				D60C12161F00000000000100 /* PCToolchain.m in Sources */,
 				2892B898DF110317B5DD4A87 /* PCDeploymentEditor.m in Sources */,
 				9D6BE243490D88EE9C483B69 /* PCDeployment.m in Sources */,
 				6774A08D37E1F1CC5B587B26 /* PCPackageKind.m in Sources */,

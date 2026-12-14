@@ -232,18 +232,21 @@ enum {
 
 - (NSString *)executablePath
 {
-  NSString *configured = [[project projectDict] objectForKey:@"XCODE_Executable"];
+  NSDictionary *metadata = [project projectDict];
+  NSDictionary *scheme = [[PCXcodeProject buildSelectionForProject:metadata] objectForKey:@"Scheme"];
+  NSString *configured = [[scheme objectForKey:@"ProjectCenter"] boolValue]
+    ? nil : [metadata objectForKey:@"XCODE_Executable"];
   if (configured) return configured;
   if ([[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"]
       && [PCXcodeProject buildsWithGNUstepForProject:[project projectDict]]
-      && ![[project projectDict] objectForKey:@"XCODE_BuildScript"])
+      && ![PCXcodeProject buildScriptForProject:metadata])
   {
     return [PCXcodeProject builtExecutableForProject:[project projectDict]];
   }
 #ifndef GNUSTEP
   /* Built by xcodebuild (see PCProjectBuilder): where Xcode puts it. */
   if ([[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"]
-      && ![[project projectDict] objectForKey:@"XCODE_BuildScript"]
+      && ![PCXcodeProject buildScriptForProject:metadata]
       && ![PCXcodeProject buildsWithGNUstepForProject:[project projectDict]])
   {
     NSString *built = [PCXcodeProject builtExecutableForProject:[project projectDict]];
@@ -354,7 +357,8 @@ enum {
 
 - (BOOL)canDebug
 {
-  return [[NSFileManager defaultManager] isExecutableFileAtPath:[self _debuggerPath]];
+  return [PCXcodeProject canRunProject:[project projectDict]]
+    && [[NSFileManager defaultManager] isExecutableFileAtPath:[self _debuggerPath]];
 }
 
 - (id<CodeDebugger>)debugger
@@ -378,6 +382,11 @@ enum {
 
 - (void)debug:(id)sender
 {
+  if (![PCXcodeProject canRunProject:[project projectDict]])
+  {
+    [debugButton setState:NSControlStateValueOff];
+    return;
+  }
   NSString        *executablePath;
   NSString        *gdbPath = nil;
   NSFileManager   *fm = [NSFileManager defaultManager];
@@ -461,6 +470,11 @@ enum {
 
 - (void)run:(id)sender
 {
+  if (![PCXcodeProject canRunProject:[project projectDict]])
+  {
+    [runButton setState:NSControlStateValueOff];
+    return;
+  }
   NSMutableArray  *args = [[NSMutableArray alloc] init];
   BOOL            gnustep = [PCXcodeProject buildsWithGNUstepForProject:[project projectDict]];
 

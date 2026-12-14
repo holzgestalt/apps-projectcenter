@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "PCXcodeProject.h"
 #import "PCDeployment.h"
+#import "PCToolchain.h"
 #import "PCPackageKind.h"
 #import "PCXcodeTarget.h"
 #import "PCGormArchive.h"
@@ -802,13 +803,29 @@ static void TestDeployment(void)
   /* Changing and removing a distribution takes its settings along. */
   Check(![PCDeployment changeDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1] toFormat:PCPackageFormatDebian ofTarget:linuxTarget projectAtPath:bundle error:&error],
         @"a distribution the target has already is refused");
-  Check([PCDeployment changeDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1] toFormat:PCPackageFormatTarball ofTarget:linuxTarget projectAtPath:bundle error:&error], error);
+  NSString *archiveToolchain = [root stringByAppendingPathComponent:@"Custom Fedora Toolchain"];
+  Check([PCDeployment selectArchiveTargetForDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1]
+      format:PCPackageFormatTarball toolchain:archiveToolchain target:linuxTarget projectAtPath:bundle error:&error], error);
   linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:[PCXcodeProject overviewOfProjectAtPath:bundle error:NULL]];
   Check([[[PCDeployment packageKindsOfTarget:linuxTarget] valueForKey:@"format"] isEqual:(@[PCPackageFormatDebian, PCPackageFormatTarball])]
         && [[linuxTarget buildSetting:@"GNUSTEP_TARBALL_CONFIGURATION"] isEqual:@"Beta"]
+        && [[linuxTarget buildSetting:@"GNUSTEP_TARBALL_TOOLCHAIN"] isEqual:archiveToolchain]
+        && [[linuxTarget buildSetting:@"GNUSTEP_TARBALL_BUILD"] isEqual:PCBuildMethodToolchain]
+        && [[linuxTarget buildSetting:@"ARCHS"] isEqual:@"x86_64 aarch64"]
         && [linuxTarget buildSetting:@"GNUSTEP_RPM_CONFIGURATION"] == nil
         && [linuxTarget buildSetting:@"GNUSTEP_TARBALL_TARGET"] == nil,
-        @"RPM made a tarball, in its place, with its settings");
+        @"Archive Target changes the package and toolchain while keeping shared settings and architectures");
+  Check([PCDeployment selectArchiveTargetForDeployment:[[PCDeployment deploymentsOfTarget:linuxTarget] objectAtIndex:1]
+      format:PCPackageFormatTarball toolchain:@"" target:linuxTarget projectAtPath:bundle error:&error], error);
+  linuxTarget = [linuxTarget reloadedFromProjectAtPath:bundle];
+  Check([linuxTarget buildSetting:@"GNUSTEP_TARBALL_TOOLCHAIN"] == nil
+        && [[linuxTarget buildSetting:@"GNUSTEP_TARBALL_BUILD"] isEqual:PCBuildMethodToolchain],
+        @"Automatic restores the architecture-specific toolchain and preserves the build method");
+  Check([[PCPackageKind kindWithFormat:PCPackageFormatRPM] acceptsToolchainDistribution:@"fedora"]
+        && ![[PCPackageKind kindWithFormat:PCPackageFormatDebian] acceptsToolchainDistribution:@"fedora"]
+        && [[PCPackageKind kindWithFormat:PCPackageFormatTarball] acceptsToolchainDistribution:@"fedora"]
+        && [[PCPackageKind kindWithFormat:PCPackageFormatTarball] acceptsToolchainDistribution:@"debian"],
+        @"the archive picker matches package families and allows both toolchains for tarballs");
   Check([[[PCDeployment deploymentOfTarget:linuxTarget forHostKind:[PCPackageKind kindWithFormat:PCPackageFormatRPM]] format] isEqual:PCPackageFormatTarball],
         @"on a Linux system that the target has no platform for, the Linux tarball's settings apply");
   Check([PCDeployment removePackageFormat:PCPackageFormatDebian fromTarget:linuxTarget projectAtPath:bundle error:&error], error);
@@ -855,7 +872,7 @@ static void TestDeployment(void)
         @"no native Linux build on a Mac");
 #endif
   Check([[[Deploy(PCPackageFormatWindows, @{PCDeploymentSettingBuild: PCBuildMethodToolchain}) problemsForProject:projectDict]
-          componentsJoinedByString:@" "] rangeOfString:@"Set Toolchain"].location != NSNotFound,
+          componentsJoinedByString:@" "] rangeOfString:@"Choose a toolchain folder in Archive Target"].location != NSNotFound,
         @"a toolchain needs its folder");
   Check([[[Deploy(PCPackageFormatTarball, @{PCDeploymentSettingBuild: PCBuildMethodToolchain}) problemsForProject:projectDict]
           componentsJoinedByString:@" "] rangeOfString:@"Make Toolchain"].location != NSNotFound,
@@ -1722,6 +1739,116 @@ static void TestBuildSelection(void)
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
 
+/* Pin a subproject target and switch between two shared cross toolchains. */
+static void TestManagedSchemesAndDestinations(void)
+{
+  NSString *root = [[NSTemporaryDirectory() stringByAppendingPathComponent:
+    [[NSProcessInfo processInfo] globallyUniqueString]] stringByResolvingSymlinksInPath];
+  NSString *project = [root stringByAppendingPathComponent:@"App.xcodeproj"];
+  NSString *toolchains = [root stringByAppendingPathComponent:@"Toolchains"];
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  NSArray *keys = @[@"PCManagedSchemes", @"PCXcodeBuildSelections"];
+  NSMutableDictionary *saved = [NSMutableDictionary dictionary];
+  NSFileManager *files = [NSFileManager defaultManager];
+  for (NSString *key in keys)
+  {
+    [saved setObject:[defaults objectForKey:key] ?: [NSNull null] forKey:key];
+    [defaults removeObjectForKey:key];
+  }
+  setenv("PROJECTCENTER_TOOLCHAINS", [toolchains fileSystemRepresentation], 1);
+
+  Write(root, @"App.xcodeproj/project.pbxproj", @"{rootObject=P;objects={"
+        "P={isa=PBXProject;targets=(APP);mainGroup=GROUP;buildConfigurationList=LIST;};"
+        "GROUP={isa=PBXGroup;children=(DEPENDENCY);};"
+        "DEPENDENCY={isa=PBXFileReference;path=\"Deps/Core.xcodeproj\";};"
+        "LIST={buildConfigurations=(D);};D={name=Debug;buildSettings={};};"
+        "APP={isa=PBXNativeTarget;name=App;productType=\"com.apple.product-type.application\";};};}");
+  Write(root, @"Deps/Core.xcodeproj/project.pbxproj", @"{rootObject=P;objects={"
+        "P={isa=PBXProject;targets=(LIB);mainGroup=GROUP;buildConfigurationList=LIST;};"
+        "GROUP={isa=PBXGroup;children=();};"
+        "LIST={buildConfigurations=(D);};D={name=Development;buildSettings={};};"
+        "LIB={isa=PBXNativeTarget;name=Core;productType=\"com.apple.product-type.framework\";buildConfigurationList=LIST;};};}");
+
+  NSString *debian = [toolchains stringByAppendingPathComponent:@"debian-trixie-arm64"];
+  NSString *fedora = [toolchains stringByAppendingPathComponent:@"fedora-45-x86_64"];
+  for (NSString *folder in @[debian, fedora])
+  {
+    NSString *header = [folder isEqual:debian] ? @"Debian trixie arm64 (aarch64-linux-gnu)"
+                                             : @"Fedora 45 x86_64 (x86_64-redhat-linux)";
+    Write(folder, @"GNUstep.sh", [NSString stringWithFormat:@"# to build for %@.\n", header]);
+    Write(folder, @"sysroot/opt/gnustep/lib/libgnustep-gui.so", @"");
+    for (NSString *tool in @[@"bin/clang", @"bin/gnustep-config"])
+    {
+      Write(folder, tool, @"#!/bin/sh\nexit 0\n");
+      [files setAttributes:@{NSFilePosixPermissions:@0755}
+              ofItemAtPath:[folder stringByAppendingPathComponent:tool] error:NULL];
+    }
+  }
+  Check([[PCToolchain installations] count] == 2, @"discover existing cross toolchains without running their scripts");
+  Check([PCToolchain beginBuildAtPath:debian] && ![PCToolchain beginSetupAtPath:debian],
+        @"setup cannot update a toolchain being used");
+  Check([PCToolchain beginSetupAtPath:fedora] && ![PCToolchain beginBuildAtPath:fedora],
+        @"other installations are independent and builds wait for setup");
+  [PCToolchain endBuildAtPath:debian];
+  [PCToolchain endSetupAtPath:fedora];
+
+  NSArray *groups = [PCXcodeProject schemeTargetGroupsAtPath:project];
+  Check([groups count] == 2 && [[PCXcodeProject toolbarSchemesAtPath:project] count] == 1,
+        @"subproject targets appear in the picker before they appear in the toolbar");
+  NSDictionary *target = [[[groups lastObject] objectForKey:@"Targets"] firstObject];
+  NSString *identifier = [PCXcodeProject saveSchemeNamed:@"Core Framework" target:target identifier:nil atPath:project];
+  NSDictionary *metadata = @{@"XCODE_PROJECT_PATH":project, @"XCODE_TARGET":@"App"};
+  [PCXcodeProject selectScheme:identifier configuration:nil destination:debian forProject:metadata];
+  NSDictionary *selection = [PCXcodeProject buildSelectionForProject:metadata];
+  Check([[selection objectForKey:@"Configuration"] isEqual:@"Development"] &&
+        ![PCXcodeProject canRunProject:metadata], @"framework uses its owner's configuration and is build-only");
+  NSString *firstBuild = [PCXcodeProject crossBuildDirectoryForProject:metadata];
+  Check([[PCXcodeProject crossToolchainForProject:metadata] isEqual:debian] && [firstBuild length] > 0,
+        @"cross destination resolves its chosen toolchain and product directory");
+  NSArray *cross = [PCXcodeProject GNUstepBuildArgumentsForProject:metadata action:@"build"];
+  NSUInteger ref = [cross indexOfObject:@"--target-reference"];
+  Check(ref != NSNotFound && [[cross objectAtIndex:ref + 1] hasSuffix:@"Deps/Core.xcodeproj"]
+        && [[cross objectAtIndex:ref + 2] isEqual:@"LIB"] && [cross containsObject:firstBuild],
+        @"cross compiler receives the referenced project and target ID");
+  [PCXcodeProject selectScheme:nil configuration:nil destination:fedora forProject:metadata];
+  Check([[PCXcodeProject crossToolchainForProject:metadata] isEqual:fedora]
+        && ![firstBuild isEqual:[PCXcodeProject crossBuildDirectoryForProject:metadata]],
+        @"different toolchains use different output directories");
+  [PCXcodeProject selectScheme:@"App" configuration:nil destination:nil forProject:metadata];
+  Check([PCXcodeProject crossToolchainForProject:metadata] == nil, @"another scheme keeps its own destination");
+  [PCXcodeProject selectScheme:identifier configuration:nil destination:nil forProject:metadata];
+  Check([[PCXcodeProject crossToolchainForProject:metadata] isEqual:fedora], @"switching back restores the selected toolchain");
+#ifdef __APPLE__
+  [PCXcodeProject selectScheme:nil configuration:nil destination:@"My Mac" forProject:metadata];
+  NSArray *native = [PCXcodeProject xcodebuildArgumentsForProject:metadata action:@"build"
+                selection:[PCXcodeProject buildSelectionForProject:metadata] knownSchemes:@[@"Core Framework"]];
+  Check([[native objectAtIndex:1] hasSuffix:@"Deps/Core.xcodeproj"] && [native containsObject:@"Core"],
+        @"pinned native framework builds in its owning project");
+#endif
+  [PCXcodeProject selectScheme:nil configuration:nil destination:fedora forProject:metadata];
+  [files removeItemAtPath:fedora error:NULL];
+  selection = [PCXcodeProject buildSelectionForProject:metadata];
+  Check([[[selection objectForKey:@"Destination"] objectForKey:@"Unavailable"] boolValue],
+        @"missing cross toolchain remains visible instead of falling back to a host build");
+
+  NSDictionary *renamed = [[PCXcodeProject toolbarSchemesAtPath:project] lastObject];
+  Check([[PCXcodeProject saveSchemeNamed:@"Core Library" target:target identifier:identifier atPath:project]
+         isEqual:identifier], @"renaming preserves the scheme identifier and its selections");
+  [PCXcodeProject setScheme:renamed visible:NO atPath:project];
+  Check([[PCXcodeProject toolbarSchemesAtPath:project] count] == 1, @"hiding a pinned scheme removes it from the toolbar");
+  [PCXcodeProject removeManagedScheme:renamed atPath:project];
+  Check([[PCXcodeProject managedSchemesAtPath:project] count] == 1, @"remove only the custom scheme");
+
+  for (NSString *key in keys)
+  {
+    id value = [saved objectForKey:key];
+    if (value == [NSNull null]) [defaults removeObjectForKey:key];
+    else [defaults setObject:value forKey:key];
+  }
+  unsetenv("PROJECTCENTER_TOOLCHAINS");
+  [files removeItemAtPath:root error:NULL];
+}
+
 /* A project with several application targets, such as one duplicated in
  * Xcode: it opens with one of them, and the scheme chosen in the toolbar
  * picks another. No GNUstep/ProjectCenter.plist is needed. */
@@ -1964,6 +2091,7 @@ int main(int argc, char **argv)
       NSLog(@"EditGlyphData: %lu source files, %lu headers, %lu interfaces", (unsigned long)[[dict objectForKey:@"CLASS_FILES"] count], (unsigned long)[[dict objectForKey:@"HEADER_FILES"] count], (unsigned long)[[dict objectForKey:@"INTERFACES"] count]);
     }
     TestBuildSelection();
+    TestManagedSchemesAndDestinations();
     TestSeveralApplicationTargets();
     TestTargetSDK();
     TestConvertToXIB();

@@ -75,11 +75,13 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
   `XcodeProjectTests` runs the scripts with a stand-in toolchain and a stand-in `docker`. The real
   container run is not done yet: this Mac is a virtual machine on an M1 without nested
   virtualization, so Colima can't start; `Tests/ArchiveDemo` and its `check-packages.sh` are for
-  that run. Without Docker, **Make Toolchain…** in the Deployment tab
-  (`PCDeploymentEditor`, run by `PCProjectBuilder`) makes a Cross Toolchain with
+  that run. Without Docker, **Toolchains…** in the app menu
+  (`PCToolchainWindowController`) makes a Cross Toolchain with
   `Framework/Resources/make-toolchain.sh` for Debian or Fedora on the Mac (`CrossToolchain.md`): a sysroot from
   the distribution's packages (`debian-sysroot.py`, `fedora-sysroot.py`), and GNUstep, libdispatch and
-  GTK4Native cross built into it, in `~/gnustep-toolchains/`. EditGlyphData archives to a
+  GTK4Native cross built into it, in `~/gnustep-toolchains/`. `PCToolchain`
+  discovers installations and the toolbar can use one for Build and Clean.
+  EditGlyphData archives to a
   `.deb` or an RPM with it; running the packages needs a Debian or Fedora machine. Linux packages carry the
   GNUstep they were built with inside the bundle (**Include GNUstep**, `<App>.app/GNUstep`,
   started by `GNUstep/run`), unless that is turned off. The XIB editor's

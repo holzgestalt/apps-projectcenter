@@ -205,11 +205,11 @@ static NSArray *GNUstepSections(PCPackageFormat format)
   NSMutableArray *build = [NSMutableArray array];
   NSMutableArray *package = [NSMutableArray array];
 
-  [sections addObject:Section(@"Distribution", @[
+  [sections addObject:Section(@"Archive", @[
     /* Its choices are the kinds of the same system. */
-    [PCDeploymentField choiceFieldWithSetting:PCDeploymentSettingPackageFormat title:@"Distribution" choices:nil
-                                         help:@"The system Archive packages for, and the kind of file it makes. "
-                                              @"Settings that the other distribution has too are kept."],
+    [PCDeploymentField choiceFieldWithSetting:PCDeploymentSettingPackageFormat title:@"Archive Target" choices:nil
+                                         help:@"Choose a package format and its toolchain together. Automatic uses "
+                                              @"the default toolchain for each architecture when cross-building."],
     Choice(PCDeploymentSettingArchitectures, @"Architectures",
            @[@[@"This Computer", @""], @[@"x86_64", @"x86_64"], @[@"aarch64", @"aarch64"],
              @[@"x86_64 and aarch64", @"x86_64 aarch64"]],
@@ -233,8 +233,7 @@ static NSArray *GNUstepSections(PCPackageFormat format)
                         @"Debug builds with debug=yes, any other configuration with debug=no.")];
   [build addObject:Text(PCDeploymentSettingToolchain, @"Toolchain",
                         @"For Cross Toolchain: the folder of GNUstep.sh of a GNUstep installation "
-                        @"made for the target. For Debian and Linux, Make Toolchain... makes one "
-                        @"(make-toolchain.sh), which is the default once it is there.")];
+                        @"made for the target. Choose an installation here or open Toolchains to make one.")];
   if (!windows)
   {
     [build addObject:Text(PCDeploymentSettingImage, @"Container Image",
@@ -595,6 +594,11 @@ static NSString *SettingWord(NSString *key)
 - (NSArray *)packageTools { return packageTools; }
 - (NSString *)packageToolFormula { return packageToolFormula; }
 - (NSString *)toolchainDistribution { return toolchainDistribution; }
+- (BOOL)acceptsToolchainDistribution:(NSString *)distribution
+{
+  return [operatingSystem isEqual:PCOperatingSystemLinux]
+    && ([format isEqual:PCPackageFormatTarball] || [toolchainDistribution isEqual:distribution]);
+}
 - (NSString *)toolchainRelease { return toolchainRelease; }
 - (NSArray *)sections { return sections; }
 

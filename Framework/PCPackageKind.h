@@ -166,6 +166,7 @@ typedef NS_ENUM(NSInteger, PCDeploymentFieldType)
 - (NSString *)packageToolFormula;
 
 - (NSString *)toolchainDistribution;
+- (BOOL)acceptsToolchainDistribution:(NSString *)distribution;
 - (NSString *)toolchainRelease;
 /* The toolchain's name of an architecture of this kind, or nil. */
 - (NSString *)toolchainArchitectureFor:(NSString *)architecture;

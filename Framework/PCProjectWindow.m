@@ -51,6 +51,9 @@
 
 
 #import <math.h>
+#import "PCToolchain.h"
+#import "PCToolchainWindowController.h"
+#import "PCSchemeWindowController.h"
 
 /* Window restoration: a project window that is open when ProjectCenter quits
  * reopens its project at the next launch, with the file that was shown in the
@@ -252,6 +255,9 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   [[NSNotificationCenter defaultCenter] addObserver:self
                                            selector:@selector(builderDidChange:)
                                                name:PCProjectBuilderDidChangeNotification object:nil];
+  [[NSNotificationCenter defaultCenter] addObserver:self
+                                           selector:@selector(toolchainsDidChange:)
+                                               name:PCToolchainsDidChangeNotification object:nil];
 }
 
 - (void)navigatorSelectorChanged:(id)sender
@@ -374,17 +380,6 @@ static NSArray *BuildSelectionToolbarItems(void)
   return [[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"] != nil;
 }
 
-- (BOOL)_buildsWithXcodebuild
-{
-#ifdef GNUSTEP
-  return NO;
-#else
-  return [self _hasBuildSelection]
-    && [[project projectDict] objectForKey:@"XCODE_BuildScript"] == nil
-    && [PCXcodeProject xcodebuildPath] != nil;
-#endif
-}
-
 - (NSPopUpButton *)_toolbarPopUp:(NSString *)identifier
 {
   for (NSToolbarItem *item in [[projectWindow toolbar] items])
@@ -410,6 +405,29 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
     [popUp addItemWithTitle:selected];
   }
   [popUp selectItemWithTitle:selected];
+}
+
+static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDictionary *selected)
+{
+  [popUp removeAllItems];
+  if (![destinations containsObject:selected] && selected != nil)
+    destinations = [destinations arrayByAddingObject:selected];
+  BOOL crossGroup = NO;
+  for (NSDictionary *destination in destinations)
+  {
+    if ([destination objectForKey:@"Toolchain"] && !crossGroup)
+    {
+      if ([popUp numberOfItems]) [[popUp menu] addItem:[NSMenuItem separatorItem]];
+      crossGroup = YES;
+    }
+    [popUp addItemWithTitle:[destination objectForKey:@"Name"]];
+    NSMenuItem *item = [popUp lastItem];
+    [item setRepresentedObject:[destination objectForKey:@"Identifier"] ?: [destination objectForKey:@"Name"]];
+    if ([destination isEqual:selected]) [popUp selectItem:item];
+  }
+  [[popUp menu] addItem:[NSMenuItem separatorItem]];
+  [popUp addItemWithTitle:@"Manage Toolchains…"];
+  [[popUp lastItem] setRepresentedObject:[NSNull null]];
 }
 
 - (void)updateBuildSelection
@@ -442,15 +460,25 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   }
   selection = [PCXcodeProject buildSelectionForProject:projectDict];
   scheme = [selection objectForKey:@"Scheme"];
-  FillPopUp([self _toolbarPopUp:PCToolbarScheme],
-            [[PCXcodeProject schemesOfProjectAtPath:path] valueForKey:@"Name"],
-            [scheme objectForKey:@"Name"]);
+  popUp = [self _toolbarPopUp:PCToolbarScheme];
+  [popUp removeAllItems];
+  for (NSDictionary *entry in [PCXcodeProject toolbarSchemesAtPath:path])
+  {
+    [popUp addItemWithTitle:[entry objectForKey:@"Name"]];
+    [[popUp lastItem] setRepresentedObject:[entry objectForKey:@"Identifier"] ?: [entry objectForKey:@"Name"]];
+  }
+  NSString *schemeName = [scheme objectForKey:@"Name"];
+  if ([popUp indexOfItemWithTitle:schemeName] == -1) [popUp addItemWithTitle:schemeName];
+  [popUp selectItemWithTitle:schemeName];
+  [[popUp menu] addItem:[NSMenuItem separatorItem]];
+  [popUp addItemWithTitle:@"Manage Schemes…"];
+  [[popUp lastItem] setRepresentedObject:[NSNull null]];
   FillPopUp([self _toolbarPopUp:PCToolbarConfiguration],
-            [PCXcodeProject configurationsOfProjectAtPath:path],
+            [PCXcodeProject buildConfigurationsForScheme:scheme atPath:path],
             [selection objectForKey:@"Configuration"]);
-  FillPopUp([self _toolbarPopUp:PCToolbarDestination],
-            [[PCXcodeProject runDestinations] valueForKey:@"Name"],
-            [[selection objectForKey:@"Destination"] objectForKey:@"Name"]);
+  FillDestinations([self _toolbarPopUp:PCToolbarDestination],
+                   [PCXcodeProject buildDestinationsForProject:projectDict scheme:scheme],
+                   [selection objectForKey:@"Destination"]);
   popUp = [self _toolbarPopUp:PCToolbarScheme];
   [popUp setToolTip:[NSString stringWithFormat:@"Scheme %@: builds %@%@",
                      [scheme objectForKey:@"Name"],
@@ -462,7 +490,7 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
    [NSString stringWithFormat:@"Build configuration for Build and Run (the scheme uses %@)",
     [[scheme objectForKey:@"Configurations"] objectForKey:@"Run"]]];
   [[self _toolbarPopUp:PCToolbarDestination] setToolTip:
-   @"Run destination: the architectures to build, and where Run starts the product"];
+   @"Choose a CPU architecture and toolchain. Cross toolchains build only."];
   for (NSString *identifier in BuildSelectionToolbarItems())
   {
     [[self _toolbarPopUp:identifier] setEnabled:enabled];
@@ -473,8 +501,16 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
 
 - (void)selectBuildScheme:(id)sender
 {
-  [PCXcodeProject selectScheme:[sender titleOfSelectedItem] configuration:nil
-                   destination:nil forProject:[project projectDict]];
+  id choice = [[sender selectedItem] representedObject];
+  if (choice == [NSNull null])
+  {
+    if (schemeEditor == nil) schemeEditor = [PCSchemeWindowController new];
+    [(PCSchemeWindowController *)schemeEditor showForProject:[project projectDict] owner:self];
+  }
+  else
+  {
+    [PCXcodeProject selectScheme:choice configuration:nil destination:nil forProject:[project projectDict]];
+  }
   [self updateBuildSelection];
 }
 
@@ -487,8 +523,12 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
 
 - (void)selectBuildDestination:(id)sender
 {
-  [PCXcodeProject selectScheme:nil configuration:nil
-                   destination:[sender titleOfSelectedItem] forProject:[project projectDict]];
+  id choice = [[sender selectedItem] representedObject];
+  if (choice == [NSNull null])
+    [[PCToolchainWindowController sharedController] showToolchainsAtPath:
+      [PCXcodeProject crossToolchainForProject:[project projectDict]]];
+  else
+    [PCXcodeProject selectScheme:nil configuration:nil destination:choice forProject:[project projectDict]];
   [self updateBuildSelection];
 }
 
@@ -496,6 +536,11 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
 - (void)buildSelectionWillPopUp:(NSNotification *)aNotif
 {
   [self updateBuildSelection];
+}
+
+- (void)toolchainsDidChange:(NSNotification *)notification
+{
+  if ([self _hasBuildSelection]) [self updateBuildSelection];
 }
 
 - (void)toolbarDidRemoveItem:(NSNotification *)notification
@@ -621,10 +666,14 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
 
   if ([identifier isEqual:PCToolbarRun])
     return [project isExecutable] && !running && !building
-      && (![self _buildsWithXcodebuild] || [PCXcodeProject canRunProject:[project projectDict]]);
+      && [PCXcodeProject canRunProject:[project projectDict]];
   if ([identifier isEqual:PCToolbarStop]) return building || running;
   if ([identifier isEqual:PCToolbarBuild] || [identifier isEqual:PCToolbarClean])
-    return !building;
+  {
+    NSDictionary *selection = [PCXcodeProject buildSelectionForProject:[project projectDict]];
+    return !building && ![[[selection objectForKey:@"Destination"] objectForKey:@"Unavailable"] boolValue]
+      && ![[[selection objectForKey:@"Scheme"] objectForKey:@"Unavailable"] boolValue];
+  }
   if ([identifier isEqual:PCToolbarFind]) return [self _shownTextView] != nil;
   return YES;
 }
@@ -927,6 +976,8 @@ static void FillPopUp(NSPopUpButton *popUp, NSArray *titles, NSString *selected)
   RELEASE(debugNavigator);
   RELEASE(issueNavigator);
   RELEASE(xcodeProjectEditor);
+  [[schemeEditor window] close];
+  RELEASE(schemeEditor);
   RELEASE(fileInspector);
   RELEASE(fileInspectorArea);
   RELEASE(toolbarView);
