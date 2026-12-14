@@ -956,6 +956,8 @@ step_wrappers() {
     ln -sf "$LLVM_BIN/llvm-$name" "$DEST/bin/$TRIPLE-$name"
   done
   ln -sf "$GMAKE" "$DEST/bin/make"
+  # gnustep-config can look for gmake even when Homebrew is off PATH.
+  ln -sf make "$DEST/bin/gmake"
   # gnustep-make runs plmerge for bundles; the target's can't run here,
   cp "$HERE/plmerge.py" "$DEST/bin/plmerge.py"
   printf '#!/bin/sh\nexec python3 -I %s "$@"\n' "'$DEST/bin/plmerge.py'" > "$DEST/bin/plmerge"
