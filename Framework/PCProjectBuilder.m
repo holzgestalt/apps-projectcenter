@@ -439,6 +439,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   PCProjectEditor *projectEditor = [project projectEditor];
   NSString        *file = [issue objectForKey:@"File"];
   NSUInteger      line = [[issue objectForKey:@"Line"] unsignedIntegerValue];
+  NSInteger       column = [[issue objectForKey:@"Column"] integerValue];
   id<CodeEditor>  editor;
 
   if ([file length] == 0)
@@ -453,7 +454,10 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     [projectEditor orderFrontEditorForFile:file];
     if (line > 0)
     {
-      [editor scrollToLineNumber:line];
+      if ([editor respondsToSelector:@selector(goToBuildIssueAtLine:column:)])
+        [editor goToBuildIssueAtLine:line column:column];
+      else
+        [editor scrollToLineNumber:line];
     }
   }
 }

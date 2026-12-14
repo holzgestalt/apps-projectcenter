@@ -1873,6 +1873,28 @@ static NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger c
   return NSMakeRange(NSNotFound, 0);
 }
 
+- (void)goToBuildIssueAtLine:(NSUInteger)line column:(NSInteger)column
+{
+  NSString *string = [self string];
+  NSUInteger start = 0;
+  NSUInteger contentsEnd;
+  NSRange underline, caret;
+
+  for (NSUInteger current = 1; current < line && start < [string length]; current++)
+  {
+    [string getLineStart:NULL end:&start contentsEnd:NULL forRange:NSMakeRange(start, 0)];
+  }
+  contentsEnd = start;
+  if (start < [string length])
+  {
+    [string getLineStart:NULL end:NULL contentsEnd:&contentsEnd forRange:NSMakeRange(start, 0)];
+  }
+  underline = PCBuildIssueUnderline(string, NSMakeRange(start, contentsEnd - start), column);
+  caret = NSMakeRange(underline.location == NSNotFound ? start : underline.location, 0);
+  [self setSelectedRange:caret];
+  [self scrollRangeToVisible:caret];
+}
+
 static void PCDrawBuildIssueWave(NSRect rect, NSColor *color)
 {
   CGFloat x = NSMinX(rect), y = NSMaxY(rect) - 2;

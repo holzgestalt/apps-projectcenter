@@ -65,6 +65,7 @@
 - (void)toggleInvisibles:(id)sender;
 
 - (void)setBuildIssues:(NSArray *)issues;
+- (void)goToBuildIssueAtLine:(NSUInteger)line column:(NSInteger)column;
 - (NSColor *)buildIssueColorAtLine:(NSUInteger)line;
 - (void)showBuildIssuesAtLine:(NSUInteger)line forEvent:(NSEvent *)event inView:(NSView *)view;
 

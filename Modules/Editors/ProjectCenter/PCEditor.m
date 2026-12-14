@@ -1899,6 +1899,14 @@ willChangeSelectionFromCharacterRange:(NSRange)oldSelectedCharRange
   }
 }
 
+- (void)goToBuildIssueAtLine:(NSUInteger)line column:(NSInteger)column
+{
+  PCEditorView *editorView = _isWindowed ? _extEditorView : _intEditorView;
+
+  [editorView goToBuildIssueAtLine:line column:column];
+  [editorView centerSelectionInVisibleArea:self];
+}
+
 - (void)computeCurrentLineFromTimer: (NSTimer *)timer
 {
   lsTimer = nil;

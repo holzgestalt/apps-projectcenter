@@ -86,6 +86,9 @@
 
 @optional
 
+// Positions the caret at a build issue's one-based UTF-8 byte column, or line start.
+- (void)goToBuildIssueAtLine:(NSUInteger)line column:(NSInteger)column;
+
 // Shows the file's new contents if another application changed it. Unsaved
 // changes are kept: saving them asks what to do.
 - (void)reloadFileIfChanged;
