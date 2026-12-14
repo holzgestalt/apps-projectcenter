@@ -423,6 +423,16 @@ pc_flistxattr3(int fd, char *list, size_t size)
 """
 
 
+STDIO = """\
+/* Make GNUstep's BSD line reader available to C targets. */
+#pragma GCC system_header
+#include_next <stdio.h>
+#if defined(__linux__) && __has_include(<GNUstepBase/GSStdio.h>)
+#include <GNUstepBase/GSStdio.h>
+#endif
+"""
+
+
 def compatibility_headers(folder):
     """The folder of TargetConditionals.h, written there when it changed."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -435,6 +445,7 @@ def compatibility_headers(folder):
 # Headers that replace a system header whose calls differ from macOS's. They
 # come before the system's (-I) and include it with #include_next.
 OVERRIDE_HEADERS = {
+    'stdio.h': STDIO,
     'sys/xattr.h': SYS_XATTR,
 }
 
