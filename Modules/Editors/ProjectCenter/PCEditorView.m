@@ -42,6 +42,7 @@
 #import <AppKit/NSFont.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSScrollView.h>
+#import <AppKit/NSRulerView.h>
 
 #import <ctype.h>
 
@@ -1212,6 +1213,9 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 {
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   TEST_RELEASE(highlighter);
+  RELEASE(buildIssueLines);
+  RELEASE(buildIssueRanges);
+  RELEASE(buildIssueBadges);
 
   [super dealloc];
 }
@@ -1254,14 +1258,22 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   }
 
   [super drawRect:r];
+  [self _drawBuildIssuesInRect:r background:NO];
   if (showsInvisibles)
   {
     [self _drawInvisiblesInRect:r];
   }
 }
 
+- (void)drawViewBackgroundInRect:(NSRect)rect
+{
+  [super drawViewBackgroundInRect:rect];
+  [self _drawBuildIssuesInRect:rect background:YES];
+}
+
 - (void)invalidateVisibleText:(NSNotification *)notification
 {
+  [buildIssueBadges removeAllObjects];
   [self setNeedsDisplayInRect:[self visibleRect]];
 }
 
@@ -1480,6 +1492,16 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 
 - (void)mouseDown:(NSEvent *)ev
 {
+  NSPoint point = [self convertPoint:[ev locationInWindow] fromView:nil];
+
+  for (NSNumber *line in buildIssueBadges)
+  {
+    if (NSPointInRect(point, [[buildIssueBadges objectForKey:line] rectValue]))
+    {
+      [self showBuildIssuesAtLine:[line unsignedIntegerValue] forEvent:ev inView:self];
+      return;
+    }
+  }
   [editor editorTextViewWillPressKey:self];
   [super mouseDown:ev];
   [editor editorTextViewDidPressKey:self];
@@ -1569,6 +1591,10 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   if ([menuItem action] == @selector(toggleInvisibles:))
   {
     [menuItem setState:(showsInvisibles ? NSControlStateValueOn : NSControlStateValueOff)];
+    return YES;
+  }
+  if ([menuItem action] == @selector(_copyBuildIssue:))
+  {
     return YES;
   }
   if ([NSTextView instancesRespondToSelector:@selector(validateMenuItem:)])
@@ -1737,6 +1763,322 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 - (void)jumpToDefinition:(id)sender
 {
   [editor jumpToDefinitionAtIndex:[self selectedRange].location inView:self];
+}
+
+// ===========================================================================
+// ==== Build issues
+// ===========================================================================
+
+- (void)setBuildIssues:(NSArray *)issues
+{
+  if ([issues count] == 0 && [buildIssueLines count] == 0)
+  {
+    return;
+  }
+
+  NSString *string = [self string];
+  NSUInteger line = 1, start = 0, end = 0, contentsEnd = 0;
+  NSMutableDictionary *lines = [NSMutableDictionary dictionary];
+  NSMutableDictionary *ranges = [NSMutableDictionary dictionary];
+  NSArray *sorted = [issues sortedArrayUsingDescriptors:@[
+    [NSSortDescriptor sortDescriptorWithKey:@"Line" ascending:YES],
+    [NSSortDescriptor sortDescriptorWithKey:@"Type" ascending:YES]]];
+
+  for (NSDictionary *issue in sorted)
+  {
+    NSNumber *number = [issue objectForKey:@"Line"];
+    NSUInteger target = [number unsignedIntegerValue];
+    NSMutableArray *lineIssues = [lines objectForKey:number];
+
+    if (lineIssues == nil)
+    {
+      for (; line < target && start < [string length]; line++, start = end)
+      {
+        [string getLineStart:NULL end:&end contentsEnd:NULL forRange:NSMakeRange(start, 0)];
+        if (end == [string length] && ![[NSCharacterSet newlineCharacterSet]
+                                        characterIsMember:[string characterAtIndex:end - 1]])
+        {
+          break;
+        }
+      }
+      if (line != target)
+      {
+        break;
+      }
+      contentsEnd = start;
+      if (start < [string length])
+      {
+        [string getLineStart:NULL end:NULL contentsEnd:&contentsEnd forRange:NSMakeRange(start, 0)];
+      }
+      lineIssues = [NSMutableArray array];
+      [lines setObject:lineIssues forKey:number];
+      [ranges setObject:[NSValue valueWithRange:NSMakeRange(start, contentsEnd - start)]
+                 forKey:number];
+    }
+    [lineIssues addObject:issue];
+  }
+  ASSIGN(buildIssueLines, lines);
+  ASSIGN(buildIssueRanges, ranges);
+  [buildIssueBadges removeAllObjects];
+  [self setNeedsDisplay:YES];
+  [[[self enclosingScrollView] verticalRulerView] setNeedsDisplay:YES];
+}
+
+- (NSColor *)_colorForBuildIssue:(NSDictionary *)issue
+{
+  return [[issue objectForKey:@"Type"] isEqual:@"error"]
+    ? [NSColor systemRedColor] : [NSColor systemOrangeColor];
+}
+
+- (NSColor *)buildIssueColorAtLine:(NSUInteger)line
+{
+  NSDictionary *issue = [[buildIssueLines objectForKey:@(line)] firstObject];
+  return issue == nil ? nil : [self _colorForBuildIssue:issue];
+}
+
+/* Clang and Swift's LLVM-style diagnostics report one-based UTF-8 byte columns.
+ * The text system uses UTF-16 indices. Missing columns still get a line marker. */
+static NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger column)
+{
+  if (column > 0 && line.length > 0)
+  {
+    NSString *source = [string substringWithRange:line];
+    NSData *utf8 = [source dataUsingEncoding:NSUTF8StringEncoding];
+    NSUInteger offset = column - 1;
+
+    if (offset < [utf8 length])
+    {
+      NSString *prefix = [[[NSString alloc] initWithBytes:[utf8 bytes] length:offset
+                                                 encoding:NSUTF8StringEncoding] autorelease];
+      if (prefix != nil && [prefix length] < line.length)
+      {
+        NSUInteger start = line.location + [prefix length];
+        NSRange character = [string rangeOfComposedCharacterSequenceAtIndex:start];
+        NSMutableCharacterSet *word = [[[NSCharacterSet alphanumericCharacterSet] mutableCopy]
+                                      autorelease];
+
+        [word addCharactersInString:@"_"];
+        if ([word characterIsMember:[string characterAtIndex:start]])
+        {
+          NSRange rest = NSMakeRange(NSMaxRange(character), NSMaxRange(line) - NSMaxRange(character));
+          NSRange end = [string rangeOfCharacterFromSet:[word invertedSet] options:0 range:rest];
+          return NSMakeRange(character.location,
+                            (end.location == NSNotFound ? NSMaxRange(line) : end.location)
+                            - character.location);
+        }
+        return character;
+      }
+    }
+  }
+  return NSMakeRange(NSNotFound, 0);
+}
+
+static void PCDrawBuildIssueWave(NSRect rect, NSColor *color)
+{
+  CGFloat x = NSMinX(rect), y = NSMaxY(rect) - 2;
+  CGFloat rise = -1.6;
+  NSBezierPath *path = [NSBezierPath bezierPath];
+
+  [path moveToPoint:NSMakePoint(x, y)];
+  while (x < NSMaxX(rect))
+  {
+    CGFloat next = MIN(NSMaxX(rect), x + 3);
+    NSPoint middle = NSMakePoint((x + next) / 2, y + rise);
+    [path curveToPoint:NSMakePoint(next, y) controlPoint1:middle controlPoint2:middle];
+    rise = -rise;
+    x = next;
+  }
+  [color setStroke];
+  [path setLineWidth:1];
+  [path stroke];
+}
+
+- (void)_drawBuildIssueBadgeForLine:(NSNumber *)line issues:(NSArray *)issues
+                          fragment:(NSRect)fragment codeEdge:(CGFloat)codeEdge
+                           visible:(NSRect)visible
+{
+  NSDictionary *issue = [issues firstObject];
+  NSColor *color = [self _colorForBuildIssue:issue];
+  NSFont *font = [NSFont systemFontOfSize:MAX(9, [[self editorFont] pointSize] - 1)];
+  NSMutableParagraphStyle *style = [[[NSParagraphStyle defaultParagraphStyle] mutableCopy] autorelease];
+  NSString *message = [issue objectForKey:@"Message"];
+  NSString *label = [issues count] > 1 ? [NSString stringWithFormat:@"%lu", (unsigned long)[issues count]] : @"!";
+  NSDictionary *attributes;
+  CGFloat right = NSMaxX(visible) - 7;
+  CGFloat available = right - MAX(codeEdge + 12, NSMinX(visible));
+  CGFloat height = NSHeight(fragment) - 2;
+  CGFloat badgeWidth = MAX(18, height);
+  CGFloat messageWidth = 0;
+  NSRect pill, badge;
+  NSSize labelSize;
+
+  if (available < badgeWidth || height <= 0 || !NSIntersectsRect(fragment, visible))
+  {
+    return;
+  }
+  [style setLineBreakMode:NSLineBreakByTruncatingTail];
+  attributes = @{NSFontAttributeName:font, NSForegroundColorAttributeName:[NSColor textColor],
+                 NSParagraphStyleAttributeName:style};
+  if (available >= badgeWidth + 40 && [message length] > 0)
+  {
+    messageWidth = MIN(available - badgeWidth, ceil([message sizeWithAttributes:attributes].width) + 14);
+  }
+  pill = NSMakeRect(right - badgeWidth - messageWidth, NSMinY(fragment) + 1,
+                    badgeWidth + messageWidth, height);
+  badge = NSMakeRect(NSMinX(pill), NSMinY(pill), badgeWidth, height);
+  [buildIssueBadges setObject:[NSValue valueWithRect:badge] forKey:line];
+
+  [[color colorWithAlphaComponent:0.14] setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:5 yRadius:5] fill];
+  [color setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:badge xRadius:5 yRadius:5] fill];
+  if (messageWidth > 0)
+  {
+    CGFloat textHeight = [message sizeWithAttributes:attributes].height;
+    [message drawInRect:NSMakeRect(NSMaxX(badge) + 6, NSMidY(pill) - textHeight / 2,
+                                  messageWidth - 12, textHeight)
+         withAttributes:attributes];
+  }
+  attributes = @{NSFontAttributeName:[NSFont boldSystemFontOfSize:[font pointSize]],
+                 NSForegroundColorAttributeName:[NSColor whiteColor]};
+  labelSize = [label sizeWithAttributes:attributes];
+  [label drawAtPoint:NSMakePoint(NSMidX(badge) - labelSize.width / 2,
+                                 NSMidY(badge) - labelSize.height / 2)
+      withAttributes:attributes];
+}
+
+- (void)_drawBuildIssuesInRect:(NSRect)rect background:(BOOL)background
+{
+  if (!background)
+  {
+    if (buildIssueBadges == nil && [buildIssueLines count] > 0)
+    {
+      buildIssueBadges = [NSMutableDictionary new];
+    }
+    [buildIssueBadges removeAllObjects];
+  }
+  if ([buildIssueLines count] == 0)
+  {
+    return;
+  }
+
+  NSLayoutManager *layout = [self layoutManager];
+  NSTextContainer *container = [self textContainer];
+  NSString *string = [self string];
+  NSPoint origin = [self textContainerOrigin];
+  NSRect visible = [self visibleRect];
+  NSRange visibleGlyphs = [layout glyphRangeForBoundingRect:NSOffsetRect(visible, -origin.x, -origin.y)
+                                           inTextContainer:container];
+  NSRange visibleChars = [layout characterRangeForGlyphRange:visibleGlyphs actualGlyphRange:NULL];
+
+  for (NSNumber *number in buildIssueLines)
+  {
+    NSArray *issues = [buildIssueLines objectForKey:number];
+    NSRange source = [[buildIssueRanges objectForKey:number] rangeValue];
+    NSRange characters = source;
+    NSRect first, last;
+    CGFloat codeEdge;
+
+    if (source.location == [string length])
+    {
+      if (NSMaxRange(visibleChars) != [string length] && [string length] != 0)
+      {
+        continue;
+      }
+      first = last = [layout extraLineFragmentRect];
+      codeEdge = [container lineFragmentPadding];
+    }
+    else
+    {
+      NSRange glyphs, lastFragment;
+
+      characters.length = MAX(1, characters.length);
+      if (NSIntersectionRange(characters, visibleChars).length == 0)
+      {
+        continue;
+      }
+      glyphs = [layout glyphRangeForCharacterRange:characters actualCharacterRange:NULL];
+      if (glyphs.length == 0)
+      {
+        continue;
+      }
+      first = [layout lineFragmentRectForGlyphAtIndex:glyphs.location effectiveRange:NULL];
+      last = [layout lineFragmentRectForGlyphAtIndex:NSMaxRange(glyphs) - 1 effectiveRange:&lastFragment];
+      codeEdge = source.length == 0 ? [container lineFragmentPadding]
+        : NSMaxX([layout boundingRectForGlyphRange:NSIntersectionRange(glyphs, lastFragment)
+                                   inTextContainer:container]);
+    }
+    first = NSOffsetRect(first, origin.x, origin.y);
+    last = NSOffsetRect(last, origin.x, origin.y);
+
+    if (background)
+    {
+      NSRect tint = NSMakeRect(NSMinX(visible), NSMinY(first), NSWidth(visible),
+                               NSMaxY(last) - NSMinY(first));
+      NSColor *color = [self _colorForBuildIssue:[issues firstObject]];
+
+      [[color colorWithAlphaComponent:0.10] setFill];
+      NSRectFillUsingOperation(NSIntersectionRect(tint, rect), NSCompositingOperationSourceOver);
+      continue;
+    }
+
+    for (NSDictionary *issue in [issues reverseObjectEnumerator])
+    {
+      NSRange underline = PCBuildIssueUnderline(string, source, [[issue objectForKey:@"Column"] integerValue]);
+
+      if (underline.length > 0)
+      {
+        NSUInteger count = 0;
+        NSRect *pieces = [layout rectArrayForCharacterRange:underline
+                              withinSelectedCharacterRange:NSMakeRange(NSNotFound, 0)
+                                            inTextContainer:container rectCount:&count];
+
+        for (NSUInteger i = 0; i < count; i++)
+        {
+          NSRect piece = NSOffsetRect(pieces[i], origin.x, origin.y);
+          if (NSIntersectsRect(piece, rect))
+          {
+            PCDrawBuildIssueWave(piece, [self _colorForBuildIssue:issue]);
+          }
+        }
+      }
+    }
+    [self _drawBuildIssueBadgeForLine:number issues:issues fragment:last
+                             codeEdge:codeEdge + origin.x visible:visible];
+  }
+}
+
+- (void)_copyBuildIssue:(NSMenuItem *)item
+{
+  NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+  [pasteboard declareTypes:@[NSPasteboardTypeString] owner:nil];
+  [pasteboard setString:[item representedObject] forType:NSPasteboardTypeString];
+}
+
+- (void)showBuildIssuesAtLine:(NSUInteger)line forEvent:(NSEvent *)event inView:(NSView *)view
+{
+  NSArray *issues = [buildIssueLines objectForKey:@(line)];
+  NSMenu *menu = [[[NSMenu alloc] initWithTitle:_(@"Build Issues")] autorelease];
+
+  for (NSDictionary *issue in issues)
+  {
+    NSArray *notes = [issue objectForKey:@"Notes"];
+
+    for (NSDictionary *entry in [@[issue] arrayByAddingObjectsFromArray:notes ?: @[]])
+    {
+      NSString *message = [entry objectForKey:@"Message"];
+      NSString *title = [NSString stringWithFormat:@"%@: %@", [entry objectForKey:@"Type"], message];
+      NSMenuItem *item = [menu addItemWithTitle:title action:@selector(_copyBuildIssue:)
+                                  keyEquivalent:@""];
+      [item setTarget:self];
+      [item setRepresentedObject:message];
+      [item setToolTip:_(@"Copy message")];
+    }
+  }
+  if ([menu numberOfItems] > 0)
+  {
+    [NSMenu popUpContextMenu:menu withEvent:event forView:view];
+  }
 }
 
 @end

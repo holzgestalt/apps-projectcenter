@@ -36,6 +36,7 @@
 #import <ProjectCenter/PCProjectManager.h>
 #import <ProjectCenter/PCProject.h>
 #import <ProjectCenter/PCProjectBrowser.h>
+#import <ProjectCenter/PCProjectBuilder.h>
 #import <ProjectCenter/PCProjectEditor.h>
 #import <ProjectCenter/PCDefinitionFinder.h>
 #import <ProjectCenter/PCProjectWindow.h>
@@ -609,6 +610,7 @@
 
   [ev setEditable:_isEditable];
   [ev setShowsInvisibles:[self _showsInvisibles]];
+  [ev setBuildIssues:_buildIssues];
 
   [self _applyColorsToView:ev];
   [ev turnOffLigatures:self];
@@ -846,6 +848,7 @@ static NSData *PCEditorTextData(NSString *text,
   RELEASE(undoManager);
 
   RELEASE(_lastSaveDate);
+  RELEASE(_buildIssues);
 
   [super dealloc];
 }
@@ -853,6 +856,39 @@ static NSData *PCEditorTextData(NSString *text,
 - (NSString *)filePath
 {
   return _path;
+}
+
+- (void)_setBuildIssues:(NSArray *)issues
+{
+  if (_buildIssues == issues || [_buildIssues isEqualToArray:issues])
+  {
+    return;
+  }
+  ASSIGN(_buildIssues, issues);
+  [_intEditorView setBuildIssues:issues];
+  [_extEditorView setBuildIssues:issues];
+}
+
+- (void)_updateBuildIssuesFromBuilder:(PCProjectBuilder *)builder
+{
+  NSDate *sourceDate = [builder buildIssueSourceDate];
+  BOOL matchesBuild = !_isEdited && _lastSaveDate != nil && sourceDate != nil
+    && [_lastSaveDate compare:sourceDate] != NSOrderedDescending;
+
+  [self _setBuildIssues:matchesBuild ? [builder issuesForFile:_path] : nil];
+}
+
+- (void)_buildIssuesChanged:(NSNotification *)notification
+{
+  [self _updateBuildIssuesFromBuilder:[notification object]];
+}
+
+- (void)_buildIssueTextChanged:(NSNotification *)notification
+{
+  if ([_storage editedMask] & NSTextStorageEditedCharacters)
+  {
+    [self _setBuildIssues:nil];
+  }
 }
 
 // --- Protocol
@@ -914,6 +950,23 @@ static NSData *PCEditorTextData(NSString *text,
 
   fm = [NSFileManager defaultManager];
   ASSIGN(_lastSaveDate, [[fm attributesOfItemAtPath:[_path stringByResolvingSymlinksInPath] error:NULL] fileModificationDate]);
+
+  if ([_editorManager isKindOfClass:[PCProjectEditor class]])
+  {
+    PCProjectBuilder *builder = [[_editorManager project] projectBuilder];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+
+    if (builder != nil)
+    {
+      [center addObserver:self selector:@selector(_buildIssuesChanged:)
+                     name:PCProjectBuilderDidChangeNotification object:builder];
+      [center addObserver:self selector:@selector(_buildIssuesChanged:)
+                     name:PCProjectBuilderIssuesDidChangeNotification object:builder];
+      [center addObserver:self selector:@selector(_buildIssueTextChanged:)
+                     name:NSTextStorageDidProcessEditingNotification object:_storage];
+      [self _updateBuildIssuesFromBuilder:builder];
+    }
+  }
 
   //  [self _createInternalView];
   /*  if (categoryPath) // category == nil if we're non project editor
@@ -1049,6 +1102,7 @@ static NSData *PCEditorTextData(NSString *text,
   // Set path
   [_path autorelease];
   _path = [path copy];
+  [self _setBuildIssues:nil];
 
   // Post notification
   [[NSNotificationCenter defaultCenter]

@@ -11,6 +11,7 @@
 #import <ProjectCenter/PCProjectManager.h>
 
 #define PCBreakpointGutterWidth 18.0
+#define PCBuildIssueStripeWidth 3.0
 
 @interface PCLineNumberRulerView (PrivateMethods)
 - (void)_loadBreakpoints;
@@ -408,6 +409,7 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
     NSSize labelSize;
     NSPoint point;
     CGFloat markerY;
+    NSColor *issueColor;
     
     charRange = [layoutManager characterRangeForGlyphRange:NSMakeRange(glyphIndex, 1)
                                           actualGlyphRange:NULL];
@@ -425,6 +427,10 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
                                              actualCharacterRange:NULL];
       if (NSMaxRange(nextGlyphRange) > glyphIndex)
       {
+        if (glyphIndex == glyphRange.location)
+        {
+          lineNumber++;
+        }
         glyphIndex = NSMaxRange(nextGlyphRange) - 1;
       }
       continue;
@@ -432,6 +438,15 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
     
     glyphRect = [layoutManager boundingRectForGlyphRange:NSMakeRange(glyphIndex, 1)
                                          inTextContainer:textContainer];
+    markerY = NSMinY(glyphRect) + inset.height - NSMinY(visibleRect);
+    issueColor = [_textView buildIssueColorAtLine:lineNumber];
+    if (issueColor != nil)
+    {
+      [[issueColor colorWithAlphaComponent:0.10] setFill];
+      NSRectFillUsingOperation(NSMakeRect(NSMinX(bounds), markerY,
+                                         NSWidth(bounds), NSHeight(glyphRect)),
+                               NSCompositingOperationSourceOver);
+    }
     if (_showsLineNumbers)
     {
       label = [NSString stringWithFormat:@"%lu", (unsigned long)lineNumber];
@@ -442,7 +457,6 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
       [label drawAtPoint:point withAttributes:_attributes];
     }
     
-    markerY = NSMinY(glyphRect) + inset.height - NSMinY(visibleRect);
     /* Xcode: a blue tag across the gutter for a breakpoint, a green one
      * for the line where the program is paused. */
     if ([_breakpoints containsObject:[NSNumber numberWithUnsignedInteger:lineNumber]])
@@ -469,6 +483,12 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
                                      MAX(4.0, NSHeight(glyphRect) - 6.0)),
                           [NSColor colorWithCalibratedRed:0.30 green:0.70 blue:0.30 alpha:1.0]);
     }
+    if (issueColor != nil)
+    {
+      [issueColor setFill];
+      NSRectFill(NSMakeRect(NSMaxX(bounds) - PCBuildIssueStripeWidth, markerY,
+                            PCBuildIssueStripeWidth, NSHeight(glyphRect)));
+    }
     
     lineNumber++;
   }
@@ -485,9 +505,9 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   NSTextContainer *textContainer;
   NSString *string;
   NSRect visibleRect;
-  NSSize inset;
+  NSPoint origin;
   NSPoint containerPoint;
-  NSUInteger glyphIndex;
+  NSUInteger glyphIndex, glyphCount;
   NSRange charRange;
   
   string = [_textView string];
@@ -499,16 +519,18 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   layoutManager = [_textView layoutManager];
   textContainer = [_textView textContainer];
   visibleRect = [_textView visibleRect];
-  inset = [_textView textContainerInset];
-  containerPoint = NSMakePoint(0.0,
-                               NSMinY(visibleRect) + point.y - inset.height);
+  origin = [_textView textContainerOrigin];
+  containerPoint = NSMakePoint([textContainer lineFragmentPadding],
+                               NSMinY(visibleRect) + point.y - origin.y);
   
   glyphIndex = [layoutManager glyphIndexForPoint:containerPoint
                                  inTextContainer:textContainer];
-  if (glyphIndex >= [string length])
+  glyphCount = [layoutManager numberOfGlyphs];
+  if (glyphCount == 0)
   {
-    glyphIndex = [string length] - 1;
+    return 1;
   }
+  glyphIndex = MIN(glyphIndex, glyphCount - 1);
   
   charRange = [layoutManager characterRangeForGlyphRange:NSMakeRange(glyphIndex, 1)
                                         actualGlyphRange:NULL];
@@ -526,6 +548,15 @@ static void PCDrawBreakpointTag(NSRect rect, NSColor *fill)
   BOOL hasBreakpoint;
   
   point = [self convertPoint:[event locationInWindow] fromView:nil];
+  if (point.x >= NSMaxX([self bounds]) - PCBuildIssueStripeWidth)
+  {
+    line = [self _lineNumberForPoint:point];
+    if ([_textView buildIssueColorAtLine:line] != nil)
+    {
+      [_textView showBuildIssuesAtLine:line forEvent:event inView:self];
+      return;
+    }
+  }
   if (point.x >= PCBreakpointGutterWidth)
   {
     return;

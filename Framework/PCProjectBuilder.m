@@ -166,6 +166,8 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   RELEASE(componentView);
   RELEASE(errorArray);
   RELEASE(errorString);
+  RELEASE(issuesByFile);
+  RELEASE(buildIssueSourceDate);
   RELEASE(buildResult);
 
   //  NSLog(@"Project Builder--> RC: %i", [self retainCount]);
@@ -370,6 +372,46 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   }
   [issues addObjectsFromArray:includes];
   return issues;
+}
+
+- (NSArray *)issuesForFile:(NSString *)path
+{
+  if ([path length] == 0 || [errorArray count] == 0)
+  {
+    return nil;
+  }
+  if (issuesByFile == nil)
+  {
+    NSMutableDictionary *byFile = [NSMutableDictionary dictionary];
+
+    for (NSDictionary *issue in [self issues])
+    {
+      NSString *file = [issue objectForKey:@"File"];
+      NSString *type = [issue objectForKey:@"Type"];
+      NSMutableArray *fileIssues;
+
+      if (![file isAbsolutePath] || [[issue objectForKey:@"Line"] integerValue] <= 0
+          || !([type isEqual:@"error"] || [type isEqual:@"warning"]))
+      {
+        continue;
+      }
+      file = IssueFile(file, nil);
+      fileIssues = [byFile objectForKey:file];
+      if (fileIssues == nil)
+      {
+        fileIssues = [NSMutableArray array];
+        [byFile setObject:fileIssues forKey:file];
+      }
+      [fileIssues addObject:issue];
+    }
+    issuesByFile = [byFile copy];
+  }
+  return [issuesByFile objectForKey:IssueFile(path, [project projectPath])];
+}
+
+- (NSDate *)buildIssueSourceDate
+{
+  return buildIssueSourceDate;
 }
 
 - (int)errorsCount
@@ -1069,6 +1111,8 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   // Run make task
   [logOutput setString:@""];
   [errorArray removeAllObjects];
+  DESTROY(issuesByFile);
+  ASSIGN(buildIssueSourceDate, [NSDate date]);
   DESTROY(buildResult);
   [NOTIFICATION_CENTER postNotificationName:PCProjectBuilderDidChangeNotification
                                      object:self];
@@ -1608,6 +1652,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   if (items)
   {
     [errorArray addObjectsFromArray:items];
+    DESTROY(issuesByFile);
     if (issueUpdateTimer == nil)
     {
       // The timer is invalidated on teardown. Under manual reference counting

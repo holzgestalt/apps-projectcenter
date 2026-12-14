@@ -42,6 +42,9 @@
   BOOL               editorUsesTabs;
   BOOL               editorIndentSettingsLoaded;
   BOOL               showsInvisibles;
+  NSDictionary      *buildIssueLines;
+  NSDictionary      *buildIssueRanges;
+  NSMutableDictionary *buildIssueBadges;
 }
 
 + (NSFont *)defaultEditorFont;
@@ -60,6 +63,10 @@
 - (BOOL)showsInvisibles;
 - (void)setShowsInvisibles:(BOOL)flag;
 - (void)toggleInvisibles:(id)sender;
+
+- (void)setBuildIssues:(NSArray *)issues;
+- (NSColor *)buildIssueColorAtLine:(NSUInteger)line;
+- (void)showBuildIssuesAtLine:(NSUInteger)line forEvent:(NSEvent *)event inView:(NSView *)view;
 
 - (void)setEditor:(NSObject <CodeEditor> *)anEditor;
 

@@ -101,6 +101,8 @@ typedef enum _ErrorLevel {
   // Error logging
   NSMutableArray  *errorArray;
   NSTimer         *issueUpdateTimer;
+  NSDictionary    *issuesByFile;
+  NSDate          *buildIssueSourceDate;
   NSString        *buildResult;
   BOOL            buildSucceeded;
   NSMutableString *errorString;
@@ -147,6 +149,9 @@ typedef enum _ErrorLevel {
  * has "File", "Line", "Column" (NSNumbers), "Type" ("error", "warning" or
  * "note") and "Message". */
 - (NSArray *)issues;
+/* Source errors and warnings for the editor, with their associated notes. */
+- (NSArray *)issuesForFile:(NSString *)path;
+- (NSDate *)buildIssueSourceDate;
 - (int)errorsCount;
 - (int)warningsCount;
 /* "Build succeeded", "Build failed" and the like for the last build or

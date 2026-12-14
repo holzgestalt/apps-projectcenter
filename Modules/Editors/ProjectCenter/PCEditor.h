@@ -54,6 +54,7 @@
   BOOL            _isWindowed;
   BOOL            _isExternal;
   NSDate          *_lastSaveDate;
+  NSArray         *_buildIssues;
 
   // Search
   NSView          *goToLineView;
