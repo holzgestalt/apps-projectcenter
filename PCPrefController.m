@@ -322,6 +322,7 @@ static PCPrefController *_prefCtrllr = nil;
 
 - (void)showPanel:(id)sender
 {
+  BOOL firstShow = panel == nil;
   if (panel == nil
       && PCLoadNib(@"Preferences", self) == NO)
   {
@@ -330,7 +331,7 @@ static PCPrefController *_prefCtrllr = nil;
   }
 
   [panel setFrameAutosaveName:@"Preferences"];
-  BOOL restoredFrame = [panel setFrameUsingName:@"Preferences"];
+  BOOL restoredFrame = !firstShow || [panel setFrameUsingName:@"Preferences"];
 
   [self loadPrefsSections];
 
@@ -361,13 +362,10 @@ static PCPrefController *_prefCtrllr = nil;
     return;
   }
 
-  NSView *content = [panel contentView];
   NSView *container = [sectionsView contentView];
+  NSView *content = [panel contentView];
   if ([view superview] == container)
-  {
     return;
-  }
-
   [content layoutSubtreeIfNeeded];
   NSSize size = [view fittingSize];
   // Keep the nib's spacing where the constraints allow the pane to compress.
