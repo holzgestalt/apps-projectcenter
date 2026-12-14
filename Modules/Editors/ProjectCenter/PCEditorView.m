@@ -55,87 +55,6 @@
 #define SYNTAX_HL_DELAY 0.05
 #define EDITOR_TAB_WIDTH 2
 
-/**
- * Computes the indenting offset of the last line before the passed
- * start offset containg text in the passed string, e.g.
- *
- * ComputeIndentingOffset(@"  Hello World", 12) = 2
- * ComputeIndentingOffset(@"    Try this one out\n"
- *                        @"      ", 27) = 4
- *
- * @argument string The string in which to do the computation.
- * @argument start The start offset from which to start looking backwards.
- * @return The ammount of spaces the last line containing text is offset
- *      from it's start.
- */
-static NSInteger ComputeIndentingOffset(NSString * string, NSUInteger start)
-{
-  SEL sel = @selector(characterAtIndex:);
-  unichar (* charAtIndex)(NSString *, SEL, NSUInteger) =
-  (unichar (*)(NSString *, SEL, NSUInteger))
-  [string methodForSelector: sel];
-  unichar c;
-  NSInteger firstCharOffset = -1;
-  NSInteger offset;
-  NSInteger startOffsetFromLineStart = -1;
-
-  if ([string length] == 0 || start == 0)
-  {
-    return 0;
-  }
-  if (start > [string length])
-  {
-    start = [string length];
-  }
-
-  for (offset = (NSInteger)start - 1; offset >= 0; offset--)
-  {
-    c = charAtIndex(string, sel, offset);
-
-    if (c == '\n')
-    {
-      if (startOffsetFromLineStart < 0)
-      {
-        startOffsetFromLineStart = start - offset - 1;
-      }
-
-      if (firstCharOffset >= 0)
-      {
-        firstCharOffset = firstCharOffset - offset - 1;
-        break;
-      }
-    }
-    else if (!isspace(c))
-    {
-      firstCharOffset = offset;
-    }
-  }
-
-  return firstCharOffset >= 0 ? firstCharOffset : 0;
-
-  /*  if (firstCharOffset >= 0)
-   {
-   // if the indenting of the current line is lower than the indenting
-   // of the previous actual line, we return the lower indenting
-   if (startOffsetFromLineStart >= 0 &&
-   startOffsetFromLineStart < firstCharOffset)
-   {
-   return startOffsetFromLineStart;
-   }
-   // otherwise we return the actual indenting, so that any excess
-   // space is trimmed and the lines are aligned according the last
-   // indenting level
-   else
-   {
-   return firstCharOffset;
-   }
-   }
-   else
-   {
-   return 0;
-   }*/
-}
-
 static BOOL IsOpeningDelimiter(unichar c)
 {
   return c == '{' || c == '[' || c == '(';
@@ -180,8 +99,8 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 - (NSString *)clangFormatPathForFilePath:(NSString *)filePath;
 - (void)loadIndentSettingsFromClangFormatAtPath:(NSString *)path;
 - (NSString *)indentStringForColumnCount:(NSUInteger)columns;
-- (NSInteger)leadingWhitespaceLengthOfLineAtIndex:(NSInteger)index
-                                        forString:(NSString *)string;
+- (NSInteger)indentationColumnsOfLineAtIndex:(NSInteger)index
+                                   forString:(NSString *)string;
 - (NSInteger)indentForLineAtIndex:(NSInteger)index
                         forString:(NSString *)string;
 - (NSInteger)indentAfterNewlineAtIndex:(NSInteger)index
@@ -232,6 +151,8 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 {
   NSString *filePath;
   NSString *clangFormatPath;
+  NSDictionary *projectIndentation;
+  NSNumber *setting;
 
   if (editorIndentSettingsLoaded)
   {
@@ -253,6 +174,24 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   if (clangFormatPath != nil)
   {
     [self loadIndentSettingsFromClangFormatAtPath:clangFormatPath];
+  }
+
+  // Xcode's explicit settings for this file override the formatting defaults.
+  projectIndentation = [editor projectIndentation];
+  setting = [projectIndentation objectForKey:@"indentWidth"];
+  if (setting != nil)
+  {
+    editorIndentWidth = [setting unsignedIntegerValue];
+  }
+  setting = [projectIndentation objectForKey:@"tabWidth"];
+  if (setting != nil)
+  {
+    editorTabWidth = [setting unsignedIntegerValue];
+  }
+  setting = [projectIndentation objectForKey:@"usesTabs"];
+  if (setting != nil)
+  {
+    editorUsesTabs = [setting boolValue];
   }
 }
 
@@ -382,27 +321,33 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   return indentString;
 }
 
-- (NSInteger)leadingWhitespaceLengthOfLineAtIndex:(NSInteger)index
-                                        forString:(NSString *)string
+- (NSInteger)indentationColumnsOfLineAtIndex:(NSInteger)index
+                                   forString:(NSString *)string
 {
-  NSInteger line_start;
-  NSInteger offset;
-  NSInteger string_length;
+  NSInteger line_start = [self lineStartIndexForIndex:index forString:string];
+  NSInteger string_length = [string length];
+  NSInteger tab_width = [self editorTabWidth];
+  NSInteger columns = 0;
 
-  line_start = [self lineStartIndexForIndex:index forString:string];
-  string_length = [string length];
-
-  for (offset = line_start; offset < string_length; offset++)
+  for (NSInteger offset = line_start; offset < string_length; offset++)
   {
     unichar c = [string characterAtIndex:offset];
 
-    if (c == '\n' || !isspace(c))
+    if (c == '\t')
+    {
+      columns += tab_width - (columns % tab_width);
+    }
+    else if (c == ' ')
+    {
+      columns++;
+    }
+    else
     {
       break;
     }
   }
 
-  return offset - line_start;
+  return columns;
 }
 
 - (NSInteger)indentForLineAtIndex:(NSInteger)index
@@ -453,8 +398,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
         NSInteger line_start;
         NSInteger cur_line_start;
 
-        indent = [self leadingWhitespaceLengthOfLineAtIndex:offset
-                                                  forString:string];
+        indent = [self indentationColumnsOfLineAtIndex:offset forString:string];
         line_start = [self lineStartIndexForIndex:offset
                                         forString:string];
         cur_line_start = [self lineStartIndexForIndex:index
@@ -480,8 +424,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
         NSInteger line_start;
         NSInteger cur_line_start;
 
-        indent = [self leadingWhitespaceLengthOfLineAtIndex:offset
-                                                  forString:string];
+        indent = [self indentationColumnsOfLineAtIndex:offset forString:string];
         line_start = [self lineStartIndexForIndex:offset
                                         forString:string];
         cur_line_start = [self lineStartIndexForIndex:index
@@ -507,8 +450,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
         NSInteger line_start;
         NSInteger cur_line_start;
 
-        indent = [self leadingWhitespaceLengthOfLineAtIndex:offset
-                                                  forString:string];
+        indent = [self indentationColumnsOfLineAtIndex:offset forString:string];
         line_start = [self lineStartIndexForIndex:offset
                                         forString:string];
         cur_line_start = [self lineStartIndexForIndex:index
@@ -528,7 +470,12 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
     }
   }
 
-  return ComputeIndentingOffset(string, index);
+  NSCharacterSet *nonWhitespace = [[NSCharacterSet whitespaceAndNewlineCharacterSet] invertedSet];
+  NSRange previousText = [string rangeOfCharacterFromSet:nonWhitespace
+                                                options:NSBackwardsSearch
+                                                  range:NSMakeRange(0, index)];
+  return previousText.location == NSNotFound ? 0
+    : [self indentationColumnsOfLineAtIndex:previousText.location forString:string];
 }
 
 - (NSInteger)indentAfterNewlineAtIndex:(NSInteger)index
@@ -585,8 +532,7 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
     {
       if (level == 0)
       {
-        return [self leadingWhitespaceLengthOfLineAtIndex:offset
-                                                forString:string];
+        return [self indentationColumnsOfLineAtIndex:offset forString:string];
       }
       level--;
     }
@@ -989,34 +935,12 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
 // Go backward to first '\n' char or start of file
 - (NSInteger)lineStartIndexForIndex:(NSInteger)index forString:(NSString *)string
 {
-  NSInteger line_start;
-  NSInteger string_length = [string length];
-
-  if (string_length == 0)
+  NSInteger line_start = MAX(0, MIN(index, (NSInteger)[string length]));
+  while (line_start > 0 && [string characterAtIndex:line_start - 1] != '\n')
   {
-    return 0;
+    line_start--;
   }
-  if (index >= string_length)
-  {
-    index = string_length - 1;
-  }
-  if (index < 0)
-  {
-    return 0;
-  }
-
-  // Get line start index moving from index backwards
-  for (line_start = index;line_start > 0;line_start--)
-  {
-    if ([string characterAtIndex:line_start] == '\n' &&
-        line_start != index)
-    {
-      line_start++;
-      break;
-    }
-  }
-
-  return line_start > index ? index : line_start;
+  return line_start;
 }
 
 - (NSInteger)lineEndIndexForIndex:(NSInteger)index forString:(NSString *)string
@@ -1049,171 +973,45 @@ static unichar OpeningDelimiterForClosingDelimiter(unichar c)
   return line_end < string_length ? line_end : string_length;
 }
 
-- (NSInteger)previousLineStartIndexForIndex:(NSInteger)index forString:(NSString *)string
+- (void)performIndentation
 {
-  NSInteger cur_line_start;
-  NSInteger prev_line_start;
-
-  cur_line_start = [self lineStartIndexForIndex:index forString:string];
-  if (cur_line_start == 0)
-  {
-    return 0;
-  }
-  prev_line_start = [self lineStartIndexForIndex:cur_line_start-1
-                                       forString:string];
-
-  return prev_line_start;
-}
-
-- (NSInteger)nextLineStartIndexForIndex:(NSInteger)index forString:(NSString *)string
-{
-  NSInteger cur_line_end;
-  NSInteger next_line_start;
+  NSString *string = [self string];
+  NSInteger location = [self selectedRange].location;
+  NSInteger line_start = [self lineStartIndexForIndex:location forString:string];
+  NSInteger first_char_index = line_start;
   NSInteger string_length = [string length];
+  NSCharacterSet *whitespace = [NSCharacterSet whitespaceCharacterSet];
+  unichar first_char = 0;
 
-  cur_line_end = [self lineEndIndexForIndex:index forString:string];
-  next_line_start = cur_line_end + 1;
-
-  if (next_line_start < string_length)
+  for (; first_char_index < string_length; first_char_index++)
   {
-    return next_line_start;
+    first_char = [string characterAtIndex:first_char_index];
+    if (first_char == '\n' || ![whitespace characterIsMember:first_char])
+    {
+      break;
+    }
+  }
+
+  NSInteger columns;
+  if (IsClosingDelimiter(first_char))
+  {
+    columns = [self indentForClosingDelimiterAtIndex:first_char_index forString:string];
   }
   else
   {
-    return string_length;
-  }
-}
-
-- (unichar)firstCharOfLineForIndex:(NSInteger)index forString:(NSString *)string
-{
-  NSInteger line_start = [self lineStartIndexForIndex:index forString:string];
-  NSInteger i;
-  unichar c;
-  NSInteger string_length = [string length];
-
-  c = 0;
-  if (string_length == 0 || line_start >= string_length)
-  {
-    return c;
-  }
-  // Get leading whitespaces range
-  for (i = line_start; i < string_length; i++)
-  {
-    c = [string characterAtIndex:i];
-    if (c == '\n' || !isspace(c))
+    columns = [self indentForLineAtIndex:location forString:string];
+    if (first_char == '{' && [self lineBeforeIndexIsControlStatement:location forString:string])
     {
-      break;
+      columns += [self editorIndentWidth];
     }
   }
 
-  return c;
-}
-
-- (unichar)firstCharOfPrevLineForIndex:(NSInteger)index forString:(NSString *)string
-{
-  NSInteger line_start = [self previousLineStartIndexForIndex:index
-                                                    forString:string];
-
-  return [self firstCharOfLineForIndex:line_start forString:string];
-}
-
-- (void)performIndentation
-{
-  NSString  *string = [self string];
-  NSInteger location;
-  NSInteger line_start;
-  NSInteger offset;
-  NSInteger string_length;
-  unichar   c, clfc;
-  NSRange   wsRange = NSMakeRange(0, 0);
-  NSMutableString *indentString;
-  NSCharacterSet  *wsCharSet = [NSCharacterSet whitespaceCharacterSet];
-  NSInteger tabWidth;
-  //  int point;
-
-  location = [self selectedRange].location;
-  string_length = [string length];
-  tabWidth = [self editorIndentWidth];
-
-  //  point = [self nextLineStartIndexForIndex:location forString:string];
-  //  [self setSelectedRange:NSMakeRange(point, 0)];
-
-  clfc = [self firstCharOfLineForIndex:location forString:string];
-
-  // Get leading whitespaces range
-  line_start = [self lineStartIndexForIndex:location forString:string];
-  for (offset = line_start; offset < string_length; offset++)
+  NSRange whitespace_range = NSMakeRange(line_start, first_char_index - line_start);
+  NSString *indent = [self indentStringForColumnCount:columns];
+  if ([self shouldChangeTextInRange:whitespace_range replacementString:indent])
   {
-    c = [string characterAtIndex:offset];
-    if (c == '\n' || ![wsCharSet characterIsMember:c])
-    {
-      wsRange = NSMakeRange(line_start, offset-line_start);
-      break;
-    }
+    [[self textStorage] replaceCharactersInRange:whitespace_range withString:indent];
   }
-  if (offset >= string_length)
-  {
-    wsRange = NSMakeRange(line_start, string_length - line_start);
-  }
-
-  // Get indent
-  line_start = [self previousLineStartIndexForIndex:location forString:string];
-  for (offset = line_start; offset < string_length; offset++)
-  {
-    c = [string characterAtIndex:offset];
-    if (c == '\n' || ![wsCharSet characterIsMember:c])
-    {
-      offset = offset - line_start;
-      break;
-    }
-  }
-  if (string_length == 0 || offset >= string_length)
-  {
-    offset = 0;
-  }
-
-  offset = [self indentForLineAtIndex:location forString:string];
-  if (IsClosingDelimiter(clfc))
-  {
-    NSInteger first_char_index;
-
-    first_char_index = line_start + wsRange.length;
-    offset = [self indentForClosingDelimiterAtIndex:first_char_index
-                                          forString:string];
-  }
-  else if (clfc == '{'
-           && [self lineBeforeIndexIsControlStatement:location
-                                            forString:string])
-  {
-    offset += tabWidth;
-  }
-
-  if (offset < 0)
-  {
-    offset = 0;
-  }
-
-  // Get offset from BOL of previous line
-  //  offset = ComputeIndentingOffset([self string], line_start-1);
-  // Replace current line whitespaces with new ones
-  indentString = [[self indentStringForColumnCount:offset] mutableCopy];
-
-  if ([self shouldChangeTextInRange:wsRange
-                  replacementString:indentString])
-    [[self textStorage] replaceCharactersInRange:wsRange
-                                      withString:indentString];
-
-  /*  if (location > line_start + offset)
-   {
-   point = location - offset;
-   }
-   else
-   {
-   point = location;
-   }
-   [self setSelectedRange:NSMakeRange(point, 0)];*/
-
-  [indentString release];
 }
 
 @end

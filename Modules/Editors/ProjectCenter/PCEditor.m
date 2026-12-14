@@ -710,22 +710,32 @@ static NSData *PCEditorTextData(NSString *text,
 
 @implementation PCEditor
 
-/* The encoding the project keeps for the file (Xcode's fileEncoding), or 0. */
-- (NSStringEncoding)_projectEncoding
+- (id)_projectFileSettingForKey:(NSString *)key
 {
   PCProject    *project = nil;
-  NSDictionary *encodings;
+  NSDictionary *settings;
 
   if ([_editorManager respondsToSelector:@selector(project)])
   {
     project = [_editorManager project];
   }
-  encodings = [[project projectDict] objectForKey:@"XCODE_FILE_ENCODINGS"];
-  if (![encodings isKindOfClass:[NSDictionary class]])
+  settings = [[project projectDict] objectForKey:key];
+  if (![settings isKindOfClass:[NSDictionary class]])
   {
-    return 0;
+    return nil;
   }
-  return [[encodings objectForKey:[_path stringByStandardizingPath]] unsignedIntegerValue];
+  return [settings objectForKey:[_path stringByStandardizingPath]];
+}
+
+/* The encoding the project keeps for the file (Xcode's fileEncoding), or 0. */
+- (NSStringEncoding)_projectEncoding
+{
+  return [[self _projectFileSettingForKey:@"XCODE_FILE_ENCODINGS"] unsignedIntegerValue];
+}
+
+- (NSDictionary *)projectIndentation
+{
+  return [self _projectFileSettingForKey:@"XCODE_FILE_INDENTATION"];
 }
 
 - (BOOL)_rangeIsValidForEditorSelection:(NSRange)range

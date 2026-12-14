@@ -62,7 +62,31 @@ static void SortGroup(NSMutableDictionary *group)
 
 static NSDictionary *ReadNestedProject(NSString *path, NSString *name, NSString *display,
                                        NSMutableDictionary *paths, NSMutableDictionary *encodings,
-                                       NSMutableSet *projects);
+                                       NSMutableDictionary *indentations, NSMutableSet *projects);
+
+static NSDictionary *ReadIndentation(NSDictionary *object, NSDictionary *inherited)
+{
+  NSMutableDictionary *indentation = nil;
+  for (NSString *key in @[@"usesTabs", @"indentWidth", @"tabWidth"])
+  {
+    id value = [object objectForKey:key];
+    NSNumber *setting = nil;
+    if ([key isEqual:@"usesTabs"])
+    {
+      if ([value respondsToSelector:@selector(boolValue)])
+        setting = [NSNumber numberWithBool:[value boolValue]];
+    }
+    else if ([value respondsToSelector:@selector(integerValue)] && [value integerValue] > 0)
+      setting = [NSNumber numberWithInteger:[value integerValue]];
+    if (setting)
+    {
+      if (!indentation)
+        indentation = inherited ? [[inherited mutableCopy] autorelease] : [NSMutableDictionary dictionary];
+      [indentation setObject:setting forKey:key];
+    }
+  }
+  return indentation ?: inherited;
+}
 
 /* Returns the navigator node for a reference: a group {Name, Children} or a
  * file {Name, File}, or nil when nothing below it exists locally. File paths
@@ -70,12 +94,14 @@ static NSDictionary *ReadNestedProject(NSString *path, NSString *name, NSString 
  * the folder of the project the reference is in. The flat identifier-to-path
  * map still feeds ProjectCenter's file categories, and encodings gets the
  * text encoding Xcode keeps for a file (fileEncoding, an NSStringEncoding) by
- * its path. With projects, the paths of the projects being read, a project
+ * its path. When requested, indentations also records file and inherited group
+ * settings by path. With projects, the paths of the projects being read, a project
  * inside this one is read as a group of its own groups; without, it is a
  * file. */
 static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString *root,
                                NSString *display, NSDictionary *objects, NSMutableDictionary *paths,
-                               NSMutableDictionary *encodings, NSMutableSet *visited,
+                               NSMutableDictionary *encodings, NSMutableDictionary *indentations,
+                               NSDictionary *inheritedIndentation, NSMutableSet *visited,
                                NSMutableSet *projects)
 {
   if (![identifier isKindOfClass:[NSString class]] || [visited containsObject:identifier]) return nil;
@@ -93,6 +119,7 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
   path = [path stringByStandardizingPath];
   NSString *name = [object objectForKey:@"name"];
   if (![name isKindOfClass:[NSString class]] || ![name length]) name = [component lastPathComponent];
+  NSDictionary *indentation = indentations ? ReadIndentation(object, inheritedIndentation) : nil;
   /* Xcode 16+ can store folders rather than an explicit reference per file. */
   if ([[object objectForKey:@"isa"] isEqual:@"PBXFileSystemSynchronizedRootGroup"])
   {
@@ -110,6 +137,7 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
       if (package) [enumerator skipDescendents];
       if ([type isEqual:NSFileTypeDirectory] && !package) continue;
       [paths setObject:fullPath forKey:[identifier stringByAppendingPathComponent:entry]];
+      if (indentation) [indentations setObject:indentation forKey:fullPath];
       NSArray *parts = [entry pathComponents];
       NSMutableDictionary *container = group;
       for (NSUInteger i = 0; i + 1 < [parts count]; i++)
@@ -137,13 +165,14 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
 
     if (projects && [[[path pathExtension] lowercaseString] isEqual:@"xcodeproj"])
     {
-      NSDictionary *nested = ReadNestedProject(path, name, display, paths, encodings, projects);
+      NSDictionary *nested = ReadNestedProject(path, name, display, paths, encodings, indentations, projects);
 
       if (nested) return nested;
     }
     [paths setObject:path forKey:identifier];
     if ([encoding respondsToSelector:@selector(integerValue)] && [encoding integerValue] > 0)
       [encodings setObject:[NSNumber numberWithInteger:[encoding integerValue]] forKey:path];
+    if (indentation) [indentations setObject:indentation forKey:path];
     return Leaf((name ? name : [path lastPathComponent]), path, display);
   }
   NSMutableDictionary *group = Group(name);
@@ -151,8 +180,8 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
   if ([children isKindOfClass:[NSArray class]])
     for (NSString *child in children)
     {
-      NSDictionary *node = ReadGroup(child, path, root, display, objects, paths, encodings, visited,
-                                     projects);
+      NSDictionary *node = ReadGroup(child, path, root, display, objects, paths, encodings,
+                                     indentations, indentation, visited, projects);
       if (node) [[group objectForKey:@"Children"] addObject:node];
     }
   return [[group objectForKey:@"Children"] count] ? group : nil;
@@ -166,7 +195,7 @@ static NSDictionary *ReadGroup(NSString *identifier, NSString *parent, NSString 
  * projects being read. */
 static NSDictionary *ReadNestedProject(NSString *path, NSString *name, NSString *display,
                                        NSMutableDictionary *paths, NSMutableDictionary *encodings,
-                                       NSMutableSet *projects)
+                                       NSMutableDictionary *indentations, NSMutableSet *projects)
 {
   NSDictionary *plist, *objects, *project, *main;
   NSMutableDictionary *nestedPaths, *group;
@@ -182,7 +211,7 @@ static NSDictionary *ReadNestedProject(NSString *path, NSString *name, NSString 
   nestedPaths = [NSMutableDictionary dictionary];
   [projects addObject:path];
   main = ReadGroup([project objectForKey:@"mainGroup"], root, root, display, objects, nestedPaths, encodings,
-                   [NSMutableSet set], projects);
+                   indentations, nil, [NSMutableSet set], projects);
   [projects removeObject:path];
   if (![[main objectForKey:@"Children"] count]) return nil;
   for (NSString *identifier in nestedPaths)
@@ -369,8 +398,9 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
       [NSException raise:@"XcodeImport" format:@"The application target has no name."];
     NSMutableDictionary *paths = [NSMutableDictionary dictionary];
     NSMutableDictionary *encodings = [NSMutableDictionary dictionary];
+    NSMutableDictionary *indentations = [NSMutableDictionary dictionary];
     NSDictionary *mainGroup = ReadGroup([project objectForKey:@"mainGroup"], root, root, root, objects, paths,
-                                        encodings, [NSMutableSet set], [NSMutableSet setWithObject:path]);
+                                        encodings, indentations, nil, [NSMutableSet set], [NSMutableSet setWithObject:path]);
     NSMutableDictionary *result = [NSMutableDictionary dictionaryWithObjectsAndKeys:
                                    path, PCXcodeProjectMarker, @"Application", @"PROJECT_TYPE",
                                    (SupportsGNUstep(target, objects) ? [target objectForKey:@"productName"] ?: [target objectForKey:@"name"] : [target objectForKey:@"name"]), @"PROJECT_NAME",
@@ -380,6 +410,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
     [result setObject:(groups ? groups : [NSArray array]) forKey:@"XCODE_GROUPS"];
     /* The code editor reads and saves a file in the encoding Xcode keeps for it. */
     [result setObject:encodings forKey:@"XCODE_FILE_ENCODINGS"];
+    [result setObject:indentations forKey:@"XCODE_FILE_INDENTATION"];
     for (NSString *key in @[@"CLASS_FILES", @"HEADER_FILES", @"OTHER_SOURCES", @"INTERFACES", @"IMAGES", @"OTHER_RESOURCES", @"SUPPORTING_FILES"])
       [result setObject:[NSMutableArray array] forKey:key];
     NSString *prefix = [root stringByAppendingString:@"/"];
@@ -441,7 +472,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
   [overview setObject:[plist objectForKey:@"rootObject"] forKey:@"Identifier"];
   ReadGroup([project objectForKey:@"mainGroup"], [path stringByDeletingLastPathComponent],
             [path stringByDeletingLastPathComponent], [path stringByDeletingLastPathComponent], objects,
-            paths, [NSMutableDictionary dictionary], [NSMutableSet set], nil);
+            paths, nil, nil, nil, [NSMutableSet set], nil);
   if ([plist objectForKey:@"objectVersion"])
     [overview setObject:[plist objectForKey:@"objectVersion"] forKey:@"Format"];
   if ([project objectForKey:@"developmentRegion"])
@@ -846,7 +877,7 @@ static NSDictionary *MembershipFile(NSDictionary *plist, NSString *projectPath, 
   NSMutableDictionary *paths = [NSMutableDictionary dictionary];
   NSMutableSet *identifiers = [NSMutableSet set];
 
-  ReadGroup(project[@"mainGroup"], root, root, root, objects, paths, [NSMutableDictionary dictionary],
+  ReadGroup(project[@"mainGroup"], root, root, root, objects, paths, nil, nil, nil,
             [NSMutableSet set], nil);
   file = [file stringByStandardizingPath];
   for (NSString *identifier in paths)

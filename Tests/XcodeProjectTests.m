@@ -1877,9 +1877,9 @@ int main(int argc, char **argv)
     "SCRIPT={isa=PBXShellScriptBuildPhase;name=\"Make Version\";shellScript=\"echo hi\";files=();};"
     "DEP={isa=PBXTargetDependency;target=AGG;};"
     "AGG={isa=PBXAggregateTarget;name=Scripts;};"
-    "ROOT={isa=PBXGroup;children=(SRC,SYNC,SDK,VARIANT,ROOT);sourceTree=\"<group>\";};"
-    "SRC={isa=PBXGroup;path=Sources;sourceTree=\"<group>\";children=(MAIN,HEADER,ABS);};"
-    "MAIN={isa=PBXFileReference;fileEncoding=4;path=\"Café file.m\";sourceTree=\"<group>\";};"
+    "ROOT={isa=PBXGroup;children=(SRC,SYNC,SDK,VARIANT,ROOT);sourceTree=\"<group>\";tabWidth=4;};"
+    "SRC={isa=PBXGroup;path=Sources;sourceTree=\"<group>\";children=(MAIN,HEADER,ABS);usesTabs=0;};"
+    "MAIN={isa=PBXFileReference;fileEncoding=4;path=\"Café file.m\";sourceTree=\"<group>\";usesTabs=1;indentWidth=4;};"
     "HEADER={isa=PBXFileReference;fileEncoding=30;path=Include/Header.h;sourceTree=SOURCE_ROOT;};"
     "ABS={isa=PBXFileReference;path=\"/not/a/real/file.m\";sourceTree=\"<absolute>\";};"
     "SYNC={isa=PBXFileSystemSynchronizedRootGroup;path=Modern;sourceTree=\"<group>\";};"
@@ -1911,6 +1911,16 @@ int main(int argc, char **argv)
           && [[encodings objectForKey:[[root stringByAppendingPathComponent:@"Include/Header.h"] stringByStandardizingPath]]
               unsignedIntegerValue] == NSMacOSRomanStringEncoding
           && [encodings count] == 2, @"file encodings by path");
+    NSDictionary *indentation = [dict objectForKey:@"XCODE_FILE_INDENTATION"];
+    NSString *sourcePath = [[root stringByAppendingPathComponent:@"Sources/Café file.m"] stringByStandardizingPath];
+    NSString *headerPath = [[root stringByAppendingPathComponent:@"Include/Header.h"] stringByStandardizingPath];
+    NSString *synchronizedPath = [[root stringByAppendingPathComponent:@"Modern/Nested/New.m"] stringByStandardizingPath];
+    Check([[indentation objectForKey:sourcePath] isEqual:(@{@"usesTabs": @YES, @"tabWidth": @4, @"indentWidth": @4})],
+          @"file indentation overrides group settings and inherits group tab width");
+    Check([[indentation objectForKey:headerPath] isEqual:(@{@"usesTabs": @NO, @"tabWidth": @4})],
+          @"source-root reference inherits indentation from its containing group");
+    Check([[indentation objectForKey:synchronizedPath] isEqual:@{@"tabWidth": @4}],
+          @"synchronized file inherits project tab width");
     NSArray *groups = [dict objectForKey:@"XCODE_GROUPS"];
     Check([[groups valueForKey:@"Name"] isEqual:(@[@"Sources", @"Modern", @"MainMenu.xib"])], @"group tree keeps Xcode order and drops SDK references");
     NSArray *sources = [[groups objectAtIndex:0] objectForKey:@"Children"];

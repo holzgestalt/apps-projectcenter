@@ -123,6 +123,7 @@
 - (BOOL)resignFirstResponder:(PCEditorView *)view;
 
 - (NSString *)filePath;
+- (NSDictionary *)projectIndentation;
 
 // ===========================================================================
 // ==== Parser and scrolling and Line Status
