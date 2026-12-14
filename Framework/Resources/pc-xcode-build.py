@@ -973,6 +973,7 @@ class Build:
                 for image in source.rglob('*'):
                     if image.suffix.lower() in ('.png', '.jpg', '.jpeg'):
                         shutil.copy2(image, destination / image.name)
+                self.color_assets(source, destination / 'Colors')
                 print(f'note: copied raster images from asset catalog: {source}', file=sys.stderr)
                 continue
             target = destination / source.name
@@ -983,6 +984,23 @@ class Build:
                 shutil.copytree(source, target, dirs_exist_ok=True)
             else:
                 shutil.copy2(source, target)
+
+    def color_assets(self, catalog, destination):
+        """Install color sets by their asset names, including opted-in namespaces."""
+        for contents in sorted(catalog.rglob('*.colorset/Contents.json')):
+            relative = contents.relative_to(catalog)
+            folder = catalog
+            namespace = destination
+            for group in relative.parts[:-2]:
+                folder /= group
+                metadata = folder / 'Contents.json'
+                if metadata.is_file():
+                    properties = json.loads(metadata.read_text(encoding='utf-8')).get('properties', {})
+                    if properties.get('provides-namespace') is True:
+                        namespace /= group
+            target = namespace / contents.parent.name / contents.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(contents, target)
 
     def app_icon(self, project, ref, settings, destination):
         """Copies the largest image of the target's app icon set

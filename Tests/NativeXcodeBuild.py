@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
     (root / 'Settings.xcconfig').write_text('FIXTURE = 7\nGCC_PREPROCESSOR_DEFINITIONS = FIXTURE=$(FIXTURE)\n'
                                            'CLANG_ENABLE_OBJC_ARC = YES\nOTHER_CFLAGS = -fno-bounds-safety\n')
     (root / 'Main.m').write_text('''#import <Foundation/Foundation.h>
+#import <AppKit/NSColor.h>
+#import <AppKit/NSGraphics.h>
 #if FIXTURE != 7
 #error XCConfig settings were not applied
 #endif
@@ -34,6 +36,8 @@ int main(void) { @autoreleasepool {
  NSString *path=[[NSBundle mainBundle] pathForResource:@"Message" ofType:@"txt"];
  NSString *text=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
  if(![text isEqual:Message()] || DependencyValue()!=42) return 1;
+ NSColor *divider = [[NSColor colorNamed:@"dividerColor"] colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+ if (!divider || divider.redComponent != 0.25 || divider.alphaComponent != 0.5) return 2;
  puts(text.UTF8String);
 } return 0; }
 ''')
@@ -84,6 +88,16 @@ int main(void) { @autoreleasepool {
     objects['PROJECT']['targets'].append('MAC_APP')
     objects['MAC_APP'] = dict(objects['APP'], name='MacFixture', buildConfigurationList='MAC_CONFIGS', buildPhases=['MAC_SOURCES'])
     objects['MAC_CONFIGS'] = {'isa':'XCConfigurationList','buildConfigurations':['MAC_DEBUG','MAC_RELEASE']}
+    colors = root / 'Images.xcassets' / 'Colors'
+    divider_set = colors / 'dividerColor.colorset' / 'Contents.json'
+    divider_set.parent.mkdir(parents=True)
+    divider_set.write_text(json.dumps({'colors': [{'idiom': 'universal', 'color': {
+        'color-space': 'srgb', 'components': {'red': '0.25', 'green': '0.5', 'blue': '0.75', 'alpha': '0.5'}}}]}))
+    theme = colors / 'Theme'
+    namespaced = theme / 'dividerColor.colorset' / 'Contents.json'
+    namespaced.parent.mkdir(parents=True)
+    (theme / 'Contents.json').write_text(json.dumps({'properties': {'provides-namespace': True}}))
+    namespaced.write_text(divider_set.read_text())
     for name in ('DEBUG','RELEASE'):
         objects['MAC_'+name] = {'isa':'XCBuildConfiguration','name':name.title(),'buildSettings':{'SUPPORTED_PLATFORMS':'macosx'}}
     objects['MAC_SOURCES'] = {'isa':'PBXSourcesBuildPhase','files':['EXCLUDED_BUILD']}
@@ -115,6 +129,8 @@ int main(void) { @autoreleasepool {
     assert 'module Library {\n  umbrella header "Library/Library.h"' in module_map, module_map
     resources = executable.parent/'Resources'
     assert (resources/'icon.png').read_bytes() == b'fixture-raster-resource'
+    assert (resources/'Colors/dividerColor.colorset/Contents.json').read_bytes() == divider_set.read_bytes()
+    assert (resources/'Colors/Theme/dividerColor.colorset/Contents.json').read_bytes() == namespaced.read_bytes()
     info = plistlib.loads((resources/'Info-gnustep.plist').read_bytes())
     assert info['CFBundleIconFile']=='icon.png'
     # The app icon set's largest image up to 512 pixels is the application's icon.
