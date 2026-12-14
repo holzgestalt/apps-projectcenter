@@ -484,7 +484,7 @@ fingerprint() {
         done
         ;;
       swift-foundation)
-        recipe pinned_source swift_overlay_source swift_files
+        recipe pinned_source swift_overlay_source swift_files foundation_essentials_key build_foundation_essentials
         cat "$STATE/swift" 2>/dev/null || true
         echo "$SWIFT_FOUNDATION_COMMIT $SWIFT_COLLECTIONS_COMMIT"
         source_state "$SOURCES/libs-base/Swift" "$LIBS_BASE_URL"
@@ -1570,6 +1570,76 @@ swift_files() {
   find "$@" -name '*.swift' | sort | sed 's/.*/"&"/' > "$list"
 }
 
+# What FoundationEssentials is built from: its recipe, the pinned
+# commits, and the swiftc wrapper, which names the compiler.
+foundation_essentials_key() {
+  {
+    recipe build_foundation_essentials
+    echo "$SWIFT_FOUNDATION_COMMIT $SWIFT_COLLECTIONS_COMMIT"
+    cat "$DEST/bin/swiftc"
+  } | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])'
+}
+
+# Builds swift-foundation's FoundationEssentials, with swift-collections
+# and its C shims, into FOLDER: lib/libFoundationEssentials.so, and in
+# modules/ the Swift modules and the shims' module map that the modules
+# importing it need.
+build_foundation_essentials() {
+  out="$1"
+  rm -rf "${out:?}"
+  mkdir -p "$out/lib" "$out/modules"
+  pinned_source swift-foundation "$SWIFT_FOUNDATION_URL" "$SWIFT_FOUNDATION_COMMIT"
+  pinned_source swift-collections "$SWIFT_COLLECTIONS_URL" "$SWIFT_COLLECTIONS_COMMIT"
+  shims="$WORK/swift-foundation/Sources/_FoundationCShims"
+  objects="$WORK/foundation-essentials-build"
+  rm -rf "${objects:?}"
+  mkdir -p "$objects"
+
+  # swift-foundation's C shims, linked into FoundationEssentials; its
+  # module map, for the modules that import FoundationEssentials.
+  for file in platform_shims string_shims uuid; do
+    "$DEST/bin/clang" -fPIC -O2 -D_GNU_SOURCE -I "$shims/include" -c "$shims/$file.c" \
+      -o "$objects/cshims-$file.o"
+  done
+  "$DEST/bin/ar" rcs "$objects/lib_FoundationCShims.a" "$objects"/cshims-*.o
+  mkdir -p "$out/modules/_FoundationCShims"
+  cp "$shims/include/"* "$out/modules/_FoundationCShims/"
+
+  # swift-collections as the one module FoundationEssentials imports.
+  collections="$WORK/swift-collections/Sources"
+  swift_files "$objects/collections.files" "$collections/DequeModule" "$collections/OrderedCollections" \
+    "$collections/RopeModule" "$collections/InternalCollectionsUtilities"
+  "$DEST/bin/swiftc" -parse-as-library -O -module-cache-path "$objects/module-cache" \
+    -module-name _FoundationCollections \
+    -D COLLECTIONS_SINGLE_MODULE -Xfrontend -allowable-client -Xfrontend FoundationEssentials \
+    -emit-module -emit-module-path "$out/modules/_FoundationCollections.swiftmodule" \
+    -emit-library -static -Xcc -fPIC -o "$objects/lib_FoundationCollections.a" "@$objects/collections.files"
+
+  # FoundationEssentials, with the settings of swift-foundation's CMake build.
+  swift_files "$objects/essentials.files" "$WORK/swift-foundation/Sources/FoundationEssentials"
+  {
+    for version in 6.0.2 6.1 6.2 6.3 6.4; do
+      echo "-Xfrontend -enable-experimental-feature -Xfrontend \"AvailabilityMacro=FoundationPreview $version:macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26\""
+    done
+    for feature in VariadicGenerics Lifetimes AddressableTypes BuiltinModule AccessLevelOnImport StrictConcurrency; do
+      echo "-Xfrontend -enable-experimental-feature -Xfrontend $feature"
+    done
+    for feature in InferSendableFromCaptures MemberImportVisibility; do
+      echo "-Xfrontend -enable-upcoming-feature -Xfrontend $feature"
+    done
+  } > "$objects/essentials.flags"
+  # The wrapper links with GNUstep's libraries only when it isn't asked
+  # for a module too, so -L says where they are.
+  "$DEST/bin/swiftc" -parse-as-library -O -module-cache-path "$objects/module-cache" \
+    -module-name FoundationEssentials -module-link-name FoundationEssentials \
+    -package-name SwiftFoundation "@$objects/essentials.flags" -I "$out/modules" -Xcc -D_GNU_SOURCE \
+    -emit-module -emit-module-path "$out/modules/FoundationEssentials.swiftmodule" \
+    -emit-library -o "$out/lib/libFoundationEssentials.so" -Xlinker -soname=libFoundationEssentials.so \
+    -L "$SYSROOT$PREFIX/lib" -no-toolchain-stdlib-rpath -L "$objects" \
+    -l_FoundationCollections -l_FoundationCShims -lswiftSynchronization "@$objects/essentials.files"
+  rm -rf "${objects:?}" "${WORK:?}/swift-foundation" "${WORK:?}/swift-collections"
+}
+
 # Foundation in Swift as on macOS, with the GNUstep Swift toolchain's
 # compiler. Swift sees libs-base's Foundation through its module map and
 # Foundation.apinotes (Swift/generate-foundation-overlay.py), which give its
@@ -1593,11 +1663,8 @@ step_swift_foundation() {
     echo "error: build libs-base (with Foundation.apinotes) and Swift first" >&2
     return 1
   }
-  pinned_source swift-foundation "$SWIFT_FOUNDATION_URL" "$SWIFT_FOUNDATION_COMMIT"
-  pinned_source swift-collections "$SWIFT_COLLECTIONS_URL" "$SWIFT_COLLECTIONS_COMMIT"
   swift_overlay_source
   overlay="$WORK/libs-base-swift"
-  shims="$WORK/swift-foundation/Sources/_FoundationCShims"
   build="$WORK/swift-foundation-build"
   stage="$WORK/swift-foundation-stage"
   modules="$stage$PREFIX/lib/swift/linux"
@@ -1608,45 +1675,19 @@ step_swift_foundation() {
   # for a module too, so these say where they are.
   link="-L $prefix/lib -L $stage$PREFIX/lib -no-toolchain-stdlib-rpath"
 
-  # swift-foundation's C shims, linked into FoundationEssentials; its
-  # module map, for the modules that import FoundationEssentials.
-  for file in platform_shims string_shims uuid; do
-    "$DEST/bin/clang" -fPIC -O2 -D_GNU_SOURCE -I "$shims/include" -c "$shims/$file.c" \
-      -o "$build/cshims-$file.o"
-  done
-  "$DEST/bin/ar" rcs "$build/lib_FoundationCShims.a" "$build"/cshims-*.o
-  mkdir -p "$modules/_FoundationCShims"
-  cp "$shims/include/"* "$modules/_FoundationCShims/"
-
-  # swift-collections as the one module FoundationEssentials imports.
-  collections="$WORK/swift-collections/Sources"
-  swift_files "$build/collections.files" "$collections/DequeModule" "$collections/OrderedCollections" \
-    "$collections/RopeModule" "$collections/InternalCollectionsUtilities"
-  "$swiftc" -parse-as-library -O -module-cache-path "$cache" -module-name _FoundationCollections \
-    -D COLLECTIONS_SINGLE_MODULE -Xfrontend -allowable-client -Xfrontend FoundationEssentials \
-    -emit-module -emit-module-path "$modules/_FoundationCollections.swiftmodule" \
-    -emit-library -static -Xcc -fPIC -o "$build/lib_FoundationCollections.a" "@$build/collections.files"
-
-  # FoundationEssentials, with the settings of swift-foundation's CMake build.
-  swift_files "$build/essentials.files" "$WORK/swift-foundation/Sources/FoundationEssentials"
-  {
-    for version in 6.0.2 6.1 6.2 6.3 6.4; do
-      echo "-Xfrontend -enable-experimental-feature -Xfrontend \"AvailabilityMacro=FoundationPreview $version:macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26\""
-    done
-    for feature in VariadicGenerics Lifetimes AddressableTypes BuiltinModule AccessLevelOnImport StrictConcurrency; do
-      echo "-Xfrontend -enable-experimental-feature -Xfrontend $feature"
-    done
-    for feature in InferSendableFromCaptures MemberImportVisibility; do
-      echo "-Xfrontend -enable-upcoming-feature -Xfrontend $feature"
-    done
-  } > "$build/essentials.flags"
-  # shellcheck disable=SC2086 # $link is words
-  "$swiftc" -parse-as-library -O -module-cache-path "$cache" -module-name FoundationEssentials \
-    -module-link-name FoundationEssentials -package-name SwiftFoundation "@$build/essentials.flags" -I "$modules" -Xcc -D_GNU_SOURCE \
-    -emit-module -emit-module-path "$modules/FoundationEssentials.swiftmodule" \
-    -emit-library -o "$stage$PREFIX/lib/libFoundationEssentials.so" -Xlinker -soname=libFoundationEssentials.so \
-    $link -L "$build" -l_FoundationCollections -l_FoundationCShims -lswiftSynchronization \
-    "@$build/essentials.files"
+  # FoundationEssentials takes most of the step's time and changes only
+  # with its pinned sources and the compiler, so it is built once for them
+  # and kept in cache/, not with each change of the overlay.
+  essentials="$DEST/cache/foundation-essentials-$(foundation_essentials_key)"
+  if [ -f "$essentials/lib/libFoundationEssentials.so" ]; then
+    echo "FoundationEssentials: built before, in $essentials"
+  else
+    rm -rf "${DEST:?}/cache/foundation-essentials-"*
+    build_foundation_essentials "$essentials.new"
+    mv "$essentials.new" "$essentials"
+  fi
+  cp "$essentials/lib/libFoundationEssentials.so" "$stage$PREFIX/lib/"
+  cp -R "$essentials/modules/." "$modules/"
 
   # ObjectiveC: the Swift types of BOOL and SEL.
   # shellcheck disable=SC2086
