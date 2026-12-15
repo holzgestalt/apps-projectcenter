@@ -81,6 +81,47 @@
 //==== Menu stuff
 //============================================================================
 
+#ifndef GNUSTEP
+- (void)moveApplicationMenuItems
+{
+  NSMenu *mainMenu = [NSApp mainMenu];
+  NSArray *items = [[[mainMenu itemArray] copy] autorelease];
+  NSMenu *applicationMenu = [[items firstObject] submenu];
+
+  if (applicationMenu == nil)
+  {
+    return;
+  }
+
+  /* The shared XIB puts Hide and Quit in the GNUstep main menu. Cocoa
+   * displays the first submenu as the application menu. */
+  for (NSMenuItem *item in items)
+  {
+    SEL action = [item action];
+    NSString *title;
+
+    if (action == @selector(hide:))
+    {
+      title = NSLocalizedString(@"Hide ProjectCenter", @"Application menu");
+    }
+    else if (action == @selector(terminate:))
+    {
+      title = NSLocalizedString(@"Quit ProjectCenter", @"Application menu");
+    }
+    else
+    {
+      continue;
+    }
+
+    [mainMenu removeItem:item];
+    [item setTitle:title];
+    [item setTarget:NSApp];
+    [applicationMenu addItem:[NSMenuItem separatorItem]];
+    [applicationMenu addItem:item];
+  }
+}
+#endif
+
 // Edit
 
 - (void)addConvertMenu

@@ -52,6 +52,10 @@
 //==== Menu stuff
 //============================================================================
 
+#ifndef GNUSTEP
+- (void)moveApplicationMenuItems;
+#endif
+
 // Info
 - (void)showInfoPanel:(id)sender;
 - (void)showPrefWindow:(id)sender;

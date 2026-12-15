@@ -181,6 +181,9 @@ PCDirectoryContainsProjectWrapper(NSFileManager *fm, NSString *path)
 
 - (void)applicationWillFinishLaunching:(NSNotification *)notification
 {
+#ifndef GNUSTEP
+  [menuController moveApplicationMenuItems];
+#endif
   [menuController addConvertMenu];
 	[menuController addProductMenu];
 }
