@@ -44,7 +44,7 @@ zlib1g-dev libgmp-dev libcurl4-gnutls-dev
 libjpeg-dev libtiff-dev libpng-dev libgif-dev liblcms2-dev
 libfreetype-dev libfontconfig-dev libcairo2-dev libx11-dev libxext-dev
 libxt-dev libxft-dev libxrender-dev libxrandr-dev libxmu-dev
-libgtk-4-dev
+libgtk-4-dev libwebkitgtk-6.0-dev
 '''.split()
 
 # Packages a sysroot doesn't need: programs, interpreters, services, data.

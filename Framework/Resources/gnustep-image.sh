@@ -63,7 +63,7 @@ step_packages() {
       zlib1g-dev libgmp-dev libavahi-client-dev libcurl4-gnutls-dev \
       libjpeg-dev libtiff-dev libpng-dev libgif-dev libaspell-dev libcups2-dev \
       libfreetype-dev libfontconfig-dev libcairo2-dev libx11-dev libxext-dev \
-      libxt-dev libxft-dev libxrender-dev libxrandr-dev libxmu-dev libgtk-4-dev
+      libxt-dev libxft-dev libxrender-dev libxrandr-dev libxmu-dev libgtk-4-dev libwebkitgtk-6.0-dev
     rm -rf /var/lib/apt/lists/*
   else
     install_packages ca-certificates git make cmake pkgconf-pkg-config clang lld gcc-c++ python3 file \
@@ -72,7 +72,7 @@ step_packages() {
       zlib-devel gmp-devel avahi-devel libcurl-devel \
       libjpeg-turbo-devel libtiff-devel libpng-devel giflib-devel aspell-devel cups-devel \
       freetype-devel fontconfig-devel cairo-devel libX11-devel libXext-devel \
-      libXt-devel libXft-devel libXrender-devel libXrandr-devel libXmu-devel gtk4-devel
+      libXt-devel libXft-devel libXrender-devel libXrandr-devel libXmu-devel gtk4-devel webkitgtk6.0-devel
     dnf clean all >/dev/null
   fi
 

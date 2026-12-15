@@ -821,6 +821,15 @@ class Build:
         if modules:
             (include / 'module.modulemap').write_text(''.join(modules))
 
+    def sdk_framework_flags(self, target):
+        flags = getattr(self.sdk, 'framework_flags', None)
+        if flags is None:
+            return [], []
+        frameworks = {Path(project.objects[fileid].get('path', '')).stem
+                      for project, ref in self.closure(target)
+                      for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase')}
+        return flags(frameworks)
+
     def compile_target(self, project, ref, include):
         settings = project.settings(ref)
         directory = self.directory(project, ref)
@@ -846,7 +855,11 @@ class Build:
         common += self.option_flags
         common += ['-O' + str(settings.get('GCC_OPTIMIZATION_LEVEL', '0'))]
         entries = [(project.paths[fileid], flags) for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
+        sdk_sources = set()
+        framework_cflags = []
         if (project, ref) in self.selected_targets and self.sdk:
+            framework_cflags, _ = self.sdk_framework_flags((project, ref))
+            sdk_sources = {Path(source) for source in self.sdk.SOURCES}
             entries += [(Path(source), {'COMPILER_FLAGS': '-fobjc-arc'}) for source in self.sdk.SOURCES]
         headers = [p for q in self.projects.values() for p in q.paths.values() if p.suffix in ('.h', '.pch', '.xcconfig') and p.is_file()]
         headers += [Path(__file__)]
@@ -881,7 +894,12 @@ class Build:
                 raise FileNotFoundError(source)
             obj = directory / (hashlib.sha256(str(source).encode()).hexdigest()[:12] + '-' + source.name + '.o')
             cpp = source.suffix in ('.mm', '.cc', '.cpp')
-            command = [os.environ.get('CXX', 'clang++') if cpp else os.environ.get('CC', 'clang'), *common, '-I' + str(source.parent)]
+            compiler = os.environ.get('CXX', 'clang++') if cpp else os.environ.get('CC', 'clang')
+            # Prefer the native framework headers in the adapters themselves.
+            # WebKitGTK's webkit/webkit.h and the SDK's WebKit/WebKit.h collide
+            # on case-insensitive filesystems.
+            command = [compiler, *(framework_cflags if source in sdk_sources else []),
+                       *common, '-I' + str(source.parent)]
             if swift_header:
                 command += ['-I' + str(swift_header.parent)]
             if cpp:
@@ -1220,6 +1238,8 @@ class Build:
             libs.append('-lopal')
         if self.sdk:
             libs += self.sdk.link_flags()
+            _, framework_libs = self.sdk_framework_flags(product)
+            libs += framework_libs
         self.external_libraries(app_targets, libs)
         tools = [target for target in app_targets if target != product and self.is_tool(*target)]
         for tool in tools:

@@ -52,7 +52,7 @@ zlib-devel gmp-devel libcurl-devel
 libjpeg-turbo-devel libtiff-devel libpng-devel giflib-devel lcms2-devel
 freetype-devel fontconfig-devel cairo-devel libX11-devel libXext-devel
 libXt-devel libXft-devel libXrender-devel libXrandr-devel libXmu-devel
-gtk4-devel
+gtk4-devel webkitgtk6.0-devel
 '''.split()
 
 # Packages a sysroot doesn't need: programs, interpreters, services, data.
