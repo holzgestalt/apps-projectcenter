@@ -81,18 +81,58 @@ cp "$APP/Contents/MacOS/$EXE" "$BUNDLE/$EXE"
 if [ -d "$APP/Contents/Resources" ]; then
   (cd "$APP/Contents/Resources" && tar -cf - .) | (cd "$BUNDLE/Resources" && tar -xf -)
 fi
+# The frameworks and plug-ins built for Linux; Mac ones (Mach-O, such as a
+# subproject's that is built for the Mac) stay out.
 for folder in Frameworks PlugIns; do
-  if [ -d "$APP/Contents/$folder" ]; then cp -R "$APP/Contents/$folder" "$BUNDLE/$folder"; fi
+  [ -d "$APP/Contents/$folder" ] || continue
+  for item in "$APP/Contents/$folder"/*; do
+    [ -e "$item" ] || continue
+    base=$(basename "$item")
+    if [ -f "$item" ]; then
+      binary=$item
+    else
+      binary="$item/${base%.*}"
+      [ -f "$binary" ] || binary=$(find "$item" -type f -perm -u+x 2>/dev/null | head -n 1)
+    fi
+    if [ -n "$binary" ] && [ "$(head -c 4 "$binary" | od -An -c | tr -d ' ')" = '177ELF' ]; then
+      mkdir -p "$BUNDLE/$folder"
+      cp -R "$item" "$BUNDLE/$folder/"
+    else
+      echo "warning: $folder/$base is not built for Linux; it is left out of the package"
+    fi
+  done
 done
-plutil -convert xml1 -o "$BUNDLE/Resources/Info-gnustep.plist" "$PLIST"
-gsinfo() {
-  /usr/libexec/PlistBuddy -c "$1" "$BUNDLE/Resources/Info-gnustep.plist" >/dev/null 2>&1 || true
-}
-gsinfo "Add :NSExecutable string $EXE"
+# Info-gnustep.plist, with what GNUstep reads differently, as ProjectCenter's
+# compiler writes it: NSExecutable, NSIcon, and document types by name.
+python3 -I - "$PLIST" "$BUNDLE/Resources/Info-gnustep.plist" "$EXE" <<'PY'
+import plistlib
+import sys
+
+source, target, executable = sys.argv[1:]
+with open(source, "rb") as file:
+    info = plistlib.load(file)
+info.update(CFBundleExecutable=executable, NSExecutable=executable,
+            NSPrincipalClass=info.get("NSPrincipalClass", "NSApplication"))
+if info.get("CFBundleIconFile") and not info.get("NSIcon"):
+    info["NSIcon"] = info["CFBundleIconFile"]
+exported = {entry["UTTypeIdentifier"]: entry for entry in info.get("UTExportedTypeDeclarations", [])
+            if entry.get("UTTypeIdentifier")}
+for document in info.get("CFBundleDocumentTypes", []):
+    # GNUstep finds a document's class by CFBundleTypeName; Cocoa by the UTI
+    # in LSItemContentTypes.
+    types = document.get("LSItemContentTypes", [])
+    if types:
+        document["CFBundleTypeName"] = types[0]
+        tags = exported.get(types[0], {}).get("UTTypeTagSpecification", {})
+        extensions = tags.get("public.filename-extension")
+        if extensions and not document.get("CFBundleTypeExtensions"):
+            document["CFBundleTypeExtensions"] = extensions if isinstance(extensions, list) else [extensions]
+    if not document.get("NSDocumentClass"):
+        document.pop("NSDocumentClass", None)
+with open(target, "wb") as file:
+    plistlib.dump(info, file)
+PY
 ICONFILE=$(info CFBundleIconFile)
-if [ -z "$(info NSIcon)" ] && [ -n "$ICONFILE" ]; then
-  gsinfo "Add :NSIcon string $ICONFILE"
-fi
 
 if [ "${GNUSTEP_INCLUDE_GNUSTEP:-YES}" != NO ]; then
   RUNTIME="$BUNDLE/GNUstep"

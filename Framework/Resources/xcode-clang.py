@@ -118,6 +118,18 @@ def linker_options(options, linker_args, rpaths):
         i += 1
 
 
+def is_linux_library(path):
+    with open(path, 'rb') as file:
+        magic = file.read(8)
+    if magic.startswith(b'\x7fELF'):
+        return True
+    if magic in (b'!<arch>\n', b'!<thin>\n'):
+        # An archive can hold either ELF or Mach-O object files.
+        headers = subprocess.run([BIN / 'readelf', '-h', path], capture_output=True)
+        return b'ELF Header:' in headers.stdout
+    return False
+
+
 def write_dependency_info(path, inputs, output):
     # ld64's format, which Xcode reads after linking: a version record, then
     # the inputs (0x10) and the output (0x40).
@@ -212,6 +224,13 @@ def main(argv):
                 out.append('-lstdc++')
                 i += 1
                 continue
+            if not a.startswith('-') and ('.framework/' in a or a.endswith(('.dylib', '.tbd'))) \
+                    and (argv[i - 1] if i else '') != '-o' and Path(a).is_file() and not is_linux_library(a):
+                # A framework or library built for the Mac, such as one of a
+                # subproject, which Xcode links by its path.
+                print(f'warning: xcode-clang: {a} is built for the Mac; it is not linked', file=sys.stderr)
+                i += 1
+                continue
             if a == '-o' and nxt is not None:
                 output = nxt
             elif a.endswith(('.o', '.a', '.so')) and not a.startswith('-'):
@@ -231,13 +250,17 @@ def main(argv):
         for name in frameworks:
             mapped = FRAMEWORKS.get(name)
             if mapped is None:
-                # One the project builds itself: its library in its bundle.
-                built = next((Path(f) / f'{name}.framework' / name for f in search
-                              if (Path(f) / f'{name}.framework' / name).exists()), None)
+                # One the project builds itself: its library in its bundle, if
+                # it was built for Linux too (not a Mac framework, such as one
+                # of a subproject that is built for the Mac).
+                candidates = [Path(folder) / f'{name}.framework' / name for folder in search]
+                candidates = [candidate for candidate in candidates if candidate.is_file()]
+                built = next((candidate for candidate in candidates if is_linux_library(candidate)), None)
                 if built:
                     libraries.append(str(built))
                 else:
-                    print(f'warning: xcode-clang: GNUstep has no {name}.framework; it is not linked',
+                    reason = 'is built for the Mac' if candidates else 'has no GNUstep counterpart'
+                    print(f'warning: xcode-clang: {name}.framework {reason}; it is not linked',
                           file=sys.stderr)
                 continue
             for library in mapped:

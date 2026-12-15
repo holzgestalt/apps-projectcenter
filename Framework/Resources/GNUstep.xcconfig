@@ -47,14 +47,33 @@ GNUSTEP_EXCLUDED_ARCHS_YES = $(GNUSTEP_OTHER_ARCHS_$(GNUSTEP_ARCH))
 EXCLUDED_ARCHS = $(inherited) $(GNUSTEP_EXCLUDED_ARCHS_$(GNUSTEP_LINUX))
 ONLY_ACTIVE_ARCH = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))
 
+// Sources the Linux build leaves out (file names or patterns), such as code for
+// the Mac only: set it in the target's Build Settings.
+GNUSTEP_EXCLUDED_SOURCE_FILE_NAMES =
+GNUSTEP_EXCLUDED_SOURCES_YES = $(GNUSTEP_EXCLUDED_SOURCE_FILE_NAMES)
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(GNUSTEP_EXCLUDED_SOURCES_$(GNUSTEP_LINUX))
+
 // GNUstep has no Clang modules for Apple's frameworks: #import, not @import.
 CLANG_ENABLE_MODULES = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))
 
-// Interfaces as keyed archives (keyedobjects.nib in a nib folder), which
-// GNUstep loads, not the NIBArchive format of macOS 10.13 and later.
+// XIBs as they are, which GNUstep loads, not compiled into Apple's nibs.
 GNUSTEP_IBC_EXEC_ = ibtool
 GNUSTEP_IBC_EXEC_YES = $(GNUSTEP_TOOLCHAIN)/xcode/bin/ibtool
 IBC_EXEC = $(GNUSTEP_IBC_EXEC_$(GNUSTEP_LINUX))
+
+// Asset catalogs as images and an icon, since GNUstep can't read Assets.car.
+GNUSTEP_ASSETCATALOG_EXEC_ = actool
+GNUSTEP_ASSETCATALOG_EXEC_YES = $(GNUSTEP_TOOLCHAIN)/xcode/bin/actool
+ASSETCATALOG_EXEC = $(GNUSTEP_ASSETCATALOG_EXEC_$(GNUSTEP_LINUX))
+
+// DWARF in the binary: dsymutil reads only Mach-O. The table is keyed by the
+// inherited value as an identifier (dwarf-with-dsym: dwarf_with_dsym).
+GNUSTEP_DEBUG_FORMAT__dwarf = dwarf
+GNUSTEP_DEBUG_FORMAT__dwarf_with_dsym = dwarf-with-dsym
+GNUSTEP_DEBUG_FORMAT_YES_ = dwarf
+GNUSTEP_DEBUG_FORMAT_YES_dwarf = dwarf
+GNUSTEP_DEBUG_FORMAT_YES_dwarf_with_dsym = dwarf
+DEBUG_INFORMATION_FORMAT = $(GNUSTEP_DEBUG_FORMAT_$(GNUSTEP_LINUX)_$(inherited:identifier))
 
 // Mach-O only: signing, and Apple's strip (packaging strips with the toolchain's).
 CODE_SIGNING_ALLOWED = $(GNUSTEP_NO_$(GNUSTEP_LINUX)_$(inherited))

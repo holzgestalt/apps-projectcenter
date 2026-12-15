@@ -428,7 +428,7 @@ fingerprint() {
       sysroot) cat "$HERE/$DISTRIBUTION-sysroot.py" ;;
       wrappers) ;;
       xcode)
-        cat "$HERE/xcode-clang.py" "$HERE/xcode-ibtool.sh" "$HERE/xcode-package.sh" \
+        cat "$HERE/xcode-clang.py" "$HERE/xcode-ibtool.sh" "$HERE/xcode-actool.py" "$HERE/xcode-package.sh" \
           "$HERE/GNUstep.xcconfig" "$HERE/pc-xcode-build.py"
         ;;
       package)
@@ -1022,9 +1022,10 @@ EOF
 }
 
 # Xcode's own build system with this toolchain (CrossToolchain.md, From
-# Xcode): xcode-clang for its compiling and linking, its ibtool for keyed
-# nibs, the packaging of an archive, TargetConditionals.h, and the settings
-# that use them, xcode/GNUstep.xcconfig, which projects copy.
+# Xcode): xcode-clang for its compiling and linking, its ibtool and actool for
+# XIBs and asset catalogs GNUstep reads, the packaging of an archive,
+# TargetConditionals.h, and the settings that use them, xcode/GNUstep.xcconfig,
+# which projects copy.
 step_xcode() {
   cp "$HERE/xcode-clang.py" "$DEST/bin/xcode-clang.py"
   printf '#!/bin/sh\nexec /usr/bin/python3 -I %s "$@"\n' "'$DEST/bin/xcode-clang.py'" > "$DEST/bin/xcode-clang"
@@ -1032,6 +1033,9 @@ step_xcode() {
   mkdir -p "$DEST/xcode/bin" "$DEST/xcode/include"
   cp "$HERE/xcode-ibtool.sh" "$DEST/xcode/bin/ibtool"
   cp "$HERE/xcode-package.sh" "$DEST/xcode/bin/package"
+  cp "$HERE/xcode-actool.py" "$DEST/xcode/bin/actool.py"
+  printf '#!/bin/sh\nexec /usr/bin/python3 -I %s "$@"\n' "'$DEST/xcode/bin/actool.py'" > "$DEST/xcode/bin/actool"
+  chmod 755 "$DEST/xcode/bin/actool"
   chmod 755 "$DEST/xcode/bin/ibtool" "$DEST/xcode/bin/package"
   cp "$HERE/GNUstep.xcconfig" "$DEST/xcode/GNUstep.xcconfig"
   # Xcode projects include Apple's TargetConditionals.h, which GNUstep

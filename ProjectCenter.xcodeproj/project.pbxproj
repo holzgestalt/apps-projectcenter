@@ -34,6 +34,7 @@
 		CCDE0000000000000000000D /* plmerge.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE0000000000000000000E /* plmerge.py */; };
 		CCDE00000000000000000020 /* xcode-clang.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000021 /* xcode-clang.py */; };
 		CCDE00000000000000000022 /* xcode-ibtool.sh in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000023 /* xcode-ibtool.sh */; };
+		CCDE00000000000000000028 /* xcode-actool.py in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000029 /* xcode-actool.py */; };
 		CCDE00000000000000000024 /* xcode-package.sh in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000025 /* xcode-package.sh */; };
 		CCDE00000000000000000026 /* GNUstep.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000027 /* GNUstep.xcconfig */; };
 		CCDE0000000000000000000F /* libs-base-cross.config in Resources */ = {isa = PBXBuildFile; fileRef = CCDE00000000000000000010 /* libs-base-cross.config */; };
@@ -650,6 +651,7 @@
 		CCDE0000000000000000000E /* plmerge.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "Framework/Resources/plmerge.py"; sourceTree = SOURCE_ROOT; };
 		CCDE00000000000000000021 /* xcode-clang.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "Framework/Resources/xcode-clang.py"; sourceTree = SOURCE_ROOT; };
 		CCDE00000000000000000023 /* xcode-ibtool.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Framework/Resources/xcode-ibtool.sh"; sourceTree = SOURCE_ROOT; };
+		CCDE00000000000000000029 /* xcode-actool.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "Framework/Resources/xcode-actool.py"; sourceTree = SOURCE_ROOT; };
 		CCDE00000000000000000025 /* xcode-package.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Framework/Resources/xcode-package.sh"; sourceTree = SOURCE_ROOT; };
 		CCDE00000000000000000027 /* GNUstep.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Framework/Resources/GNUstep.xcconfig"; sourceTree = SOURCE_ROOT; };
 		CCDE00000000000000000010 /* libs-base-cross.config */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Framework/Resources/libs-base-cross.config"; sourceTree = SOURCE_ROOT; };
@@ -1296,6 +1298,7 @@
 				CCDE00000000000000000010 /* libs-base-cross.config */,
 				CCDE00000000000000000021 /* xcode-clang.py */,
 				CCDE00000000000000000023 /* xcode-ibtool.sh */,
+				CCDE00000000000000000029 /* xcode-actool.py */,
 				CCDE00000000000000000025 /* xcode-package.sh */,
 				CCDE00000000000000000027 /* GNUstep.xcconfig */,
 				F84AE18E99CEF44FD09476C9 /* BuildAttributes.xib */,
@@ -2452,6 +2455,7 @@
 				CCDE0000000000000000000F /* libs-base-cross.config in Resources */,
 				CCDE00000000000000000020 /* xcode-clang.py in Resources */,
 				CCDE00000000000000000022 /* xcode-ibtool.sh in Resources */,
+				CCDE00000000000000000028 /* xcode-actool.py in Resources */,
 				CCDE00000000000000000024 /* xcode-package.sh in Resources */,
 				CCDE00000000000000000026 /* GNUstep.xcconfig in Resources */,
 				32B86604A08E6257CDECC0D3 /* ProjectWindow.xib in Resources */,

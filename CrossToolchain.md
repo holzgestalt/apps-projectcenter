@@ -82,7 +82,8 @@ the tools that make Mach-O. The `xcode` step of `make-toolchain.sh` installs the
 | In the toolchain | What it does |
 | --- | --- |
 | `bin/xcode-clang` | Xcode's `CC`, `LD` and `LDPLUSPLUS`. It turns Xcode's arguments for Apple's clang (`-target arm64-apple-macos…`, `-isysroot`, `-filelist`, ld64's `-Xlinker` options, `-framework`) into the toolchain clang's: its Linux target and sysroot, `gnustep-config`'s flags, ELF linking with lld, and GNUstep's libraries for Apple's frameworks (linked `--as-needed`, as Clang modules link frameworks on the Mac). It writes ld64's dependency info, which Xcode reads. |
-| `xcode/bin/ibtool` | Xcode's `IBC_EXEC`: Apple's `ibtool` for macOS 10.12, whose nibs are keyed archives (`keyedobjects.nib` in a nib folder), which GNUstep loads, not the NIBArchive format of later versions. |
+| `xcode/bin/ibtool` | Xcode's `IBC_EXEC`. GNUstep loads XIBs, not the NIBArchive format of Apple's compiled nibs (which `ibtool` writes for any XIB with newer features, whatever the deployment target), so it copies each XIB into the bundle as it is, as ProjectCenter's builds do. Storyboards still go to Apple's `ibtool`. |
+| `xcode/bin/actool` | Xcode's `ASSETCATALOG_EXEC`. GNUstep can't read `Assets.car`: it copies the catalogs' images into the bundle by their file names, and the app icon set's largest image as `<AppIcon>.png`, which becomes `CFBundleIconFile`, as ProjectCenter's builds do. |
 | `xcode/bin/package` | Archive's packaging (below). |
 | `xcode/include/TargetConditionals.h` | Apple's header, which Xcode projects include and GNUstep doesn't have. |
 | `xcode/GNUstep.xcconfig` | The build settings that use them. |
@@ -98,7 +99,12 @@ For a toolchain made before, install them with `make-toolchain.sh --only xcode`.
    Empty, the target builds for the Mac as before. `GNUSTEP_ARCH` (`arm64` or `x86_64`,
    default this Mac's) picks the toolchain with it, `~/gnustep-toolchains/debian-trixie-arm64`
    for instance (`GNUSTEP_TOOLCHAIN_Debian_arm64` names another folder).
-3. For Archive, add a **Run Script** phase at the end, with **For install builds only**
+3. Sources only for the Mac go into **`GNUSTEP_EXCLUDED_SOURCE_FILE_NAMES`**, file
+   names or patterns that the Linux build leaves out (Xcode's
+   `EXCLUDED_SOURCE_FILE_NAMES`). The Mac build still compiles them.
+4. A Run Script phase only for the Mac can end early for Linux:
+   `[ -z "$GNUSTEP_TOOLCHAIN" ] || exit 0`.
+5. For Archive, add a **Run Script** phase at the end, with **For install builds only**
    on, and `$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)` and
    `$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)` as input files:
 
@@ -115,10 +121,19 @@ in Finder). Neither can run it: that needs a Linux machine.
 With `GNUSTEP_PLATFORM` set, the xcconfig changes only what the Linux build needs, and
 for the Mac it keeps the project's own values (`$(inherited)`): the compiler, linker
 and `ibtool`; one architecture (`EXCLUDED_ARCHS`, `ONLY_ACTIVE_ARCH = NO`); no Clang
-modules (GNUstep has none for Apple's frameworks: `#import`, not `@import`); no code
+modules (GNUstep has none for Apple's frameworks: `#import`, not `@import`); DWARF
+in the binary instead of a dSYM, which `dsymutil` makes only from Mach-O; no code
 signing or Apple's `strip`; and no script sandboxing, since packaging reads the
 toolchain. A setting the target itself sets in its Build Settings still wins over the
 xcconfig.
+
+Frameworks that GNUstep has no counterpart for (WebKit, say) and frameworks built for
+the Mac (a subproject's, such as Sparkle, which the setting doesn't reach) are not
+linked: `xcode-clang` warns about each, and packaging leaves them out of the bundle.
+The code that uses them has to be left out too (step 3).
+
+EditGlyphData is set up this way: its `common.xcconfig` includes `GNUstep.xcconfig`,
+and the EditGlyphData target lists its Mac-only sources and runs the packaging phase.
 
 ### Archive
 
@@ -137,13 +152,15 @@ entry. The `Depends` come from the toolchain's `debian-depends`. Build settings:
 
 ### Not yet
 
-- Fedora: Build works with a Fedora toolchain; packaging makes Debian packages only.
+- Fedora: packaging makes Debian packages only, and Build with a Fedora toolchain
+  hasn't been tried.
 - Themes (GTK4Native): the application isn't linked with one; GNUstep uses its
   default theme, or the one in the `GSTheme` default.
 - Swift: `SWIFT_EXEC` isn't set, so Swift files are compiled for the Mac.
-- Asset catalogs: `actool` makes `Assets.car`, which GNUstep can't read.
-- Frameworks the project builds are linked, but not yet put where the application
-  finds them on Linux.
+- Asset catalogs: only raster images and the app icon; colours, symbols and data sets
+  are left out.
+- Frameworks the project builds for Linux are linked and packaged, but that hasn't
+  been tried with one.
 - The packages have not been run on Linux yet.
 
 ## Swift

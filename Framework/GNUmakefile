@@ -134,6 +134,7 @@ ProjectCenter_RESOURCE_FILES = \
   Resources/libs-base-cross.config \
   Resources/xcode-clang.py \
   Resources/xcode-ibtool.sh \
+  Resources/xcode-actool.py \
   Resources/xcode-package.sh \
   Resources/GNUstep.xcconfig \
   Resources/cfile.template \
