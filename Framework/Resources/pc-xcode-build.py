@@ -853,12 +853,18 @@ class Build:
         if self.sdk:
             headers += [Path(p) for p in self.sdk.build_inputs()]
         newest_header = max(p.stat().st_mtime_ns for p in headers)
-        # As Xcode does, the Swift sources' Objective-C interface goes into
-        # <Module>-Swift.h, which the target's own sources can import.
+        # A port can keep the Objective-C interface's name even when it
+        # builds the target under a different Swift module name.
         swift_header = None
         if any(source.suffix == '.swift' for source, _ in entries):
             module_name = self.module_name(project, ref)
-            swift_header = directory / 'SwiftHeader' / (module_name + '-Swift.h')
+            header_name = project.expand(
+                settings.get('SWIFT_OBJC_INTERFACE_HEADER_NAME', module_name + '-Swift.h'),
+                ref, dict(settings, PRODUCT_MODULE_NAME=module_name))
+            if header_name:
+                if header_name in ('.', '..') or '/' in header_name or '\\' in header_name:
+                    raise ValueError(f'Invalid Swift Objective-C interface header name: {header_name}')
+                swift_header = directory / 'SwiftHeader' / header_name
         objects = []
         swift_sources = []
         for source, file_settings in entries:
@@ -944,13 +950,14 @@ class Build:
                 command += words(project.expand(swift_flags, ref, settings))
             else:
                 command += [project.expand(flag, ref, settings) for flag in words(swift_flags)]
-            swift_header.parent.mkdir(exist_ok=True)
-            command += ['-emit-objc-header', '-emit-objc-header-path', str(swift_header)]
+            if swift_header:
+                swift_header.parent.mkdir(exist_ok=True)
+                command += ['-emit-objc-header', '-emit-objc-header-path', str(swift_header)]
             command += ['-c', *map(str, swift_sources), '-o', str(obj)]
             self.swift_objects.add(obj)
             objects.append(obj)
             self.commands.append((command, obj, max(newest_header, *(p.stat().st_mtime_ns for p in swift_sources)),
-                                  [], [swift_header]))
+                                  [], [swift_header] if swift_header else []))
         return objects
 
     def compile_one(self, entry):
@@ -958,7 +965,10 @@ class Build:
         signature = obj.with_suffix('.command')
         key = shlex.join(command)
         newest = max([newest, *(p.stat().st_mtime_ns for p in inputs if p.exists())])
-        if (obj.exists() and signature.exists() and signature.read_text() == key and obj.stat().st_mtime_ns > newest
+        # Swift can generate a different header without rewriting identical
+        # object code. The signature marks when the command last succeeded.
+        if (obj.exists() and signature.exists() and signature.read_text() == key
+                and max(obj.stat().st_mtime_ns, signature.stat().st_mtime_ns) > newest
                 and all(p.exists() for p in outputs)):
             return
         print('Compile ' + command[command.index('-c') + 1], flush=True)
