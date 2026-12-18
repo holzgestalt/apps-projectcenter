@@ -1076,6 +1076,7 @@ class Build:
         # Native SDK frameworks are supplied by GNUstep; local products are
         # compiled above. Unknown external libraries must not disappear silently.
         sdk_libraries = {
+            'Carbon': (),  # GNUstep supplies the virtual key codes in Carbon/Carbon.h.
             'CoreFoundation': ('-lgnustep-corebase',),
             'CoreGraphics': ('-lopal',),
             'QuartzCore': ('-lQuartzCore',),

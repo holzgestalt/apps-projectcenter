@@ -56,6 +56,7 @@ FRAMEWORKS = {
     'Foundation': ['@base'],
     'AppKit': ['@gui'],
     'Cocoa': ['@gui'],
+    'Carbon': [],  # GNUstep supplies the virtual key codes in Carbon/Carbon.h.
     'CoreFoundation': ['-lgnustep-corebase'],
     'CoreGraphics': ['-lopal'],
     'ApplicationServices': ['-lopal', '-lgnustep-corebase'],

@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
     (root / 'Main.m').write_text('''#import <Foundation/Foundation.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
+#import <Carbon/Carbon.h>
 #include <unicode/ustring.h>
 #include <unicode/ucol.h>
 #if FIXTURE != 7
@@ -46,6 +47,7 @@ int main(void) { @autoreleasepool {
  UCollator *collator = ucol_open("en", &icuError);
  if (U_FAILURE(icuError) || !collator) return 4;
  ucol_close(collator);
+ if (kVK_ANSI_A == kVK_ANSI_B) return 5;
  puts(text.UTF8String);
 } return 0; }
 ''')
@@ -64,11 +66,13 @@ int main(void) { @autoreleasepool {
       'DEBUG': config('Debug'), 'RELEASE': config('Release'),
       'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['MAIN_BUILD','ORIGINAL_BUILD']},
       'RESOURCES': {'isa':'PBXResourcesBuildPhase','files':['RESOURCE_BUILD']},
-      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD']},
+      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD','CARBON_BUILD']},
       'LIB_BUILD': {'isa':'PBXBuildFile','fileRef':'LIB_PROXY'},
       'LIB_PROXY': {'isa':'PBXReferenceProxy','path':'Library.framework','remoteRef':'PROXY','sourceTree':'BUILT_PRODUCTS_DIR'},
       'ICU_BUILD': {'isa':'PBXBuildFile','fileRef':'ICU'},
       'ICU': {'isa':'PBXFileReference','path':'usr/lib/libicucore.tbd','sourceTree':'SDKROOT'},
+      'CARBON_BUILD': {'isa':'PBXBuildFile','fileRef':'CARBON'},
+      'CARBON': {'isa':'PBXFileReference','path':'System/Library/Frameworks/Carbon.framework','sourceTree':'SDKROOT'},
       'PROXY': {'isa':'PBXContainerItemProxy','containerPortal':'SUBPROJECT','remoteGlobalIDString':'LIB_PRODUCT'},
     }
     for key, name in [('MAIN','Main.m'),('ORIGINAL','Original.m'),('ADDED','Added.m'),('EXCLUDED','Excluded.m'),('RESOURCE','Message.txt'),('SETTINGS','Settings.xcconfig'),('SUBPROJECT','Dependency/Library.xcodeproj')]:
