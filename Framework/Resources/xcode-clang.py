@@ -60,6 +60,7 @@ FRAMEWORKS = {
     'CoreFoundation': ['-lgnustep-corebase'],
     'CoreGraphics': ['-lopal'],
     'ApplicationServices': ['-lopal', '-lgnustep-corebase'],
+    'Quartz': ['-lQuartzCore'],  # Quartz reexports QuartzCore on macOS.
     'QuartzCore': ['-lQuartzCore'],
     'UniformTypeIdentifiers': ['@gui'],
 }

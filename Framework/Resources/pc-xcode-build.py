@@ -1217,6 +1217,7 @@ class Build:
             'Carbon': (),  # GNUstep supplies the virtual key codes in Carbon/Carbon.h.
             'CoreFoundation': ('-lgnustep-corebase',),
             'CoreGraphics': ('-lopal',),
+            'Quartz': ('-lQuartzCore',),  # Quartz reexports QuartzCore on macOS.
             'QuartzCore': ('-lQuartzCore',),
             'UniformTypeIdentifiers': ('-lgnustep-gui',),
             'OpenGL': ('-lGL',),
