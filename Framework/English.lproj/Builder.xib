@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="25503" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="NO">
+<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="25503" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="YES">
     <dependencies>
         <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25503"/>
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
@@ -37,9 +37,8 @@
                             <rect key="frame" x="0" y="0" width="464" height="345"/>
                             <autoresizingMask key="autoresizingMask"/>
                             <subviews>
-                                <button id="g11" customClass="PCButton">
-                                    <rect key="frame" x="0" y="302" width="38" height="32"/>
-                                    <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                                <button translatesAutoresizingMaskIntoConstraints="NO" id="g11" customClass="PCButton">
+                                    <rect key="frame" x="8" y="302" width="38" height="32"/>
                                     <buttonCell key="cell" type="push" title="Build" imagePosition="noImage" bezelStyle="rounded" borderStyle="border" alignment="center" imageScaling="proportionallyDown" inset="2" id="g14">
                                         <behavior key="behavior" pushIn="YES" lightByContents="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -49,9 +48,8 @@
                                         <action selector="startBuild:" target="-2" id="x9"/>
                                     </connections>
                                 </button>
-                                <button id="g26" customClass="PCButton">
-                                    <rect key="frame" x="43" y="302" width="38" height="32"/>
-                                    <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                                <button translatesAutoresizingMaskIntoConstraints="NO" id="g26" customClass="PCButton">
+                                    <rect key="frame" x="51" y="302" width="38" height="32"/>
                                     <buttonCell key="cell" type="push" title="Clean" imagePosition="noImage" bezelStyle="rounded" borderStyle="border" alignment="center" imageScaling="proportionallyDown" inset="2" id="g29">
                                         <behavior key="behavior" pushIn="YES" lightByContents="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -61,9 +59,8 @@
                                         <action selector="startClean:" target="-2" id="x10"/>
                                     </connections>
                                 </button>
-                                <button id="g38" customClass="PCButton">
-                                    <rect key="frame" x="86" y="302" width="38" height="32"/>
-                                    <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                                <button translatesAutoresizingMaskIntoConstraints="NO" id="g38" customClass="PCButton">
+                                    <rect key="frame" x="94" y="302" width="38" height="32"/>
                                     <buttonCell key="cell" type="push" title="Build Options" imagePosition="noImage" bezelStyle="rounded" borderStyle="border" alignment="center" imageScaling="proportionallyDown" inset="2" id="g41">
                                         <behavior key="behavior" lightByContents="YES" lightByGray="YES"/>
                                         <font key="font" metaFont="system"/>
@@ -78,7 +75,7 @@
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                 </customView>
                                 <textField id="g49">
-                                    <rect key="frame" x="139" y="320" width="58" height="18"/>
+                                    <rect key="frame" x="147" y="320" width="58" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Target" id="g51">
                                         <font key="font" metaFont="system" size="12"/>
@@ -87,7 +84,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField id="g60">
-                                    <rect key="frame" x="139" y="298" width="58" height="18"/>
+                                    <rect key="frame" x="147" y="298" width="58" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Status" id="g62">
                                         <font key="font" metaFont="system" size="12"/>
@@ -96,7 +93,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField id="g69">
-                                    <rect key="frame" x="204" y="320" width="260" height="18"/>
+                                    <rect key="frame" x="212" y="320" width="244" height="18"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" lineBreakMode="truncatingTail" alignment="left" title="" id="g71">
                                         <font key="font" metaFont="system" size="12"/>
@@ -105,7 +102,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField id="g78">
-                                    <rect key="frame" x="204" y="298" width="260" height="18"/>
+                                    <rect key="frame" x="212" y="298" width="244" height="18"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" lineBreakMode="truncatingTail" alignment="left" title="Ready" id="g80">
                                         <font key="font" metaFont="system" size="12"/>
@@ -114,7 +111,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField id="g87">
-                                    <rect key="frame" x="0" y="279" width="176" height="16"/>
+                                    <rect key="frame" x="8" y="279" width="160" height="16"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" lineBreakMode="wordWrapping" alignment="left" title="Warnings and errors" drawsBackground="YES" id="g89">
                                         <font key="font" metaFont="toolTip" size="11"/>
@@ -123,6 +120,20 @@
                                     </textFieldCell>
                                 </textField>
                             </subviews>
+                            <constraints>
+                                <constraint firstItem="g11" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="8" id="buildLeading"/>
+                                <constraint firstItem="g11" firstAttribute="top" secondItem="g9" secondAttribute="top" constant="11" id="buildTop"/>
+                                <constraint firstItem="g11" firstAttribute="width" constant="38" id="buildWidth"/>
+                                <constraint firstItem="g11" firstAttribute="height" constant="32" id="buildHeight"/>
+                                <constraint firstItem="g26" firstAttribute="leading" secondItem="g11" secondAttribute="trailing" constant="5" id="cleanLeading"/>
+                                <constraint firstItem="g26" firstAttribute="top" secondItem="g11" secondAttribute="top" id="cleanTop"/>
+                                <constraint firstItem="g26" firstAttribute="width" secondItem="g11" secondAttribute="width" id="cleanWidth"/>
+                                <constraint firstItem="g26" firstAttribute="height" secondItem="g11" secondAttribute="height" id="cleanHeight"/>
+                                <constraint firstItem="g38" firstAttribute="leading" secondItem="g26" secondAttribute="trailing" constant="5" id="optionsLeading"/>
+                                <constraint firstItem="g38" firstAttribute="top" secondItem="g11" secondAttribute="top" id="optionsTop"/>
+                                <constraint firstItem="g38" firstAttribute="width" secondItem="g11" secondAttribute="width" id="optionsWidth"/>
+                                <constraint firstItem="g38" firstAttribute="height" secondItem="g11" secondAttribute="height" id="optionsHeight"/>
+                            </constraints>
                         </view>
                         <color key="borderColor" white="0" alpha="0" colorSpace="calibratedWhite"/>
                         <color key="fillColor" white="0" alpha="0" colorSpace="calibratedWhite"/>

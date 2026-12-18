@@ -246,7 +246,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   [logOutput setBackgroundColor:[NSColor textBackgroundColor]];
   [logOutput setTextColor:[NSColor textColor]];
   [logOutput setFont:[NSFont userFixedPitchFontOfSize:11.0]];
-  [logOutput setTextContainerInset:NSMakeSize(6, 4)];
+  [logOutput setTextContainerInset:NSMakeSize(14, 4)];
   /* A scrolling text view: as wide as the scroll view, as tall as its
    * text. A container that tracked the view's height would keep the view
    * from growing, and the log would stay at its top. */
