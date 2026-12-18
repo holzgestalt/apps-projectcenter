@@ -449,7 +449,7 @@
     [editedFiles removeObject:filePath];
     [self _reloadFiles];
 
-    if (selectedPath && [projectSettingsEditors objectForKey:selectedPath])
+    if (selectedPath && [editedFiles containsObject:selectedPath])
     {
       [self _selectRow:[[self editedFilesRep] indexOfObject:selectedPath]];
     }

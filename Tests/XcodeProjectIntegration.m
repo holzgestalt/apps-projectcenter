@@ -664,6 +664,38 @@ int main(int argc, char **argv)
           && NSMinY([jumpBar frame]) >= NSMaxY([codeScroll frame]) - 1, @"jump bar sits above the code");
     Check([[[jumpBar pathItems] valueForKey:@"title"] isEqual:(@[@"EditGlyphData", @"EditGlyphData", @"GSWindowController.m"])], @"jump bar shows project, group and file");
     Check([[[jumpBar pathItems] objectAtIndex:2] image] != nil, @"jump bar items have icons");
+    PCProjectEditor *editorManager = [project projectEditor];
+    NSView *historyBar = [editorManager valueForKey:@"fileHistoryView"];
+    NSButton *back = [editorManager valueForKey:@"historyBackButton"];
+    NSButton *forward = [editorManager valueForKey:@"historyForwardButton"];
+    Check([historyBar superview] == [jumpBar superview]
+          && NSMaxX([historyBar frame]) <= NSMinX([jumpBar frame]), @"history buttons sit to the left of the jump bar");
+    NSString *firstFile = [codeEditor path];
+    NSString *secondFile = [root stringByAppendingPathComponent:@"EditGlyphData/GSGlyphInfo.m"];
+    NSString *thirdFile = [root stringByAppendingPathComponent:@"EditGlyphData/GSAppDelegate.m"];
+    id secondEditor = [editorManager openEditorForFilePath:secondFile windowed:NO];
+    Check(secondEditor != nil && [back isEnabled] && ![forward isEnabled], @"opening another file extends the history");
+    [editorManager openEditorForFilePath:xibPath windowed:NO];
+    Check([editorManager activeEditor] == interfaceEditor && [historyBar window] == window, @"history buttons are available in the visual editor");
+    [back performClick:nil];
+    Check([editorManager activeEditor] == secondEditor && [forward isEnabled], @"back visits the previously active file");
+    [back performClick:nil];
+    Check([editorManager activeEditor] == codeEditor && [[sourceTree nameOfSelectedFile] isEqual:@"EditGlyphData/GSWindowController.m"], @"back restores the original editor and navigator selection");
+    [forward performClick:nil];
+    Check([editorManager activeEditor] == secondEditor, @"forward revisits the next file");
+    [back performClick:nil];
+    [editorManager openEditorForFilePath:thirdFile windowed:NO];
+    Check([[[editorManager activeEditor] path] isEqual:thirdFile]
+          && ![forward isEnabled], @"opening a different file from an earlier entry discards forward history");
+    [editorManager openEditorForFilePath:thirdFile windowed:NO];
+    [back performClick:nil];
+    Check([editorManager activeEditor] == codeEditor && [forward isEnabled], @"reselecting the same file creates no duplicate history entry");
+    [editorManager closeEditorForFile:thirdFile];
+    Check([editorManager activeEditor] == codeEditor, @"closing a background file keeps the current editor");
+    [forward performClick:nil];
+    Check([[[editorManager activeEditor] path] isEqual:thirdFile], @"history can reopen a closed file");
+    [back performClick:nil];
+    Check([[[editorManager activeEditor] path] isEqual:firstFile] && [historyBar superview] == [jumpBar superview], @"back returns to the original jump bar");
     [[jumpBar cell] setValue:[[[jumpBar cell] pathComponentCells] objectAtIndex:1] forKey:@"_clickedPathComponentCell"];
     [codeEditor performSelector:@selector(_jumpBarClicked:) withObject:jumpBar];
     Check([[sourceTree path] isEqual:@"/@EditGlyphData/EditGlyphData"] && [sourceTree nameOfSelectedFile] == nil, @"jump bar reveals a group in the navigator");

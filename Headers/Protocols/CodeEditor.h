@@ -86,6 +86,9 @@
 
 @optional
 
+// Installs the project editor's history buttons beside the file's path bar.
+- (void)setFileHistoryView:(NSView *)view;
+
 // Positions the caret at a build issue's one-based UTF-8 byte column, or line start.
 - (void)goToBuildIssueAtLine:(NSUInteger)line column:(NSInteger)column;
 

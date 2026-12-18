@@ -36,6 +36,7 @@
 @class PCProject;
 
 @class NSBox;
+@class NSButton;
 @class NSView;
 @class NSScrollView;
 
@@ -44,11 +45,13 @@
   PCProject           *_project;
   NSBox               *_componentView;
   NSScrollView        *_scrollView;
-
-  /*  NSDictionary        *_editorBundlesInfo;
-   NSDictionary        *_parserBundlesInfo;
-   NSMutableDictionary *_editorsDict;
-   id<CodeEditor>      _activeEditor;*/
+  id<CodeEditor>       _embeddedEditor;
+  NSMutableArray      *_fileHistory;
+  NSInteger           _fileHistoryIndex;
+  BOOL                _navigatingFileHistory;
+  NSView              *_fileHistoryView;
+  NSButton            *_historyBackButton;
+  NSButton            *_historyForwardButton;
 }
 
 // ===========================================================================
@@ -58,6 +61,7 @@
 - (id)init;
 - (void)dealloc;
 - (NSView *)componentView;
+- (id<CodeEditor>)embeddedEditor;
 - (PCProject *)project;
 - (void)setProject:(PCProject *)aProject;
 
@@ -74,6 +78,8 @@
                                    windowed:(BOOL)windowed;
 
 - (void)orderFrontEditorForFile:(NSString *)path;
+- (void)goBack:(id)sender;
+- (void)goForward:(id)sender;
 
 // ===========================================================================
 // ==== File handling

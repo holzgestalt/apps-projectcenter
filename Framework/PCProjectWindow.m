@@ -1049,12 +1049,8 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
 - (id<CodeEditor>)_editorInProjectPane
 {
   PCProjectEditor *editorManager = [project projectEditor];
-  NSBox *component = (NSBox *)[editorManager componentView];
-  if ([self customContentView] != component) return nil;
-  NSView *shown = [component contentView];
-  for (id<CodeEditor> editor in [editorManager allEditors])
-    if ([editor componentView] == shown) return editor;
-  return nil;
+  if ([self customContentView] != [editorManager componentView]) return nil;
+  return [editorManager embeddedEditor];
 }
 
 - (void)_updateFileInspector

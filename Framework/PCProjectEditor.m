@@ -37,6 +37,9 @@
 
 #import <ProjectCenter/PCLogController.h>
 
+#define PCHistoryBarHeight 26.0
+#define PCHistoryButtonWidth 32.0
+
 @interface PCProjectEditor (CreateUI)
 
 - (void) _createComponentView;
@@ -101,6 +104,8 @@
   {
     PCLogStatus(self, @"[init]");
     _componentView = nil;
+    _fileHistory = [[NSMutableArray alloc] init];
+    _fileHistoryIndex = -1;
   }
 
   return self;
@@ -114,11 +119,15 @@
 
   //  [[NSNotificationCenter defaultCenter] removeObserver:self];
 
+  [_fileHistoryView removeFromSuperview];
   if (_componentView)
   {
     RELEASE(_scrollView);
     RELEASE(_componentView);
   }
+  RELEASE(_embeddedEditor);
+  RELEASE(_fileHistoryView);
+  RELEASE(_fileHistory);
 
   //  RELEASE(_editorsDict);
 
@@ -135,6 +144,11 @@
   return _componentView;
 }
 
+- (id<CodeEditor>)embeddedEditor
+{
+  return _embeddedEditor;
+}
+
 - (PCProject *)project
 {
   return _project;
@@ -143,6 +157,183 @@
 - (void)setProject:(PCProject *)aProject
 {
   _project = aProject;
+}
+
+// ===========================================================================
+// ==== File navigation history
+// ===========================================================================
+
+- (NSInteger)_historyIndexFromIndex:(NSInteger)index direction:(NSInteger)direction
+{
+  NSString *currentPath = _fileHistoryIndex >= 0
+    ? [_fileHistory objectAtIndex:_fileHistoryIndex] : nil;
+
+  for (index += direction;
+       index >= 0 && index < (NSInteger)[_fileHistory count];
+       index += direction)
+  {
+    NSString *path = [_fileHistory objectAtIndex:index];
+    id<CodeEditor> editor = [self editorForFile:path];
+
+    if (![path isEqual:currentPath]
+        && ((editor != nil && ![editor isWindowed])
+            || [[NSFileManager defaultManager] fileExistsAtPath:path]))
+    {
+      return index;
+    }
+  }
+  return -1;
+}
+
+- (void)_updateFileHistoryButtons
+{
+  [_historyBackButton setEnabled:([self _historyIndexFromIndex:_fileHistoryIndex direction:-1] >= 0)];
+  [_historyForwardButton setEnabled:([self _historyIndexFromIndex:_fileHistoryIndex direction:1] >= 0)];
+}
+
+- (void)_recordFileHistory:(NSString *)path
+{
+  NSUInteger next;
+
+  if (_navigatingFileHistory || [path length] == 0
+      || (_fileHistoryIndex >= 0 && [[_fileHistory objectAtIndex:_fileHistoryIndex] isEqual:path]))
+  {
+    return;
+  }
+
+  next = _fileHistoryIndex + 1;
+  if (next < [_fileHistory count])
+  {
+    [_fileHistory removeObjectsInRange:NSMakeRange(next, [_fileHistory count] - next)];
+  }
+  [_fileHistory addObject:[[path copy] autorelease]];
+  _fileHistoryIndex = next;
+}
+
+- (void)_navigateFileHistory:(NSInteger)direction
+{
+  NSInteger index = [self _historyIndexFromIndex:_fileHistoryIndex direction:direction];
+
+  _navigatingFileHistory = YES;
+  @try
+  {
+    while (index >= 0)
+    {
+      NSString *path = [_fileHistory objectAtIndex:index];
+      id<CodeEditor> editor = [self editorForFile:path];
+
+      if (editor != nil && ![editor isWindowed])
+      {
+        [self orderFrontEditorForFile:path];
+      }
+      else
+      {
+        editor = [self openEditorForFilePath:path windowed:NO];
+      }
+
+      if (editor != nil && _embeddedEditor == editor)
+      {
+        _fileHistoryIndex = index;
+        break;
+      }
+
+      // Remove entries that can no longer be opened and try the next file.
+      [_fileHistory removeObjectAtIndex:index];
+      if (index < _fileHistoryIndex)
+      {
+        _fileHistoryIndex--;
+      }
+      index = [self _historyIndexFromIndex:_fileHistoryIndex direction:direction];
+    }
+  }
+  @finally
+  {
+    _navigatingFileHistory = NO;
+    [self _updateFileHistoryButtons];
+  }
+}
+
+- (void)goBack:(id)sender
+{
+  [self _navigateFileHistory:-1];
+}
+
+- (void)goForward:(id)sender
+{
+  [self _navigateFileHistory:1];
+}
+
+- (NSButton *)_historyButtonAtX:(CGFloat)x
+                          image:(NSString *)imageName
+                          title:(NSString *)title
+                        toolTip:(NSString *)toolTip
+                         action:(SEL)action
+{
+  NSButton *button = [[[NSButton alloc] initWithFrame:
+                       NSMakeRect(x, 0, PCHistoryButtonWidth, PCHistoryBarHeight)] autorelease];
+  NSImage *image = [NSImage imageNamed:imageName];
+
+  [button setBordered:NO];
+  if (image != nil)
+  {
+    [button setImage:image];
+    [button setImagePosition:NSImageOnly];
+  }
+  else
+  {
+    [button setTitle:title];
+  }
+  [button setToolTip:toolTip];
+  [button setTarget:self];
+  [button setAction:action];
+  [_fileHistoryView addSubview:button];
+  return button;
+}
+
+- (void)_showEmbeddedEditor:(id<CodeEditor>)editor
+{
+  NSView *content;
+
+  [self componentView];
+  if (_embeddedEditor == editor)
+  {
+    return;
+  }
+
+  if (_fileHistoryView == nil)
+  {
+    _fileHistoryView = [[NSView alloc] initWithFrame:
+                        NSMakeRect(0, 0, 2 * PCHistoryButtonWidth, PCHistoryBarHeight)];
+    [_fileHistoryView setAutoresizingMask:NSViewMaxXMargin | NSViewMinYMargin];
+    _historyBackButton = [self _historyButtonAtX:0 image:NSImageNameGoLeftTemplate
+                                          title:@"‹" toolTip:_(@"Previous file") action:@selector(goBack:)];
+    _historyForwardButton = [self _historyButtonAtX:PCHistoryButtonWidth image:NSImageNameGoRightTemplate
+                                             title:@"›" toolTip:_(@"Next file") action:@selector(goForward:)];
+  }
+
+  content = [editor componentView];
+  [_fileHistoryView removeFromSuperview];
+  if ([editor respondsToSelector:@selector(setFileHistoryView:)])
+  {
+    [editor setFileHistoryView:_fileHistoryView];
+  }
+  else
+  {
+    // Keep history navigation available in editors without a path bar.
+    NSRect bounds = [[_componentView contentView] bounds];
+    NSView *container = [[[NSView alloc] initWithFrame:bounds] autorelease];
+    CGFloat bodyHeight = MAX(0, NSHeight(bounds) - PCHistoryBarHeight);
+
+    [container setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+    [content setFrame:NSMakeRect(0, 0, NSWidth(bounds), bodyHeight)];
+    [content setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+    [_fileHistoryView setFrameOrigin:NSMakePoint(0, bodyHeight)];
+    [container addSubview:content];
+    [container addSubview:_fileHistoryView];
+    content = container;
+  }
+  [_componentView setContentView:content];
+  ASSIGN(_embeddedEditor, editor);
 }
 
 // ===========================================================================
@@ -335,7 +526,10 @@
   }
   else
   {
-    [_componentView setContentView:[editor componentView]];
+    [self _showEmbeddedEditor:editor];
+    [self _recordFileHistory:[editor path]];
+    [self _updateFileHistoryButtons];
+    [self setActiveEditor:editor];
     [[_project projectWindow] setCustomContentView:_componentView];
     [[_project projectLoadedFiles] selectEditorTabForFile:path];
     [[_project projectWindow] makeFirstResponder:[editor editorView]];
@@ -366,6 +560,20 @@
   }
 
   return NO;
+}
+
+- (BOOL)closeAllEditors
+{
+  if (![super closeAllEditors])
+  {
+    return NO;
+  }
+
+  [self setActiveEditor:nil];
+  [_fileHistoryView removeFromSuperview];
+  [_componentView setContentView:_scrollView];
+  DESTROY(_embeddedEditor);
+  return YES;
 }
 
 // ===========================================================================
@@ -400,18 +608,44 @@
 
   PCProjectWindow *window = [_project projectWindow];
   BOOL isShowingFileEditor = [window customContentView] == _componentView;
-  if ([_editorsDict count])
+  if (_embeddedEditor != editor)
   {
-    NSString       *lastEditorKey = [[_editorsDict allKeys] lastObject];
-    id<CodeEditor> lastEditor = [_editorsDict objectForKey:lastEditorKey];
+    if ([self activeEditor] == editor)
+    {
+      [self setActiveEditor:isShowingFileEditor ? _embeddedEditor : nil];
+    }
+    [self _updateFileHistoryButtons];
+    return;
+  }
 
-    [_componentView setContentView:[lastEditor componentView]];
-    if (isShowingFileEditor) [window makeFirstResponder:[lastEditor editorView]];
+  DESTROY(_embeddedEditor);
+  id<CodeEditor> lastEditor = nil;
+  for (id<CodeEditor> candidate in [_editorsDict allValues])
+  {
+    if (![candidate isWindowed])
+    {
+      lastEditor = candidate;
+      break;
+    }
+  }
+
+  if (lastEditor != nil)
+  {
+    if (isShowingFileEditor)
+    {
+      [self orderFrontEditorForFile:[lastEditor path]];
+    }
+    else
+    {
+      [self _showEmbeddedEditor:lastEditor];
+      if ([self activeEditor] == editor) [self setActiveEditor:nil];
+    }
   }
   else
   {
     PCProjectBrowser *browser = [_project projectBrowser];
 
+    [_fileHistoryView removeFromSuperview];
     [_componentView setContentView:_scrollView];
     if (isShowingFileEditor)
     {
@@ -420,6 +654,28 @@
     }
     [self setActiveEditor:nil];
   }
+  [self _updateFileHistoryButtons];
+}
+
+- (void)editorDidChangeFileName:(NSNotification *)notification
+{
+  NSDictionary *info = [notification object];
+  NSString *oldPath = [info objectForKey:@"OldFile"];
+  NSString *newPath = [info objectForKey:@"NewFile"];
+
+  if ([oldPath length] > 0 && [newPath length] > 0
+      && [self editorForFile:oldPath] == [info objectForKey:@"Editor"])
+  {
+    for (NSUInteger index = 0; index < [_fileHistory count]; index++)
+    {
+      if ([[_fileHistory objectAtIndex:index] isEqual:oldPath])
+      {
+        [_fileHistory replaceObjectAtIndex:index withObject:newPath];
+      }
+    }
+  }
+  [super editorDidChangeFileName:notification];
+  [self _updateFileHistoryButtons];
 }
 
 - (void)editorDidBecomeActive:(NSNotification *)aNotif

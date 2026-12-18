@@ -269,6 +269,18 @@
   RELEASE(_intEditorView);
 }
 
+- (void)setFileHistoryView:(NSView *)view
+{
+  NSRect pathFrame = [_jumpBar frame];
+  CGFloat width = NSWidth([view frame]);
+
+  pathFrame.origin.x = width;
+  pathFrame.size.width = MAX(0, NSWidth([_containerView bounds]) - width);
+  [_jumpBar setFrame:pathFrame];
+  [view setFrame:NSMakeRect(0, NSMinY(pathFrame), width, NSHeight(pathFrame))];
+  [_containerView addSubview:view];
+}
+
 - (void)_updateJumpBar
 {
   NSMutableArray *pathItems = [NSMutableArray array];
