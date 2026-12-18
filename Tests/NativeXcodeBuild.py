@@ -24,6 +24,8 @@ with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
     (root / 'Main.m').write_text('''#import <Foundation/Foundation.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
+#include <unicode/ustring.h>
+#include <unicode/ucol.h>
 #if FIXTURE != 7
 #error XCConfig settings were not applied
 #endif
@@ -38,6 +40,12 @@ int main(void) { @autoreleasepool {
  if(![text isEqual:Message()] || DependencyValue()!=42) return 1;
  NSColor *divider = [[NSColor colorNamed:@"dividerColor"] colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
  if (!divider || divider.redComponent != 0.25 || divider.alphaComponent != 0.5) return 2;
+ const UChar sample[] = { 'x', 0 };
+ if (u_strlen(sample) != 1) return 3;
+ UErrorCode icuError = U_ZERO_ERROR;
+ UCollator *collator = ucol_open("en", &icuError);
+ if (U_FAILURE(icuError) || !collator) return 4;
+ ucol_close(collator);
  puts(text.UTF8String);
 } return 0; }
 ''')
@@ -56,9 +64,11 @@ int main(void) { @autoreleasepool {
       'DEBUG': config('Debug'), 'RELEASE': config('Release'),
       'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['MAIN_BUILD','ORIGINAL_BUILD']},
       'RESOURCES': {'isa':'PBXResourcesBuildPhase','files':['RESOURCE_BUILD']},
-      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD']},
+      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD']},
       'LIB_BUILD': {'isa':'PBXBuildFile','fileRef':'LIB_PROXY'},
       'LIB_PROXY': {'isa':'PBXReferenceProxy','path':'Library.framework','remoteRef':'PROXY','sourceTree':'BUILT_PRODUCTS_DIR'},
+      'ICU_BUILD': {'isa':'PBXBuildFile','fileRef':'ICU'},
+      'ICU': {'isa':'PBXFileReference','path':'usr/lib/libicucore.tbd','sourceTree':'SDKROOT'},
       'PROXY': {'isa':'PBXContainerItemProxy','containerPortal':'SUBPROJECT','remoteGlobalIDString':'LIB_PRODUCT'},
     }
     for key, name in [('MAIN','Main.m'),('ORIGINAL','Original.m'),('ADDED','Added.m'),('EXCLUDED','Excluded.m'),('RESOURCE','Message.txt'),('SETTINGS','Settings.xcconfig'),('SUBPROJECT','Dependency/Library.xcodeproj')]:

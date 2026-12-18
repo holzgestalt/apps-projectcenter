@@ -1075,6 +1075,15 @@ class Build:
         phases name to libs."""
         # Native SDK frameworks are supplied by GNUstep; local products are
         # compiled above. Unknown external libraries must not disappear silently.
+        sdk_libraries = {
+            'CoreFoundation': ('-lgnustep-corebase',),
+            'CoreGraphics': ('-lopal',),
+            'QuartzCore': ('-lQuartzCore',),
+            'OpenGL': ('-lGL',),
+            'libGL': ('-lGL',),
+            'libEGL': ('-lEGL',),
+            'libicucore': ('-licui18n', '-licuuc', '-licudata'),
+        }
         for p, r in targets:
             for fileid, _ in p.files(r, 'PBXFrameworksBuildPhase'):
                 file = p.objects[fileid]
@@ -1083,17 +1092,10 @@ class Build:
                     print(f'note: {stem}: {self.replacements[stem]}', file=sys.stderr)
                 elif self.dependency(p, fileid) or stem in ('Cocoa', 'Foundation', 'AppKit'):
                     continue
-                elif stem in ('CoreFoundation', 'CoreGraphics', 'QuartzCore', 'OpenGL', 'libGL', 'libEGL'):
-                    library = {
-                        'CoreFoundation': '-lgnustep-corebase',
-                        'CoreGraphics': '-lopal',
-                        'QuartzCore': '-lQuartzCore',
-                        'OpenGL': '-lGL',
-                        'libGL': '-lGL',
-                        'libEGL': '-lEGL',
-                    }[stem]
-                    if library not in libs:
-                        libs.append(library)
+                elif stem in sdk_libraries:
+                    for library in sdk_libraries[stem]:
+                        if library not in libs:
+                            libs.append(library)
                 else:
                     raise ValueError(f'Unsupported external library: {file.get("path")}')
             for phaseid in p.objects[r].get('buildPhases', []):

@@ -62,6 +62,9 @@ FRAMEWORKS = {
     'QuartzCore': ['-lQuartzCore'],
 }
 
+# Apple's libicucore combines the ICU libraries supplied separately on Linux.
+ICU_LIBRARIES = ('-licui18n', '-licuuc', '-licudata')
+
 # GNUstep's own flags that Xcode decides itself.
 GNUSTEP_FLAGS_LEFT_OUT = ('-MMD', '-MP', '-Wall', '-g', '-I.')
 
@@ -113,6 +116,10 @@ def linker_options(options, linker_args, rpaths):
         if option == '-rpath' and i + 1 < len(options):
             rpaths.append(options[i + 1])
             i += 2
+            continue
+        if option == '-licucore' or (option == '-l' and options[i + 1:i + 2] == ['icucore']):
+            linker_args.extend(ICU_LIBRARIES)
+            i += 2 if option == '-l' else 1
             continue
         linker_args.append(option)
         i += 1
@@ -222,6 +229,15 @@ def main(argv):
                 continue
             if a == '-lc++':
                 out.append('-lstdc++')
+                i += 1
+                continue
+            if a == '-licucore' or (a == '-l' and nxt == 'icucore'):
+                out.extend(ICU_LIBRARIES)
+                i += 2 if a == '-l' else 1
+                continue
+            if not a.startswith('-') and Path(a).name in ('libicucore.tbd', 'libicucore.dylib') \
+                    and (argv[i - 1] if i else '') != '-o':
+                out.extend(ICU_LIBRARIES)
                 i += 1
                 continue
             if not a.startswith('-') and ('.framework/' in a or a.endswith(('.dylib', '.tbd'))) \
