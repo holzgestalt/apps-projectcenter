@@ -249,7 +249,7 @@
                                                 <action selector="showBuildPanel:" target="g227" id="x40"/>
                                             </connections>
                                         </menuItem>
-                                        <menuItem title="Build" keyEquivalent="B" id="g157">
+                                        <menuItem title="Build" keyEquivalent="b" id="g157">
                                             <connections>
                                                 <action selector="executeBuild:" target="g227" id="x43"/>
                                             </connections>
