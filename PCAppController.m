@@ -101,7 +101,7 @@ PCIsProjectPath(NSFileManager *fm, NSString *path)
 - (id)initWithProjectManager:(PCProjectManager *)projectManager
 {
   NSWindow *window = [[PCAuxiliaryWindow alloc] initWithContentRect:NSMakeRect(0, 0, 620, 340)
-    styleMask:NSTitledWindowMask | NSClosableWindowMask | NSResizableWindowMask
+                                                          styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
     backing:NSBackingStoreBuffered defer:NO];
   self = [super initWithWindow:window];
   RELEASE(window);
