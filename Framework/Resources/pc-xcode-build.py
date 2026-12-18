@@ -561,6 +561,21 @@ class Project:
                 visit(child, path)
         visit(self.project['mainGroup'], self.root)
 
+    def subproject_path(self, ref):
+        if ref in self.paths:
+            return self.paths[ref]
+        # A registered subproject may be outside the navigator's main group.
+        obj = self.objects[ref]
+        if obj.get('sourceTree', '<group>') in ('<group>', 'SOURCE_ROOT', '<absolute>') and obj.get('path'):
+            return self.root / obj['path']
+        raise ValueError(f'Cannot resolve subproject reference in {self.path}: {obj}')
+
+    def subproject_paths(self):
+        refs = {ref for ref, path in self.paths.items()
+                if path.suffix == '.xcodeproj' and self.objects[ref].get('isa') == 'PBXFileReference'}
+        refs.update(entry['ProjectRef'] for entry in self.project.get('projectReferences', []) if entry.get('ProjectRef'))
+        return [self.subproject_path(ref) for ref in sorted(refs)]
+
     def settings(self, ref):
         result = {}
         for owner in (self.project, self.objects[ref]):
@@ -675,21 +690,70 @@ class Build:
 
     def choose_target(self):
         targets = [name for name, ref in self.root.targets.items() if self.root.objects[ref].get('productType') == 'com.apple.product-type.application']
-        native = [name for name in targets if 'gnustep' in words(self.root.settings(self.root.targets[name]).get('SUPPORTED_PLATFORMS', []))
-                  or self.root.settings(self.root.targets[name]).get('SDKROOT') in ('linux', 'gnustep')]
+        native = [name for name in targets if self.is_gnustep_target(self.root, self.root.targets[name])]
         if len(native) == 1:
             return native[0]
         if len(targets) != 1:
             raise ValueError('Select a scheme/target: the project does not have exactly one application target')
         return targets[0]
 
-    def dependency(self, project, fileid):
+    def is_gnustep_target(self, project, ref):
+        settings = project.settings(ref)
+        return ('gnustep' in words(settings.get('SUPPORTED_PLATFORMS', []))
+                or settings.get('SDKROOT') in ('linux', 'gnustep'))
+
+    def target_dependencies(self, project, ref):
+        for depid in project.objects[ref].get('dependencies', []):
+            dep = project.objects[depid]
+            if dep.get('target'):
+                yield project, dep['target']
+            elif dep.get('targetProxy'):
+                proxy = project.objects[dep['targetProxy']]
+                portal = proxy['containerPortal']
+                child = project if project.objects[portal].get('isa') == 'PBXProject' else self.load(project.subproject_path(portal))
+                yield child, proxy['remoteGlobalIDString']
+
+    def referenced_projects(self, project):
+        pending = project.subproject_paths()
+        seen = {project.path}
+        while pending:
+            path = pending.pop().resolve()
+            if path in seen or not (path / 'project.pbxproj').is_file():
+                continue
+            seen.add(path)
+            child = self.load(path)
+            yield child
+            pending.extend(child.subproject_paths())
+
+    def matches_product(self, project, ref, name):
+        target = project.objects[ref]
+        if target.get('productType') not in LIBRARY_TYPES or not target.get('productReference'):
+            return False
+        product = project.objects[target['productReference']]
+        path = product.get('path', product.get('name', ''))
+        if Path(path).name == name:
+            return True
+        if '$' in path:
+            return Path(project.expand(path, ref, project.settings(ref))).name == name
+        return False
+
+    def resolve_product(self, name, candidates):
+        candidates = list(dict.fromkeys(candidates))
+        if len(candidates) > 1:
+            native = [target for target in candidates if self.is_gnustep_target(*target)]
+            if len(native) == 1:
+                return native[0]
+            choices = ', '.join(f'{p.path}: {p.objects[r]["name"]}' for p, r in candidates)
+            raise ValueError(f'Ambiguous build product {name}: {choices}')
+        return candidates[0] if candidates else None
+
+    def dependency(self, project, owner, fileid):
         file = project.objects[fileid]
         if Path(file.get('path', '')).stem in self.replacements:
             return None
         if file.get('isa') == 'PBXReferenceProxy':
             proxy = project.objects[file['remoteRef']]
-            dependency = self.load(project.paths[proxy['containerPortal']])
+            dependency = self.load(project.subproject_path(proxy['containerPortal']))
             target = next((ref for ref in dependency.targets.values() if dependency.objects[ref].get('productReference') == proxy['remoteGlobalIDString']), None)
             if target is None:
                 raise ValueError(f'Unresolved subproject product: {file}')
@@ -697,7 +761,33 @@ class Build:
         for ref in project.targets.values():
             if project.objects[ref].get('productReference') == fileid:
                 return project, ref
-        return None
+
+        # Xcode can list a subproject's product as a plain PBXFileReference
+        # instead of a PBXReferenceProxy, particularly for implicit products.
+        path = file.get('path', file.get('name', ''))
+        name = Path(path).name
+        tree = file.get('sourceTree', '<group>')
+        if (file.get('isa') != 'PBXFileReference' or tree == 'SDKROOT'
+                or Path(name).suffix not in ('.framework', '.a', '.dylib', '.so')):
+            return None
+
+        explicit = [target for target in self.target_dependencies(project, owner)
+                    if self.matches_product(*target, name)]
+        if explicit:
+            return self.resolve_product(name, explicit)
+
+        # Look up implicit products only in the project graph. A concrete path
+        # to an external framework must retain its identity.
+        built = tree == 'BUILT_PRODUCTS_DIR' or path.startswith((
+            '$(BUILT_PRODUCTS_DIR)/', '${BUILT_PRODUCTS_DIR}/',
+            '$(CONFIGURATION_BUILD_DIR)/', '${CONFIGURATION_BUILD_DIR}/'))
+        if not built and (tree not in ('<group>', 'SOURCE_ROOT') or path != name
+                          or project.paths.get(fileid, project.root / path).exists()):
+            return None
+        candidates = [(p, ref) for p in (project, *self.referenced_projects(project))
+                      for ref in p.targets.values() if (p, ref) != (project, owner)
+                      and self.matches_product(p, ref, name)]
+        return self.resolve_product(name, candidates)
 
     def visit(self, project, ref):
         key = (project, ref)
@@ -706,18 +796,10 @@ class Build:
         if key in self.visiting:
             raise ValueError('Cyclic PBX target dependencies')
         self.visiting.add(key)
-        requirements = []
-        for depid in project.objects[ref].get('dependencies', []):
-            dep = project.objects[depid]
-            if dep.get('target'):
-                requirements.append((project, dep['target']))
-            elif dep.get('targetProxy'):
-                proxy = project.objects[dep['targetProxy']]
-                child = self.load(project.paths[proxy['containerPortal']])
-                requirements.append((child, proxy['remoteGlobalIDString']))
+        requirements = list(self.target_dependencies(project, ref))
         for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase'):
-            dependency = self.dependency(project, fileid)
-            if dependency:
+            dependency = self.dependency(project, ref, fileid)
+            if dependency and dependency not in requirements:
                 requirements.append(dependency)
         for requirement in requirements:
             self.visit(*requirement)
@@ -1092,7 +1174,7 @@ class Build:
                 stem = Path(file.get('path', '')).stem
                 if stem in self.replacements:
                     print(f'note: {stem}: {self.replacements[stem]}', file=sys.stderr)
-                elif self.dependency(p, fileid) or stem in ('Cocoa', 'Foundation', 'AppKit'):
+                elif self.dependency(p, r, fileid) or stem in ('Cocoa', 'Foundation', 'AppKit'):
                     continue
                 elif stem in sdk_libraries:
                     for library in sdk_libraries[stem]:

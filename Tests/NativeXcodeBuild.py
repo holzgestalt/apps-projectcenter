@@ -136,6 +136,38 @@ int main(void) { @autoreleasepool {
     command=[sys.executable,str(engine),'--project',str(project),'--theme','Default']
     plan=json.loads(subprocess.check_output([*command,'--describe'],text=True))
     assert [t['target'] for t in plan['targets']]==['Library','Fixture']
+
+    # Xcode also links a subproject's product using a plain built-product
+    # reference. The registered project need not be in the main group.
+    objects['GROUP']['children'].remove('SUBPROJECT')
+    objects['PROJECT']['projectReferences'] = [{'ProjectRef':'SUBPROJECT','ProductGroup':'SUBPRODUCTS'}]
+    objects['SUBPRODUCTS'] = {'isa':'PBXGroup','children':['LIB_PROXY']}
+    objects['LIB_DIRECT'] = {'isa':'PBXFileReference','path':'Library.framework','sourceTree':'BUILT_PRODUCTS_DIR'}
+    objects['LIB_BUILD']['fileRef'] = 'LIB_DIRECT'
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'],text=True))
+    assert [t['target'] for t in plan['targets']]==['Library','Fixture']
+
+    # Two targets producing the same framework must be disambiguated by an
+    # explicit target dependency if neither is uniquely a GNUstep target.
+    dep['PROJECT']['targets'].append('LIB_ALT')
+    dep['LIB_ALT'] = dict(dep['LIB'], name='OtherLibrary')
+    save()
+    ambiguous = subprocess.run([*command,'--describe'], capture_output=True, text=True)
+    assert ambiguous.returncode != 0 and 'Ambiguous build product Library.framework' in ambiguous.stderr, ambiguous.stderr
+    dep['ALT_CONFIGS'] = {'isa':'XCConfigurationList','buildConfigurations':['ALT_DEBUG','ALT_RELEASE']}
+    for configuration in ('DEBUG','RELEASE'):
+        dep['ALT_'+configuration] = dict(dep[configuration], buildSettings={'SDKROOT':'gnustep'})
+    dep['LIB_ALT']['buildConfigurationList'] = 'ALT_CONFIGS'
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
+    assert [t['target'] for t in plan['targets']]==['OtherLibrary','Fixture']
+    objects['TARGET_PROXY'] = {'isa':'PBXContainerItemProxy','containerPortal':'SUBPROJECT','remoteGlobalIDString':'LIB'}
+    objects['TARGET_DEPENDENCY'] = {'isa':'PBXTargetDependency','targetProxy':'TARGET_PROXY'}
+    objects['APP']['dependencies'] = ['TARGET_DEPENDENCY']
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'],text=True))
+    assert [t['target'] for t in plan['targets']]==['Library','Fixture']
     executable=Path(plan['executable'])
     def build(extra=()):
         result=subprocess.run([*command,*extra],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
