@@ -576,12 +576,14 @@ class Project:
         refs.update(entry['ProjectRef'] for entry in self.project.get('projectReferences', []) if entry.get('ProjectRef'))
         return [self.subproject_path(ref) for ref in sorted(refs)]
 
-    def settings(self, ref):
+    def settings(self, ref, optional=False):
         result = {}
         for owner in (self.project, self.objects[ref]):
             configs = self.objects[owner['buildConfigurationList']]['buildConfigurations']
             config = next((self.objects[c] for c in configs if self.objects[c]['name'] == self.configuration), None)
             if config is None:
+                if optional:
+                    return {}
                 raise ValueError(f'Missing {self.configuration} configuration in {self.path}')
             layer = {}
             if config.get('baseConfigurationReference'):
@@ -698,7 +700,7 @@ class Build:
         return targets[0]
 
     def is_gnustep_target(self, project, ref):
-        settings = project.settings(ref)
+        settings = project.settings(ref, optional=True)
         return ('gnustep' in words(settings.get('SUPPORTED_PLATFORMS', []))
                 or settings.get('SDKROOT') in ('linux', 'gnustep'))
 
@@ -727,14 +729,26 @@ class Build:
 
     def matches_product(self, project, ref, name):
         target = project.objects[ref]
-        if target.get('productType') not in LIBRARY_TYPES or not target.get('productReference'):
+        kind = target.get('productType')
+        if kind not in LIBRARY_TYPES or not target.get('productReference'):
             return False
         product = project.objects[target['productReference']]
         path = product.get('path', product.get('name', ''))
         if Path(path).name == name:
             return True
-        if '$' in path:
-            return Path(project.expand(path, ref, project.settings(ref))).name == name
+
+        # A configuration can rename the framework while the product reference
+        # still carries the original name of the target's product.
+        settings = project.settings(ref, optional=True)
+        if '$' in path and Path(project.expand(path, ref, settings)).name == name:
+            return True
+        full_name = settings.get('FULL_PRODUCT_NAME')
+        if full_name and project.expand(full_name, ref, settings) == name:
+            return True
+        if kind in FRAMEWORK_TYPES:
+            product_name = project.expand(settings.get('PRODUCT_NAME', target['name']), ref, settings)
+            extension = project.expand(settings.get('WRAPPER_EXTENSION', 'framework'), ref, settings)
+            return name == f'{product_name}.{extension}'
         return False
 
     def resolve_product(self, name, candidates):
@@ -784,9 +798,26 @@ class Build:
         if not built and (tree not in ('<group>', 'SOURCE_ROOT') or path != name
                           or project.paths.get(fileid, project.root / path).exists()):
             return None
-        candidates = [(p, ref) for p in (project, *self.referenced_projects(project))
+
+        # A scheme can name a framework target in another project by its
+        # BuildableReference without a projectReferences entry in the app.
+        selected = [target for target in self.selected_targets if target != (project, owner)
+                    and self.matches_product(*target, name)]
+        if selected:
+            return self.resolve_product(name, selected)
+
+        local = (project, *self.referenced_projects(project))
+        candidates = [(p, ref) for p in local
                       for ref in p.targets.values() if (p, ref) != (project, owner)
                       and self.matches_product(p, ref, name)]
+        if candidates:
+            return self.resolve_product(name, candidates)
+
+        # A framework can link a sibling project registered by the root
+        # project rather than having its own reference to that sibling.
+        projects = dict.fromkeys((self.root, *self.referenced_projects(self.root), *self.projects.values()))
+        candidates = [(p, ref) for p in projects if p not in local
+                      for ref in p.targets.values() if self.matches_product(p, ref, name)]
         return self.resolve_product(name, candidates)
 
     def visit(self, project, ref):
@@ -1181,7 +1212,9 @@ class Build:
                         if library not in libs:
                             libs.append(library)
                 else:
-                    raise ValueError(f'Unsupported external library: {file.get("path")}')
+                    raise ValueError(f'Unsupported external library: {file.get("path")} '
+                                     f'(target {p.objects[r]["name"]} in {p.path}, '
+                                     f'sourceTree={file.get("sourceTree", "<group>")})')
             for phaseid in p.objects[r].get('buildPhases', []):
                 phase = p.objects[phaseid]
                 if phase['isa'] == 'PBXShellScriptBuildPhase':

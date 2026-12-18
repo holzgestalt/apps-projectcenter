@@ -36,10 +36,11 @@ with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
 #endif
 extern NSString *Message(void);
 extern int DependencyValue(void);
+extern int ClientValue(void);
 int main(void) { @autoreleasepool {
  NSString *path=[[NSBundle mainBundle] pathForResource:@"Message" ofType:@"txt"];
  NSString *text=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
- if(![text isEqual:Message()] || DependencyValue()!=42) return 1;
+ if(![text isEqual:Message()] || DependencyValue()!=42 || ClientValue()!=42) return 1;
  NSColor *divider = [[NSColor colorNamed:@"dividerColor"] colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
  if (!divider || divider.redComponent != 0.25 || divider.alphaComponent != 0.5) return 2;
  const UChar sample[] = { 'x', 0 };
@@ -168,6 +169,53 @@ int main(void) { @autoreleasepool {
     save()
     plan=json.loads(subprocess.check_output([*command,'--describe'],text=True))
     assert [t['target'] for t in plan['targets']]==['Library','Fixture']
+
+    # A product may have a different name in its build configuration, and
+    # a scheme may name the subproject target directly by BuildableReference.
+    dep['LIB_PRODUCT']['path'] = 'FormerLibrary.framework'
+    for configuration in ('DEBUG','RELEASE'):
+        dep[configuration]['buildSettings']['PRODUCT_NAME'] = 'Library'
+        dep['ALT_'+configuration]['buildSettings']['PRODUCT_NAME'] = 'OtherLibrary'
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
+    assert [t['target'] for t in plan['targets']]==['Library','Fixture']
+
+    # A framework can link a sibling already registered in the root project,
+    # even when its own project has no reference to that sibling.
+    sibling = root / 'Sibling/Client.xcodeproj'
+    sibling.mkdir(parents=True)
+    (sibling.parent/'Client.c').write_text('extern int DependencyValue(void);\nint ClientValue(void) { return DependencyValue(); }\n')
+    client = {
+      'PROJECT': {'isa':'PBXProject','mainGroup':'GROUP','targets':['CLIENT'],'buildConfigurationList':'CONFIGS'},
+      'GROUP': {'isa':'PBXGroup','children':['SOURCE','LIB_REF']},
+      'CLIENT': {'isa':'PBXNativeTarget','name':'Client','productType':'com.apple.product-type.framework','productReference':'PRODUCT','buildConfigurationList':'CONFIGS','buildPhases':['SOURCES','LINK']},
+      'PRODUCT': {'isa':'PBXFileReference','path':'Client.framework','sourceTree':'BUILT_PRODUCTS_DIR'},
+      'SOURCE': {'isa':'PBXFileReference','path':'Client.c','sourceTree':'<group>'},
+      'SOURCE_BUILD': {'isa':'PBXBuildFile','fileRef':'SOURCE'},
+      'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['SOURCE_BUILD']},
+      'LIB_REF': {'isa':'PBXFileReference','path':'Library.framework','sourceTree':'BUILT_PRODUCTS_DIR'},
+      'LIB_BUILD': {'isa':'PBXBuildFile','fileRef':'LIB_REF'},
+      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD']},
+      'CONFIGS': {'isa':'XCConfigurationList','buildConfigurations':['DEBUG','RELEASE']},
+      'DEBUG': {'isa':'XCBuildConfiguration','name':'Debug','buildSettings':{}},
+      'RELEASE': {'isa':'XCBuildConfiguration','name':'Release','buildSettings':{}},
+    }
+    (sibling/'project.pbxproj').write_bytes(plistlib.dumps({'rootObject':'PROJECT','objects':client}))
+    objects['CLIENT_PROJECT'] = {'isa':'PBXFileReference','path':'Sibling/Client.xcodeproj','sourceTree':'SOURCE_ROOT'}
+    objects['CLIENT_PRODUCTS'] = {'isa':'PBXGroup','children':[]}
+    objects['PROJECT']['projectReferences'].append({'ProjectRef':'CLIENT_PROJECT','ProductGroup':'CLIENT_PRODUCTS'})
+    objects['LIB_DIRECT']['path'] = 'Client.framework'
+    objects['APP'].pop('dependencies')
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
+    assert [t['target'] for t in plan['targets']]==['Library','Client','Fixture']
+
+    objects['PROJECT'].pop('projectReferences')
+    save()
+    command += ['--target-reference', str(project), 'APP', '--target-reference', str(library), 'LIB',
+                '--target-reference', str(sibling), 'CLIENT']
+    plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
+    assert [t['target'] for t in plan['targets']]==['Library','Client','Fixture']
     executable=Path(plan['executable'])
     def build(extra=()):
         result=subprocess.run([*command,*extra],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
