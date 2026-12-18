@@ -62,6 +62,7 @@ FRAMEWORKS = {
     'ApplicationServices': ['-lopal', '-lgnustep-corebase'],
     'Quartz': ['-lQuartzCore'],  # Quartz reexports QuartzCore on macOS.
     'QuartzCore': ['-lQuartzCore'],
+    'Security': [],  # There is no Apple Security library in GNUstep.
     'UniformTypeIdentifiers': ['@gui'],
 }
 

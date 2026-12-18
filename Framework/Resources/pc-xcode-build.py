@@ -1219,6 +1219,7 @@ class Build:
             'CoreGraphics': ('-lopal',),
             'Quartz': ('-lQuartzCore',),  # Quartz reexports QuartzCore on macOS.
             'QuartzCore': ('-lQuartzCore',),
+            'Security': (),  # There is no Apple Security library in GNUstep.
             'UniformTypeIdentifiers': ('-lgnustep-gui',),
             'OpenGL': ('-lGL',),
             'libGL': ('-lGL',),

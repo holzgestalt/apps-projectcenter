@@ -69,7 +69,7 @@ int main(void) { @autoreleasepool {
       'DEBUG': config('Debug'), 'RELEASE': config('Release'),
       'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['MAIN_BUILD','ORIGINAL_BUILD']},
       'RESOURCES': {'isa':'PBXResourcesBuildPhase','files':['RESOURCE_BUILD']},
-      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD','CARBON_BUILD','UTI_BUILD','ZLIB_BUILD']},
+      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD','CARBON_BUILD','UTI_BUILD','ZLIB_BUILD','SECURITY_BUILD']},
       'LIB_BUILD': {'isa':'PBXBuildFile','fileRef':'LIB_PROXY'},
       'LIB_PROXY': {'isa':'PBXReferenceProxy','path':'Library.framework','remoteRef':'PROXY','sourceTree':'BUILT_PRODUCTS_DIR'},
       'ICU_BUILD': {'isa':'PBXBuildFile','fileRef':'ICU'},
@@ -80,6 +80,8 @@ int main(void) { @autoreleasepool {
       'UTI': {'isa':'PBXFileReference','path':'System/Library/Frameworks/UniformTypeIdentifiers.framework','sourceTree':'SDKROOT'},
       'ZLIB_BUILD': {'isa':'PBXBuildFile','fileRef':'ZLIB'},
       'ZLIB': {'isa':'PBXFileReference','path':'usr/lib/libz.tbd','sourceTree':'SDKROOT'},
+      'SECURITY_BUILD': {'isa':'PBXBuildFile','fileRef':'SECURITY'},
+      'SECURITY': {'isa':'PBXFileReference','path':'System/Library/Frameworks/Security.framework','sourceTree':'SDKROOT'},
       'PROXY': {'isa':'PBXContainerItemProxy','containerPortal':'SUBPROJECT','remoteGlobalIDString':'LIB_PRODUCT'},
     }
     for key, name in [('MAIN','Main.m'),('ORIGINAL','Original.m'),('ADDED','Added.m'),('EXCLUDED','Excluded.m'),('RESOURCE','Message.txt'),('SETTINGS','Settings.xcconfig'),('SUBPROJECT','Dependency/Library.xcodeproj')]:
