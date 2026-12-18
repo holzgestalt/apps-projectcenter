@@ -617,9 +617,9 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
                          @[@"Build", @"Build the project", @"toolbarBuild:", @"GSBuildTemplate", @"hammer"], PCToolbarBuild,
                          @[@"Clean", @"Clean the project", @"toolbarClean:", @"NSTouchBarDeleteTemplate", @"eraser"], PCToolbarClean,
                          @[@"Find", @"Find in the open file", @"toolbarFind:", @"NSTouchBarSearchTemplate", @"magnifyingglass"], PCToolbarFind,
-                         @[@"Navigator", @"Hide or show the navigator", @"toggleNavigator:", @"NSTouchBarSidebarTemplate"], PCToolbarNavigator,
-                         @[@"Debug Area", @"Hide or show build and run output", @"toggleBottomArea:", @"GSBottomPaneTemplate"], PCToolbarBottomArea,
-                         @[@"Inspector", @"Show or hide the file inspector", @"toggleFileInspector:", @"GSInspectorPaneTemplate"], PCToolbarInspector,
+                         @[@"Navigator", @"Hide or show the navigator", @"toggleNavigator:", @"NSTouchBarSidebarTemplate", @"sidebar.left"], PCToolbarNavigator,
+                         @[@"Debug Area", @"Hide or show build and run output", @"toggleBottomArea:", @"GSBottomPaneTemplate", @"rectangle.bottomthird.inset.filled"], PCToolbarBottomArea,
+                         @[@"Inspector", @"Show or hide the file inspector", @"toggleFileInspector:", @"GSInspectorPaneTemplate", @"sidebar.right"], PCToolbarInspector,
                          nil];
   NSDictionary *popUps = [NSDictionary dictionaryWithObjectsAndKeys:
                           @[@"Scheme", @"selectBuildScheme:", @170], PCToolbarScheme,
