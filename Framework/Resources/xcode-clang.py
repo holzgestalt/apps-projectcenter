@@ -61,6 +61,7 @@ FRAMEWORKS = {
     'CoreGraphics': ['-lopal'],
     'ApplicationServices': ['-lopal', '-lgnustep-corebase'],
     'QuartzCore': ['-lQuartzCore'],
+    'UniformTypeIdentifiers': ['@gui'],
 }
 
 # Apple's libicucore combines the ICU libraries supplied separately on Linux.

@@ -1080,6 +1080,7 @@ class Build:
             'CoreFoundation': ('-lgnustep-corebase',),
             'CoreGraphics': ('-lopal',),
             'QuartzCore': ('-lQuartzCore',),
+            'UniformTypeIdentifiers': ('-lgnustep-gui',),
             'OpenGL': ('-lGL',),
             'libGL': ('-lGL',),
             'libEGL': ('-lEGL',),

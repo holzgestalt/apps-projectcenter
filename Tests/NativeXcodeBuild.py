@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
 #import <Carbon/Carbon.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <unicode/ustring.h>
 #include <unicode/ucol.h>
 #if FIXTURE != 7
@@ -48,6 +49,7 @@ int main(void) { @autoreleasepool {
  if (U_FAILURE(icuError) || !collator) return 4;
  ucol_close(collator);
  if (kVK_ANSI_A == kVK_ANSI_B) return 5;
+ if (![[UTType typeWithFilenameExtension:@"png"].identifier isEqual:@"public.png"]) return 6;
  puts(text.UTF8String);
 } return 0; }
 ''')
@@ -66,13 +68,15 @@ int main(void) { @autoreleasepool {
       'DEBUG': config('Debug'), 'RELEASE': config('Release'),
       'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['MAIN_BUILD','ORIGINAL_BUILD']},
       'RESOURCES': {'isa':'PBXResourcesBuildPhase','files':['RESOURCE_BUILD']},
-      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD','CARBON_BUILD']},
+      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD','CARBON_BUILD','UTI_BUILD']},
       'LIB_BUILD': {'isa':'PBXBuildFile','fileRef':'LIB_PROXY'},
       'LIB_PROXY': {'isa':'PBXReferenceProxy','path':'Library.framework','remoteRef':'PROXY','sourceTree':'BUILT_PRODUCTS_DIR'},
       'ICU_BUILD': {'isa':'PBXBuildFile','fileRef':'ICU'},
       'ICU': {'isa':'PBXFileReference','path':'usr/lib/libicucore.tbd','sourceTree':'SDKROOT'},
       'CARBON_BUILD': {'isa':'PBXBuildFile','fileRef':'CARBON'},
       'CARBON': {'isa':'PBXFileReference','path':'System/Library/Frameworks/Carbon.framework','sourceTree':'SDKROOT'},
+      'UTI_BUILD': {'isa':'PBXBuildFile','fileRef':'UTI'},
+      'UTI': {'isa':'PBXFileReference','path':'System/Library/Frameworks/UniformTypeIdentifiers.framework','sourceTree':'SDKROOT'},
       'PROXY': {'isa':'PBXContainerItemProxy','containerPortal':'SUBPROJECT','remoteGlobalIDString':'LIB_PRODUCT'},
     }
     for key, name in [('MAIN','Main.m'),('ORIGINAL','Original.m'),('ADDED','Added.m'),('EXCLUDED','Excluded.m'),('RESOURCE','Message.txt'),('SETTINGS','Settings.xcconfig'),('SUBPROJECT','Dependency/Library.xcodeproj')]:
