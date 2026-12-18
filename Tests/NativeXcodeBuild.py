@@ -69,7 +69,7 @@ int main(void) { @autoreleasepool {
       'DEBUG': config('Debug'), 'RELEASE': config('Release'),
       'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['MAIN_BUILD','ORIGINAL_BUILD']},
       'RESOURCES': {'isa':'PBXResourcesBuildPhase','files':['RESOURCE_BUILD']},
-      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD','CARBON_BUILD','UTI_BUILD']},
+      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['LIB_BUILD','ICU_BUILD','CARBON_BUILD','UTI_BUILD','ZLIB_BUILD']},
       'LIB_BUILD': {'isa':'PBXBuildFile','fileRef':'LIB_PROXY'},
       'LIB_PROXY': {'isa':'PBXReferenceProxy','path':'Library.framework','remoteRef':'PROXY','sourceTree':'BUILT_PRODUCTS_DIR'},
       'ICU_BUILD': {'isa':'PBXBuildFile','fileRef':'ICU'},
@@ -78,6 +78,8 @@ int main(void) { @autoreleasepool {
       'CARBON': {'isa':'PBXFileReference','path':'System/Library/Frameworks/Carbon.framework','sourceTree':'SDKROOT'},
       'UTI_BUILD': {'isa':'PBXBuildFile','fileRef':'UTI'},
       'UTI': {'isa':'PBXFileReference','path':'System/Library/Frameworks/UniformTypeIdentifiers.framework','sourceTree':'SDKROOT'},
+      'ZLIB_BUILD': {'isa':'PBXBuildFile','fileRef':'ZLIB'},
+      'ZLIB': {'isa':'PBXFileReference','path':'usr/lib/libz.tbd','sourceTree':'SDKROOT'},
       'PROXY': {'isa':'PBXContainerItemProxy','containerPortal':'SUBPROJECT','remoteGlobalIDString':'LIB_PRODUCT'},
     }
     for key, name in [('MAIN','Main.m'),('ORIGINAL','Original.m'),('ADDED','Added.m'),('EXCLUDED','Excluded.m'),('RESOURCE','Message.txt'),('SETTINGS','Settings.xcconfig'),('SUBPROJECT','Dependency/Library.xcodeproj')]:
@@ -88,7 +90,7 @@ int main(void) { @autoreleasepool {
     dep = {
       'PROJECT': {'isa':'PBXProject','mainGroup':'GROUP','targets':['LIB'],'buildConfigurationList':'CONFIGS'},
       'GROUP': {'isa':'PBXGroup','children':['SOURCE','HEADER']},
-      'LIB': {'isa':'PBXNativeTarget','name':'Library','productType':'com.apple.product-type.framework','productReference':'LIB_PRODUCT','buildConfigurationList':'CONFIGS','buildPhases':['HEADERS','SOURCES']},
+      'LIB': {'isa':'PBXNativeTarget','name':'Library','productType':'com.apple.product-type.framework','productReference':'LIB_PRODUCT','buildConfigurationList':'CONFIGS','buildPhases':['HEADERS','SOURCES','LINK']},
       'HEADER': {'isa':'PBXFileReference','path':'Library.h','sourceTree':'<group>'},
       'HEADER_BUILD': {'isa':'PBXBuildFile','fileRef':'HEADER','settings':{'ATTRIBUTES':['Public']}},
       'HEADERS': {'isa':'PBXHeadersBuildPhase','files':['HEADER_BUILD']},
@@ -96,6 +98,9 @@ int main(void) { @autoreleasepool {
       'SOURCE': {'isa':'PBXFileReference','path':'Dependency.c','sourceTree':'<group>'},
       'SOURCE_BUILD': {'isa':'PBXBuildFile','fileRef':'SOURCE'},
       'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['SOURCE_BUILD']},
+      'LINK': {'isa':'PBXFrameworksBuildPhase','files':['XML_BUILD']},
+      'XML_BUILD': {'isa':'PBXBuildFile','fileRef':'XML'},
+      'XML': {'isa':'PBXFileReference','path':'usr/lib/libxml2.tbd','sourceTree':'SDKROOT'},
       'CONFIGS': {'isa':'XCConfigurationList','buildConfigurations':['DEBUG','RELEASE']},
       'DEBUG': {'isa':'XCBuildConfiguration','name':'Debug','buildSettings':{}},
       'RELEASE': {'isa':'XCBuildConfiguration','name':'Release','buildSettings':{}},

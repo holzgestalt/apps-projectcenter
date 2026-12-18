@@ -1223,6 +1223,8 @@ class Build:
             'libGL': ('-lGL',),
             'libEGL': ('-lEGL',),
             'libicucore': ('-licui18n', '-licuuc', '-licudata'),
+            'libxml2': ('-lxml2',),
+            'libz': ('-lz',),
         }
         for p, r in targets:
             for fileid, _ in p.files(r, 'PBXFrameworksBuildPhase'):
