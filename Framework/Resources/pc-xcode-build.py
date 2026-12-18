@@ -704,6 +704,18 @@ class Build:
         return ('gnustep' in words(settings.get('SUPPORTED_PLATFORMS', []))
                 or settings.get('SDKROOT') in ('linux', 'gnustep'))
 
+    def is_mobile_only_target(self, project, ref):
+        settings = project.settings(ref, optional=True)
+        mobile = ('iphoneos', 'iphonesimulator', 'appletvos', 'appletvsimulator',
+                  'watchos', 'watchsimulator', 'xros', 'xrsimulator')
+        platforms = [platform.lower() for platform in words(settings.get('SUPPORTED_PLATFORMS', []))]
+        if any(platform in ('macosx', 'gnustep', 'linux') for platform in platforms):
+            return False
+        if platforms and all(platform in mobile for platform in platforms):
+            return True
+        sdk = Path(project.expand(settings.get('SDKROOT', ''), ref, settings)).name.lower()
+        return sdk.startswith(mobile)
+
     def target_dependencies(self, project, ref):
         for depid in project.objects[ref].get('dependencies', []):
             dep = project.objects[depid]
@@ -757,6 +769,9 @@ class Build:
             native = [target for target in candidates if self.is_gnustep_target(*target)]
             if len(native) == 1:
                 return native[0]
+            desktop = [target for target in (native or candidates) if not self.is_mobile_only_target(*target)]
+            if len(desktop) == 1:
+                return desktop[0]
             choices = ', '.join(f'{p.path}: {p.objects[r]["name"]}' for p, r in candidates)
             raise ValueError(f'Ambiguous build product {name}: {choices}')
         return candidates[0] if candidates else None

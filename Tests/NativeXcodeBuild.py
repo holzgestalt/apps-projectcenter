@@ -149,17 +149,48 @@ int main(void) { @autoreleasepool {
     plan=json.loads(subprocess.check_output([*command,'--describe'],text=True))
     assert [t['target'] for t in plan['targets']]==['Library','Fixture']
 
-    # Two targets producing the same framework must be disambiguated by an
-    # explicit target dependency if neither is uniquely a GNUstep target.
+    # Two targets producing the same framework are ambiguous without
+    # platform information or an explicit target dependency.
     dep['PROJECT']['targets'].append('LIB_ALT')
-    dep['LIB_ALT'] = dict(dep['LIB'], name='OtherLibrary')
+    dep['LIB_ALT'] = dict(dep['LIB'], name='OtherLibrary', productReference='LIB_ALT_PRODUCT')
+    dep['LIB_ALT_PRODUCT'] = dict(dep['LIB_PRODUCT'])
     save()
     ambiguous = subprocess.run([*command,'--describe'], capture_output=True, text=True)
     assert ambiguous.returncode != 0 and 'Ambiguous build product Library.framework' in ambiguous.stderr, ambiguous.stderr
+
+    # A subproject product proxy identifies the exact product even when two
+    # targets produce frameworks with the same filename.
+    objects['LIB_BUILD']['fileRef'] = 'LIB_PROXY'
+    objects['PROXY']['remoteGlobalIDString'] = 'LIB_ALT_PRODUCT'
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
+    assert [t['target'] for t in plan['targets']]==['OtherLibrary','Fixture']
+    objects['LIB_BUILD']['fileRef'] = 'LIB_DIRECT'
+    objects['PROXY']['remoteGlobalIDString'] = 'LIB_PRODUCT'
+
     dep['ALT_CONFIGS'] = {'isa':'XCConfigurationList','buildConfigurations':['ALT_DEBUG','ALT_RELEASE']}
     for configuration in ('DEBUG','RELEASE'):
-        dep['ALT_'+configuration] = dict(dep[configuration], buildSettings={'SDKROOT':'gnustep'})
+        dep['ALT_'+configuration] = dict(dep[configuration], buildSettings={'SDKROOT':'iphoneos'})
     dep['LIB_ALT']['buildConfigurationList'] = 'ALT_CONFIGS'
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
+    assert [t['target'] for t in plan['targets']]==['Library','Fixture']
+
+    for configuration in ('DEBUG','RELEASE'):
+        dep['ALT_'+configuration]['buildSettings'] = {'SUPPORTED_PLATFORMS':['iphoneos','iphonesimulator']}
+    save()
+    plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
+    assert [t['target'] for t in plan['targets']]==['Library','Fixture']
+
+    # A multiplatform framework can still be a desktop dependency.
+    for configuration in ('DEBUG','RELEASE'):
+        dep['ALT_'+configuration]['buildSettings'] = {'SDKROOT':'iphoneos','SUPPORTED_PLATFORMS':'iphoneos macosx'}
+    save()
+    ambiguous = subprocess.run([*command,'--describe'], capture_output=True, text=True)
+    assert ambiguous.returncode != 0 and 'Ambiguous build product Library.framework' in ambiguous.stderr, ambiguous.stderr
+
+    for configuration in ('DEBUG','RELEASE'):
+        dep['ALT_'+configuration]['buildSettings'] = {'SDKROOT':'gnustep'}
     save()
     plan=json.loads(subprocess.check_output([*command,'--describe'], text=True))
     assert [t['target'] for t in plan['targets']]==['OtherLibrary','Fixture']
@@ -173,6 +204,7 @@ int main(void) { @autoreleasepool {
     # A product may have a different name in its build configuration, and
     # a scheme may name the subproject target directly by BuildableReference.
     dep['LIB_PRODUCT']['path'] = 'FormerLibrary.framework'
+    dep['LIB_ALT_PRODUCT']['path'] = 'OtherLibrary.framework'
     for configuration in ('DEBUG','RELEASE'):
         dep[configuration]['buildSettings']['PRODUCT_NAME'] = 'Library'
         dep['ALT_'+configuration]['buildSettings']['PRODUCT_NAME'] = 'OtherLibrary'
