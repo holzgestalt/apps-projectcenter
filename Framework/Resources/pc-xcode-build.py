@@ -763,7 +763,7 @@ class Build:
             return name == f'{product_name}.{extension}'
         return False
 
-    def resolve_product(self, name, candidates):
+    def resolve_product(self, name, candidates, origin):
         candidates = list(dict.fromkeys(candidates))
         if len(candidates) > 1:
             native = [target for target in candidates if self.is_gnustep_target(*target)]
@@ -772,8 +772,17 @@ class Build:
             desktop = [target for target in (native or candidates) if not self.is_mobile_only_target(*target)]
             if len(desktop) == 1:
                 return desktop[0]
-            choices = ', '.join(f'{p.path}: {p.objects[r]["name"]}' for p, r in candidates)
-            raise ValueError(f'Ambiguous build product {name}: {choices}')
+            project, owner, fileid = origin
+            choices = []
+            for p, r in candidates:
+                target = p.objects[r]
+                settings = p.settings(r, optional=True)
+                choices.append(f'{p.path}: {target["name"]} (target {r}, product {target["productReference"]}, '
+                               f'SDKROOT={settings.get("SDKROOT", "<unset>")}, '
+                               f'SUPPORTED_PLATFORMS={settings.get("SUPPORTED_PLATFORMS", "<unset>")})')
+            raise ValueError(f'Ambiguous build product {name} referenced by {project.objects[owner]["name"]} '
+                             f'in {project.path} (file {fileid}, configuration {project.configuration}): '
+                             + ', '.join(choices))
         return candidates[0] if candidates else None
 
     def dependency(self, project, owner, fileid):
@@ -800,10 +809,11 @@ class Build:
                 or Path(name).suffix not in ('.framework', '.a', '.dylib', '.so')):
             return None
 
+        origin = (project, owner, fileid)
         explicit = [target for target in self.target_dependencies(project, owner)
                     if self.matches_product(*target, name)]
         if explicit:
-            return self.resolve_product(name, explicit)
+            return self.resolve_product(name, explicit, origin)
 
         # Look up implicit products only in the project graph. A concrete path
         # to an external framework must retain its identity.
@@ -819,21 +829,21 @@ class Build:
         selected = [target for target in self.selected_targets if target != (project, owner)
                     and self.matches_product(*target, name)]
         if selected:
-            return self.resolve_product(name, selected)
+            return self.resolve_product(name, selected, origin)
 
         local = (project, *self.referenced_projects(project))
         candidates = [(p, ref) for p in local
                       for ref in p.targets.values() if (p, ref) != (project, owner)
                       and self.matches_product(p, ref, name)]
         if candidates:
-            return self.resolve_product(name, candidates)
+            return self.resolve_product(name, candidates, origin)
 
         # A framework can link a sibling project registered by the root
         # project rather than having its own reference to that sibling.
         projects = dict.fromkeys((self.root, *self.referenced_projects(self.root), *self.projects.values()))
         candidates = [(p, ref) for p in projects if p not in local
                       for ref in p.targets.values() if self.matches_product(p, ref, name)]
-        return self.resolve_product(name, candidates)
+        return self.resolve_product(name, candidates, origin)
 
     def visit(self, project, ref):
         key = (project, ref)

@@ -157,6 +157,8 @@ int main(void) { @autoreleasepool {
     save()
     ambiguous = subprocess.run([*command,'--describe'], capture_output=True, text=True)
     assert ambiguous.returncode != 0 and 'Ambiguous build product Library.framework' in ambiguous.stderr, ambiguous.stderr
+    assert 'referenced by Fixture' in ambiguous.stderr and 'file LIB_DIRECT, configuration Debug' in ambiguous.stderr
+    assert 'target LIB, product LIB_PRODUCT' in ambiguous.stderr and 'target LIB_ALT, product LIB_ALT_PRODUCT' in ambiguous.stderr
 
     # A subproject product proxy identifies the exact product even when two
     # targets produce frameworks with the same filename.
