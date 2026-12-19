@@ -309,6 +309,20 @@ int main(void) { @autoreleasepool {
                                                  'int DependencyValue(void) { return 42; }\n')
     save(); build()
     assert subprocess.check_output([executable],text=True).strip()=='added'
+
+    # An unsupported script in a dependency must identify the target and
+    # exact phase in the other project's build settings.
+    dep['SCRIPT'] = {'isa':'PBXShellScriptBuildPhase','name':'Generate Header','shellScript':'echo header'}
+    dep['LIB']['buildPhases'].append('SCRIPT')
+    save()
+    unsupported = subprocess.run(command, capture_output=True, text=True)
+    assert unsupported.returncode != 0 and 'Shell build phases are not supported by the native compiler' in unsupported.stderr, unsupported.stderr
+    assert "'Generate Header' (phase #4, ID SCRIPT) in target 'Library'" in unsupported.stderr, unsupported.stderr
+    assert str(library) in unsupported.stderr and 'configuration Debug' in unsupported.stderr, unsupported.stderr
+    dep['LIB']['buildPhases'].remove('SCRIPT')
+    del dep['SCRIPT']
+    save()
+
     build(['--action','clean'])
     assert not executable.exists() and release.exists(),'Clean affected another configuration'
     assert not (root/'GNUstep/ProjectCenter.plist').exists()

@@ -1245,14 +1245,17 @@ class Build:
                     raise ValueError(f'Unsupported external library: {file.get("path")} '
                                      f'(target {p.objects[r]["name"]} in {p.path}, '
                                      f'sourceTree={file.get("sourceTree", "<group>")})')
-            for phaseid in p.objects[r].get('buildPhases', []):
+            for position, phaseid in enumerate(p.objects[r].get('buildPhases', []), 1):
                 phase = p.objects[phaseid]
                 if phase['isa'] == 'PBXShellScriptBuildPhase':
                     script = phase.get('shellScript', '')
                     if 'signing' in script or 'codesign' in script:
                         print('note: Apple code-signing phase is not used by GNUstep', file=sys.stderr)
                     else:
-                        raise ValueError('Shell build phases are not supported by the native compiler')
+                        name = phase.get('name') or 'Run Script'
+                        raise ValueError('Shell build phases are not supported by the native compiler: '
+                                         f'{name!r} (phase #{position}, ID {phaseid}) in target '
+                                         f'{p.objects[r]["name"]!r} of {p.path}, configuration {p.configuration}')
 
     def link_tool(self, tool, target_objects, archives, destination):
         """Links a command-line tool that a target depends on, as Sparkle's
