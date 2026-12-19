@@ -60,6 +60,7 @@ FRAMEWORKS = {
     'CoreFoundation': ['-lgnustep-corebase'],
     'CoreGraphics': ['-lopal'],
     'ApplicationServices': ['-lopal', '-lgnustep-corebase'],
+    'IOKit': [],  # There is no Apple IOKit library in GNUstep.
     'Network': [],  # There is no Apple Network library in GNUstep.
     'Quartz': ['-lQuartzCore'],  # Quartz reexports QuartzCore on macOS.
     'QuartzCore': ['-lQuartzCore'],
