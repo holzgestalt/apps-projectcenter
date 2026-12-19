@@ -1299,6 +1299,13 @@ NSString *const PCBuildIssueEditorRangeKey = @"EditorRange";
   [highlighter setItalicFont: [self editorItalicFont]];
   [highlighter setBoldItalicFont: [self editorBoldItalicFont]];
   [highlighter setTextColor: [self textColor]];
+  [highlighter setConditionalCompilationSettings:[editor conditionalCompilationSettings]];
+}
+
+- (void)setConditionalCompilationSettings:(NSDictionary *)settings
+{
+  [highlighter setConditionalCompilationSettings:settings];
+  [self setNeedsDisplay:YES];
 }
 
 - (void) cancelOperation: (id)sender

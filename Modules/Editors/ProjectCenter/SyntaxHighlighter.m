@@ -35,12 +35,14 @@
 #import <Foundation/NSNull.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSLock.h>
+#import <Foundation/NSIndexSet.h>
 
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSAttributedString.h>
 
 #import "PCEditorView.h"
 #import "SyntaxDefinition.h"
+#import "ConditionalCompilation.h"
 
 static NSString * const KeywordsNotFixedAttributeName = @"KNF";
 static NSString * const ContextAttributeName = @"C";
@@ -119,7 +121,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
 
 @interface SyntaxHighlighter (Private)
 
-- (void) _assignTextColorToRange: (NSRange) r;
+- (void) assignForegroundColor:(NSColor *)color toRange:(NSRange)r;
 
 - (void) fixUpContextsInRange: (NSRange) r;
 
@@ -448,17 +450,25 @@ RangeOfWordInString(NSString * string, NSRange startRange)
 
 /* Text without a syntax color: the editor's text color. Without a color
  * attribute, Cocoa would draw it black, even in dark mode. */
-- (void) _assignTextColorToRange: (NSRange) r
+- (void)assignForegroundColor:(NSColor *)color toRange:(NSRange)r
 {
-  if (textColor != nil)
+  color = color ?: textColor;
+  if (color != nil)
   {
     [textStorage addAttribute: NSForegroundColorAttributeName
-                        value: textColor
+                        value: color
                         range: r];
   }
   else
   {
     [textStorage removeAttribute: NSForegroundColorAttributeName range: r];
+  }
+  if ([inactiveCharacters intersectsIndexesInRange:r])
+  {
+    NSColor *dimmed = [(color ?: [NSColor textColor]) colorWithAlphaComponent:0.42];
+    [inactiveCharacters enumerateRangesInRange:r options:0 usingBlock:^(NSRange range, BOOL *stop) {
+      [textStorage addAttribute:NSForegroundColorAttributeName value:dimmed range:range];
+    }];
   }
 }
 
@@ -469,16 +479,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   NSColor * color;
 
   color = [syntax foregroundColorForContext: ctxt];
-  if (color != nil)
-  {
-    [textStorage addAttribute: NSForegroundColorAttributeName
-                        value: color
-                        range: r];
-  }
-  else
-  {
-    [self _assignTextColorToRange: r];
-  }
+  [self assignForegroundColor:color toRange:r];
 
   color = [syntax backgroundColorForContext: ctxt];
   if (color != nil)
@@ -528,27 +529,7 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   NSColor * color;
 
   color = [syntax foregroundColorForKeyword: keyword inContext: context];
-  if (color != nil)
-  {
-    [textStorage addAttribute: NSForegroundColorAttributeName
-                        value: color
-                        range: r];
-  }
-  else
-  {
-    color = [syntax foregroundColorForContext: context];
-
-    if (color != nil)
-    {
-      [textStorage addAttribute: NSForegroundColorAttributeName
-                          value: color
-                          range: r];
-    }
-    else
-    {
-      [self _assignTextColorToRange: r];
-    }
-  }
+  [self assignForegroundColor:color ?: [syntax foregroundColorForContext:context] toRange:r];
 
   color = [syntax backgroundColorForKeyword: keyword inContext: context];
   if (color != nil)
@@ -690,8 +671,13 @@ RangeOfWordInString(NSString * string, NSRange startRange)
     NSRange r;
 
     ASSIGN(textStorage, aStorage);
+    fileExtension = [[fileType lowercaseString] copy];
+    conditionalRangesNeedUpdate = PCSupportsConditionalCompilation(fileExtension);
+    NSString *syntaxType = fileExtension;
+    if ([@[@"cc", @"cpp", @"cxx"] containsObject:syntaxType]) syntaxType = @"c";
+    if ([@[@"hh", @"hpp", @"hxx"] containsObject:syntaxType]) syntaxType = @"h";
     ASSIGN(syntax, [SyntaxDefinition
-                    syntaxDefinitionForFileType:fileType textStorage:textStorage]);
+                    syntaxDefinitionForFileType:syntaxType textStorage:textStorage]);
 
     // no syntax definition - no highlighting possible
     if (syntax == nil)
@@ -735,6 +721,15 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   ASSIGN(textColor, color);
 }
 
+- (void)setConditionalCompilationSettings:(NSDictionary *)settings
+{
+  if (![conditionalSettings isEqual:settings])
+  {
+    ASSIGNCOPY(conditionalSettings, settings);
+    conditionalRangesNeedUpdate = PCSupportsConditionalCompilation(fileExtension);
+  }
+}
+
 - (void)setBoldFont:(NSFont *)f
 {
   ASSIGN(boldFont, f);
@@ -764,12 +759,32 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   TEST_RELEASE(boldFont);
   TEST_RELEASE(italicFont);
   TEST_RELEASE(boldItalicFont);
+  [fileExtension release];
+  [conditionalSettings release];
+  [inactiveCharacters release];
 
   [super dealloc];
 }
 
 - (void) highlightRange: (NSRange) r
 {
+  if (conditionalRangesNeedUpdate)
+  {
+    conditionalRangesNeedUpdate = NO;
+    NSIndexSet *updated = PCInactiveConditionalRanges([textStorage string], fileExtension,
+                    conditionalSettings[@"Definitions"], [conditionalSettings[@"ExternalDefinitions"] boolValue]);
+    if (!inactiveCharacters || ![updated isEqualToIndexSet:inactiveCharacters])
+    {
+      ASSIGN(inactiveCharacters, [[updated mutableCopy] autorelease]);
+      // Changing a branch can change the colors past the immediate edit.
+      // Reapply context and keyword colors lazily from the start of the file.
+      lastProcessedContextIndex = 0;
+      delayedProcessedRange = NSMakeRange(0, 0);
+      [self beginEditingIfNeeded];
+      [textStorage addAttribute:KeywordsNotFixedAttributeName value:[NSNull null]
+                          range:NSMakeRange(0, [textStorage length])];
+    }
+  }
   if (delayedProcessedRange.length > 0)
   {
     [self beginEditingIfNeeded];
@@ -838,6 +853,18 @@ RangeOfWordInString(NSString * string, NSRange startRange)
   if ([textStorage editedMask] & NSTextStorageEditedCharacters)
   {
     NSRange editedRange = [textStorage editedRange];
+    if (PCSupportsConditionalCompilation(fileExtension))
+    {
+      conditionalRangesNeedUpdate = YES;
+      // Keep the cached ranges aligned with the text if ordinary typing
+      // shifts a later directive. A changed condition still invalidates colors.
+      NSInteger delta = [textStorage changeInLength];
+      NSUInteger oldLength = (NSInteger)editedRange.length - delta;
+      BOOL wasInactive = [inactiveCharacters containsIndex:editedRange.location];
+      [inactiveCharacters removeIndexesInRange:NSMakeRange(editedRange.location, oldLength)];
+      [inactiveCharacters shiftIndexesStartingAtIndex:editedRange.location + oldLength by:delta];
+      if (wasInactive) [inactiveCharacters addIndexesInRange:editedRange];
+    }
 
     delayedProcessedRange = RangeOfWordInString([textStorage string],
                                                 editedRange);

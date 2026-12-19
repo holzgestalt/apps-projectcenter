@@ -4,6 +4,8 @@
  * Misc preferences. */
 #define PCGNUstepDefault @"GNUstepInstallation"
 
+extern NSString *const PCConditionalCompilationSettingsDidChangeNotification;
+
 /* Reads Xcode project metadata and applies focused edits to project.pbxproj. */
 @interface PCXcodeProject : NSObject
 /* The project dictionary for one application target of the project: of
@@ -180,6 +182,12 @@
  * that has no choice saved gets the scheme of its application target, the
  * configuration of that scheme's Run action and the first destination. */
 + (NSDictionary *)buildSelectionForProject:(NSDictionary *)projectDict;
+/* Conditions known from the selected target, configuration and destination.
+ * Definitions maps names to values (NSNull means undefined). ExternalDefinitions
+ * indicates definitions that may come from an external configuration file. */
++ (NSDictionary *)conditionalCompilerSettingsForFile:(NSString *)file
+                                            inProject:(NSDictionary *)projectDict
+                                               atPath:(NSString *)owningProjectPath;
 /* Saves the choice for this user (in the defaults; the Xcode project stays
  * unchanged). Any of the names may be nil to keep the current one. A
  * configuration is kept for each scheme, as Xcode keeps it in the scheme;

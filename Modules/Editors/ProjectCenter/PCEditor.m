@@ -30,6 +30,8 @@
 #import <ProjectCenter/PCLaunchPath.h>
 #import "PCEditorView.h"
 #import "PCLineNumberRulerView.h"
+#import "ConditionalCompilation.h"
+#import "Framework/PCXcodeProject.h"
 
 #import <Protocols/Preferences.h>
 #import "Modules/Preferences/EditorFSC/PCEditorFSCPrefs.h"
@@ -817,6 +819,28 @@ static NSData *PCEditorTextData(NSString *text,
   return _path;
 }
 
+- (NSDictionary *)conditionalCompilationSettings
+{
+  if (!PCSupportsConditionalCompilation([_path pathExtension])) return nil;
+  PCProject *project = [_editorManager respondsToSelector:@selector(project)] ? [_editorManager project] : nil;
+  NSString *path = [[project projectBrowser] xcodeProjectPathForFilePath:_path];
+  return [PCXcodeProject conditionalCompilerSettingsForFile:_path inProject:[project projectDict] atPath:path];
+}
+
+- (void)conditionalCompilationSettingsChanged:(NSNotification *)notification
+{
+  if ((!_intEditorView && !_extEditorView) || !PCSupportsConditionalCompilation([_path pathExtension])) return;
+  PCProject *project = [_editorManager respondsToSelector:@selector(project)] ? [_editorManager project] : nil;
+  NSString *changed = [[notification object] stringByStandardizingPath];
+  NSString *root = [[[project projectDict] objectForKey:@"XCODE_PROJECT_PATH"] stringByStandardizingPath];
+  NSString *path = [[[project projectBrowser] xcodeProjectPathForFilePath:_path] stringByStandardizingPath];
+  if (changed && ![changed isEqual:root] && ![changed isEqual:path]) return;
+
+  NSDictionary *settings = [self conditionalCompilationSettings];
+  [_intEditorView setConditionalCompilationSettings:settings];
+  [_extEditorView setConditionalCompilationSettings:settings];
+}
+
 - (void)_setTrackedBuildIssues:(NSArray *)issues
 {
   ASSIGN(_trackedBuildIssues, issues);
@@ -1008,6 +1032,9 @@ static NSData *PCEditorTextData(NSString *text,
   [_storage setAttributedString:attributedString];
   RELEASE(attributedString);
 
+  [[NSNotificationCenter defaultCenter] addObserver:self
+                                           selector:@selector(conditionalCompilationSettingsChanged:)
+                                               name:PCConditionalCompilationSettingsDidChangeNotification object:nil];
   fm = [NSFileManager defaultManager];
   ASSIGN(_lastSaveDate, [[fm attributesOfItemAtPath:[_path stringByResolvingSymlinksInPath] error:NULL] fileModificationDate]);
 
@@ -1168,6 +1195,7 @@ static NSData *PCEditorTextData(NSString *text,
   [_path autorelease];
   _path = [path copy];
   [self _setBuildIssues:nil];
+  [self conditionalCompilationSettingsChanged:nil];
 
   // Post notification
   [[NSNotificationCenter defaultCenter]

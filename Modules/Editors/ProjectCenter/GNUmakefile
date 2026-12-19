@@ -43,6 +43,7 @@ ProjectCenter_HEADERS= \
     PCLineNumberRulerView.h \
     SyntaxDefinition.h \
     SyntaxHighlighter.h \
+    ConditionalCompilation.h \
     LineJumper.h
 
 #
@@ -55,6 +56,7 @@ ProjectCenter_OBJC_FILES= \
     TextPattern.m \
     SyntaxDefinition.m \
     SyntaxHighlighter.m \
+    ConditionalCompilation.m \
     LineJumper.m
 
 include ../../GNUmakefile.bundles

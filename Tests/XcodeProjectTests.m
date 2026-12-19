@@ -1634,9 +1634,12 @@ static void TestBuildSelection(void)
   Write(root, @"Sample.xcodeproj/project.pbxproj", @"// !$*UTF8*$!\n{objectVersion=77; rootObject=PROJ; objects={"
         "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(APP,LIB,TOOL,HIDDEN);buildConfigurationList=PLIST;};"
         "PLIST={isa=XCConfigurationList;buildConfigurations=(PDEBUG,PRELEASE);defaultConfigurationName=Release;};"
-        "PDEBUG={isa=XCBuildConfiguration;name=Debug;buildSettings={};};"
-        "PRELEASE={isa=XCBuildConfiguration;name=Release;buildSettings={};};"
-        "APP={isa=PBXNativeTarget;name=App;productType=\"com.apple.product-type.application\";};"
+        "PDEBUG={isa=XCBuildConfiguration;name=Debug;buildSettings={GCC_PREPROCESSOR_DEFINITIONS=(\"DEBUG=1\",\"COMMON=3\");};};"
+        "PRELEASE={isa=XCBuildConfiguration;name=Release;buildSettings={GCC_PREPROCESSOR_DEFINITIONS=(\"COMMON=3\");};};"
+        "APP={isa=PBXNativeTarget;name=App;productType=\"com.apple.product-type.application\";buildConfigurationList=APP_CONFIGS;};"
+        "APP_CONFIGS={isa=XCConfigurationList;buildConfigurations=(APP_DEBUG,APP_RELEASE);};"
+        "APP_DEBUG={isa=XCBuildConfiguration;name=Debug;buildSettings={GCC_PREPROCESSOR_DEFINITIONS=(\"$(inherited)\",\"APP_ONLY=2\");OTHER_CFLAGS=\"-DFLAG=4 -UCOMMON\";};};"
+        "APP_RELEASE={isa=XCBuildConfiguration;name=Release;buildSettings={};};"
         "LIB={isa=PBXNativeTarget;name=Lib;productType=\"com.apple.product-type.framework\";};"
         "TOOL={isa=PBXNativeTarget;name=Tool;productType=\"com.apple.product-type.tool\";};"
         "HIDDEN={isa=PBXAggregateTarget;name=Hidden;};"
@@ -1684,6 +1687,10 @@ static void TestBuildSelection(void)
         && [[selection objectForKey:@"Configuration"] isEqual:@"Debug"]
         && [[selection objectForKey:@"Destination"] isEqual:[destinations firstObject]],
         @"default selection: the application's scheme, its Run configuration and the local destination");
+  NSDictionary *conditions = [PCXcodeProject conditionalCompilerSettingsForFile:@"main.m" inProject:dict atPath:bundle][@"Definitions"];
+  Check([conditions[@"DEBUG"] isEqual:@"1"] && [conditions[@"APP_ONLY"] isEqual:@"2"]
+        && [conditions[@"FLAG"] isEqual:@"4"] && conditions[@"COMMON"] == [NSNull null],
+        @"conditional highlighting uses inherited target settings and compiler flags");
   NSArray *arguments = [PCXcodeProject xcodebuildArgumentsForProject:dict action:@"build"
                                                            selection:selection knownSchemes:@[@"App"]];
   NSMutableArray *expected = [NSMutableArray arrayWithArray:@[@"-project", bundle, @"-scheme", @"App", @"-configuration", @"Debug"]];
@@ -1697,6 +1704,8 @@ static void TestBuildSelection(void)
   selection = [PCXcodeProject buildSelectionForProject:dict];
   Check([[[selection objectForKey:@"Scheme"] objectForKey:@"Name"] isEqual:@"Tool"]
         && [[selection objectForKey:@"Configuration"] isEqual:@"Release"], @"scheme and configuration chosen");
+  conditions = [PCXcodeProject conditionalCompilerSettingsForFile:@"main.m" inProject:dict atPath:bundle][@"Definitions"];
+  Check(conditions[@"DEBUG"] == [NSNull null] && [conditions[@"COMMON"] isEqual:@"3"], @"conditional highlighting follows configuration changes");
   arguments = [PCXcodeProject xcodebuildArgumentsForProject:dict action:@"clean"
                                                   selection:selection knownSchemes:@[@"App"]];
   Check([[arguments subarrayWithRange:NSMakeRange(2, 4)] isEqual:(@[@"-target", @"Tool", @"-configuration", @"Release"])]

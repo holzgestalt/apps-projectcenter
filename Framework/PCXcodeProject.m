@@ -13,6 +13,7 @@
 static NSData *RunTool(NSString *tool, NSArray *arguments);
 
 static NSString * const PCXcodeProjectMarker = @"XCODE_PROJECT_PATH";
+NSString *const PCConditionalCompilationSettingsDidChangeNotification = @"PCConditionalCompilationSettingsDidChangeNotification";
 
 /* How a target of project.pbxproj is built (see -[PCXcodeTarget SDK]). */
 static PCTargetSDK SDKOfRawTarget(NSDictionary *target, NSDictionary *objects)
@@ -848,6 +849,8 @@ static BOOL EditProject(NSString *path, NSString **error, BOOL (^edit)(NSMutable
     if (error) *error = [NSString stringWithFormat:@"Cannot write %@.", file];
     return NO;
   }
+  [[NSNotificationCenter defaultCenter] postNotificationName:PCConditionalCompilationSettingsDidChangeNotification
+                                                       object:[file stringByDeletingLastPathComponent]];
   return YES;
 }
 
@@ -2388,6 +2391,235 @@ static NSDictionary *SavedSelection(NSString *path)
     [all setObject:saved forKey:path];
     [defaults setObject:all forKey:PCXcodeSelectionsDefault];
   }
+  [[NSNotificationCenter defaultCenter] postNotificationName:PCConditionalCompilationSettingsDidChangeNotification
+                                                       object:path];
+}
+
+static NSString *ConditionSettingText(id value)
+{
+  if ([value isKindOfClass:[NSArray class]]) return [value componentsJoinedByString:@" "];
+  return [value isKindOfClass:[NSString class]] ? value : @"";
+}
+
+static NSDictionary *ConditionSettings(NSDictionary *project, NSDictionary *target)
+{
+  NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:project ?: @{}];
+  for (NSString *key in target)
+  {
+    NSString *value = ConditionSettingText(target[key]);
+    NSString *inherited = ConditionSettingText(settings[key]);
+    value = [value stringByReplacingOccurrencesOfString:@"$(inherited)" withString:inherited];
+    value = [value stringByReplacingOccurrencesOfString:@"${inherited}" withString:inherited];
+    settings[key] = value;
+  }
+  return settings;
+}
+
+/* Expand settings referred to by a compiler flag, including the usual
+ * shared definitions setting. Keep unresolved substitutions out of the
+ * known definitions. */
+static NSString *ConditionExpand(NSString *text, NSDictionary *settings)
+{
+  static NSRegularExpression *variables = nil;
+  if (!variables)
+    variables = [[NSRegularExpression alloc] initWithPattern:@"\\$\\(([^)]+)\\)|\\$\\{([^}]+)\\}"
+                                                    options:0 error:NULL];
+  NSMutableString *result = [NSMutableString stringWithString:text];
+  for (NSUInteger pass = 0; pass < 8; pass++)
+  {
+    NSArray *matches = [variables matchesInString:result options:0 range:NSMakeRange(0, [result length])];
+    BOOL changed = NO;
+    for (NSTextCheckingResult *match in [matches reverseObjectEnumerator])
+    {
+      NSRange nameRange = [match rangeAtIndex:1];
+      if (nameRange.location == NSNotFound) nameRange = [match rangeAtIndex:2];
+      NSString *name = [result substringWithRange:nameRange];
+      if (settings[name] || [name isEqual:@"inherited"])
+      {
+        [result replaceCharactersInRange:[match range] withString:ConditionSettingText(settings[name])];
+        changed = YES;
+      }
+    }
+    if (!changed) break;
+  }
+  return result;
+}
+
+static NSArray *ConditionWords(NSString *text)
+{
+  static NSRegularExpression *words = nil;
+  if (!words)
+    words = [[NSRegularExpression alloc] initWithPattern:@"(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])+"
+                                                options:0 error:NULL];
+  NSMutableArray *result = [NSMutableArray array];
+  for (NSTextCheckingResult *match in [words matchesInString:text options:0 range:NSMakeRange(0, [text length])])
+  {
+    NSString *word = [text substringWithRange:[match range]];
+    if (([word hasPrefix:@"\""] && [word hasSuffix:@"\""]) || ([word hasPrefix:@"'"] && [word hasSuffix:@"'"]))
+      word = [word substringWithRange:NSMakeRange(1, [word length] - 2)];
+    [result addObject:word];
+  }
+  return result;
+}
+
+static void SetConditionDefinition(NSMutableDictionary *definitions, NSString *definition, BOOL undefine)
+{
+  NSRange equals = [definition rangeOfString:@"="];
+  NSString *name = equals.location == NSNotFound ? definition : [definition substringToIndex:equals.location];
+  if (![name length]) return;
+  NSCharacterSet *valid = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"];
+  if ([name rangeOfCharacterFromSet:[valid invertedSet]].location != NSNotFound) return;
+  definitions[name] = undefine ? (id)[NSNull null]
+    : (equals.location == NSNotFound ? @"1" : [definition substringFromIndex:NSMaxRange(equals)]);
+}
+
+static NSDictionary *ConditionDefinitions(NSDictionary *settings, NSString *extension, BOOL gnuStep)
+{
+  NSMutableDictionary *definitions = [NSMutableDictionary dictionary];
+  BOOL swift = [extension isEqual:@"swift"];
+  NSString *key = swift ? @"SWIFT_ACTIVE_COMPILATION_CONDITIONS" : @"GCC_PREPROCESSOR_DEFINITIONS";
+  if (!swift || !gnuStep)
+    for (NSString *word in ConditionWords(ConditionExpand(ConditionSettingText(settings[key]), settings)))
+      SetConditionDefinition(definitions, word, NO);
+
+  NSArray *flagKeys = swift ? @[@"OTHER_SWIFT_FLAGS"] : @[@"WARNING_CFLAGS", @"OTHER_CFLAGS", @"OTHER_CPLUSPLUSFLAGS"];
+  if (!swift && ![@[@"cpp", @"cc", @"cxx", @"mm", @"hpp", @"hh", @"hxx"] containsObject:extension])
+    flagKeys = @[@"WARNING_CFLAGS", @"OTHER_CFLAGS"];
+  for (NSString *flagKey in flagKeys)
+  {
+    NSArray *flags = ConditionWords(ConditionExpand(ConditionSettingText(settings[flagKey]), settings));
+    for (NSUInteger i = 0; i < [flags count]; i++)
+    {
+      NSString *flag = flags[i];
+      BOOL undefine = [flag hasPrefix:@"-U"];
+      if ([flag hasPrefix:@"-D"] || undefine)
+      {
+        NSString *definition = [flag substringFromIndex:2];
+        if (![definition length] && i + 1 < [flags count]) definition = flags[++i];
+        SetConditionDefinition(definitions, definition, undefine);
+      }
+    }
+  }
+  if (!swift && [settings[@"ENABLE_NS_ASSERTIONS"] isEqual:@"NO"]) definitions[@"NS_BLOCK_ASSERTIONS"] = @"1";
+  return definitions;
+}
+
++ (NSDictionary *)conditionalCompilerSettingsForFile:(NSString *)file
+                                            inProject:(NSDictionary *)projectDict
+                                               atPath:(NSString *)owningProjectPath
+{
+  NSString *extension = [[file pathExtension] lowercaseString];
+  BOOL swift = [extension isEqual:@"swift"];
+  NSDictionary *selection = [self buildSelectionForProject:projectDict];
+  NSDictionary *destination = selection[@"Destination"];
+  NSString *path = owningProjectPath ?: projectDict[PCXcodeProjectMarker];
+  NSMutableDictionary *definitions = [NSMutableDictionary dictionary];
+  BOOL external = NO;
+  BOOL gnuStep = [destination[@"GNUstep"] boolValue];
+  BOOL apple = NO, linux = NO;
+#ifdef GNUSTEP
+  if (!path) gnuStep = YES;
+#endif
+#ifdef __APPLE__
+  linux = destination[@"Toolchain"] != nil || (gnuStep && [destination[@"Unavailable"] boolValue]);
+  apple = !linux;
+#else
+  linux = YES;
+#endif
+  if (!swift)
+  {
+    BOOL header = [@[@"h", @"hh", @"hpp", @"hxx"] containsObject:extension];
+    BOOL cpp = [@[@"cc", @"cpp", @"cxx", @"mm", @"hpp", @"hh", @"hxx"] containsObject:extension];
+    definitions[@"GNUSTEP"] = gnuStep ? @"1" : (id)[NSNull null];
+    definitions[@"__APPLE__"] = definitions[@"__MACH__"] = apple ? @"1" : (id)[NSNull null];
+    definitions[@"__linux__"] = linux ? @"1" : (id)[NSNull null];
+    if (!header)
+    {
+      definitions[@"__OBJC__"] = [@[@"m", @"mm"] containsObject:extension] ? @"1" : (id)[NSNull null];
+      definitions[@"__cplusplus"] = cpp ? @"" : (id)[NSNull null];
+      if (cpp)
+      {
+        definitions[@"true"] = @"1";
+        definitions[@"false"] = @"0";
+      }
+    }
+    // The value depends on the compiler's version.
+    definitions[@"__GNUC__"] = @"";
+    external = header;
+  }
+  else
+  {
+    definitions[@"os(macOS)"] = @(apple);
+    definitions[@"os(Linux)"] = @(linux);
+    for (NSString *os in @[@"iOS", @"tvOS", @"watchOS", @"visionOS", @"Windows"])
+      definitions[[NSString stringWithFormat:@"os(%@)", os]] = @NO;
+  }
+  NSString *architecture = destination[@"Architecture"] ?: (selection ? nil : NativeArchitecture());
+  if ([architecture length])
+  {
+    BOOL arm = [architecture isEqual:@"arm64"];
+    BOOL intel = [architecture isEqual:@"x86_64"];
+    if (swift)
+    {
+      definitions[@"arch(arm64)"] = @(arm);
+      definitions[@"arch(x86_64)"] = @(intel);
+    }
+    else
+    {
+      definitions[@"__aarch64__"] = arm ? @"1" : (id)[NSNull null];
+      definitions[@"__arm64__"] = arm && apple ? @"1" : (id)[NSNull null];
+      definitions[@"__x86_64__"] = intel ? @"1" : (id)[NSNull null];
+    }
+  }
+
+  if (path)
+  {
+    NSDictionary *project = nil;
+    NSDictionary *objects = ProjectObjects(ProjectBundlePath(path), &project);
+    NSString *targetName = selection[@"Scheme"][@"RunTarget"] ?: [selection[@"Scheme"][@"Targets"] firstObject];
+    NSDictionary *target = nil;
+    for (NSString *identifier in project[@"targets"])
+      if ([objects[identifier][@"name"] isEqual:targetName]) { target = objects[identifier]; break; }
+    if (!target)
+    {
+      // A file in a nested project may be compiled by one of its own targets.
+      for (NSDictionary *row in [self targetMembershipOfFile:file inProjectAtPath:path])
+        if ([row[@"Member"] boolValue]) { target = objects[row[@"Identifier"]]; break; }
+    }
+    NSString *configuration = selection[@"Configuration"];
+    NSArray *projectConfigs = Configurations(objects, project[@"buildConfigurationList"]);
+    NSArray *targetConfigs = Configurations(objects, target[@"buildConfigurationList"]);
+    NSDictionary *projectConfig = Named(projectConfigs, configuration);
+    NSDictionary *targetConfig = Named(targetConfigs, configuration);
+    NSDictionary *settings = ConditionSettings(projectConfig[@"Settings"], targetConfig[@"Settings"]);
+    BOOL externalSettings = projectConfig[@"Base"] != nil || targetConfig[@"Base"] != nil
+      || (!swift && [ConditionSettingText(settings[@"GCC_PREFIX_HEADER"]) length] > 0) || !target;
+    NSDictionary *chosen = ConditionDefinitions(settings, extension, gnuStep);
+
+    /* A flag defined only in another configuration is known to be absent in
+     * this one, unless an external settings file might define it. */
+    if (!externalSettings)
+      for (NSDictionary *config in [projectConfigs arrayByAddingObjectsFromArray:targetConfigs])
+        for (NSString *name in ConditionDefinitions(config[@"Settings"], extension, gnuStep))
+          if (!chosen[name] && !definitions[name]) definitions[name] = [NSNull null];
+    [definitions addEntriesFromDictionary:chosen];
+    external |= externalSettings;
+    if (swift && apple)
+    {
+      NSString *sdk = [ConditionSettingText(settings[@"SDKROOT"]) lowercaseString];
+      NSString *os = nil;
+      if ([sdk containsString:@"iphone"]) os = @"iOS";
+      else if ([sdk containsString:@"appletv"]) os = @"tvOS";
+      else if ([sdk containsString:@"watch"]) os = @"watchOS";
+      else if ([sdk containsString:@"xros"] || [sdk containsString:@"visionos"]) os = @"visionOS";
+      if (os)
+      {
+        definitions[@"os(macOS)"] = @NO;
+        definitions[[NSString stringWithFormat:@"os(%@)", os]] = @YES;
+      }
+    }
+  }
+  return @{@"Definitions":definitions, @"ExternalDefinitions":@(external)};
 }
 
 // --- Building with xcodebuild

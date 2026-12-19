@@ -104,6 +104,7 @@
   // optimize line status calculations
   NSTimer *lsTimer;
 }
+- (NSDictionary *)conditionalCompilationSettings;
 
 - (BOOL)editorShouldClose;
 

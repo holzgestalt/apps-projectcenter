@@ -76,6 +76,7 @@ NSRange PCBuildIssueUnderline(NSString *string, NSRange line, NSInteger column);
 - (void)setEditor:(NSObject <CodeEditor> *)anEditor;
 
 - (void)createSyntaxHighlighterForFileType:(NSString *)fileType;
+- (void)setConditionalCompilationSettings:(NSDictionary *)settings;
 
 - (NSRect)selectionRect;
 

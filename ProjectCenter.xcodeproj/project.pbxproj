@@ -57,6 +57,7 @@
 		0856A333F1400EB0F7DA6BFE /* PCInfoController.m in Sources */ = {isa = PBXBuildFile; fileRef = 498390ECF6A851B2270E2D8F /* PCInfoController.m */; };
 		089632ADCC4F56E9E8A10D56 /* helpSuitcase.tiff in Resources */ = {isa = PBXBuildFile; fileRef = E7B3AA93BF56B2D494B751D2 /* helpSuitcase.tiff */; };
 		08D2E204AFDDA1D041B539BF /* SyntaxHighlighter.m in Sources */ = {isa = PBXBuildFile; fileRef = A3F49172C740C06B14BAE840 /* SyntaxHighlighter.m */; };
+		08D2E204AFDDA1D041B539C0 /* ConditionalCompilation.m in Sources */ = {isa = PBXBuildFile; fileRef = A3F49172C740C06B14BAE841 /* ConditionalCompilation.m */; };
 		0AC8761B6E6E87E811361748 /* ObjCCommentHandler.m in Sources */ = {isa = PBXBuildFile; fileRef = E3A04B7252E850AEEF19E50D /* ObjCCommentHandler.m */; };
 		0BCAC586E5C0A5ED20AD44CA /* PCInterfaceEditor.h in Headers */ = {isa = PBXBuildFile; fileRef = 5DC8082EB118B44BF9CE9B83 /* PCInterfaceEditor.h */; };
 		0D1E0F8ED54F9BEA5D64E628 /* LineJumper.m in Sources */ = {isa = PBXBuildFile; fileRef = C419B7A32FB5A66E9EB641F3 /* LineJumper.m */; };
@@ -881,6 +882,8 @@
 		A2BEC30FCEA52ED61DDF1F93 /* PCProjectLoadedFilesPanel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCProjectLoadedFilesPanel.h; sourceTree = "<group>"; };
 		A3199283F6580B49AE8747AD /* PC.project */ = {isa = PBXFileReference; lastKnownFileType = text; path = PC.project; sourceTree = "<group>"; };
 		A3F49172C740C06B14BAE840 /* SyntaxHighlighter.m */ = {isa = PBXFileReference; indentWidth = 2; lastKnownFileType = sourcecode.c.objc; path = SyntaxHighlighter.m; sourceTree = "<group>"; tabWidth = 2; usesTabs = 0; };
+		A3F49172C740C06B14BAE841 /* ConditionalCompilation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ConditionalCompilation.m; sourceTree = "<group>"; };
+		A3F49172C740C06B14BAE842 /* ConditionalCompilation.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ConditionalCompilation.h; sourceTree = "<group>"; };
 		A423954A7FE9AD21DEAF98B2 /* GNUmakefile.preamble */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.make; path = GNUmakefile.preamble; sourceTree = "<group>"; };
 		A706F9E3ED927E681F7C5352 /* Saving.preferences */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Saving.preferences; sourceTree = BUILT_PRODUCTS_DIR; };
 		A778DA0DC92012A79F245062 /* PCProjectBuilder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCProjectBuilder.h; sourceTree = "<group>"; };
@@ -1991,6 +1994,8 @@
 				17395732C28C6884162365F8 /* SyntaxDefinition.m */,
 				6350F8BF35B48B5F53A544A1 /* SyntaxHighlighter.h */,
 				A3F49172C740C06B14BAE840 /* SyntaxHighlighter.m */,
+				A3F49172C740C06B14BAE842 /* ConditionalCompilation.h */,
+				A3F49172C740C06B14BAE841 /* ConditionalCompilation.m */,
 				D2B5075DC412F6B71219B82D /* TextFinder.h */,
 				0C76196E0AAABC9ACA800DC3 /* TextFinder.m */,
 				D4E7B9F40C3AA37C134A8DBF /* TextPattern.h */,
@@ -2839,6 +2844,7 @@
 				8484484802853532A44EF57D /* TextPattern.m in Sources */,
 				6D568207BCE2BCA264994FF3 /* SyntaxDefinition.m in Sources */,
 				08D2E204AFDDA1D041B539BF /* SyntaxHighlighter.m in Sources */,
+				08D2E204AFDDA1D041B539C0 /* ConditionalCompilation.m in Sources */,
 				0D1E0F8ED54F9BEA5D64E628 /* LineJumper.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

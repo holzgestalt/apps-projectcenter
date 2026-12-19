@@ -33,6 +33,7 @@ NSString,
 NSTextStorage;
 
 @class NSFont, NSColor;
+@class NSMutableIndexSet;
 
 @class SyntaxDefinition;
 
@@ -46,6 +47,10 @@ NSTextStorage;
   NSFont *italicFont;
   NSFont *boldItalicFont;
   NSColor *textColor;  // for text without a color of its own
+  NSString *fileExtension;
+  NSDictionary *conditionalSettings;
+  NSMutableIndexSet *inactiveCharacters;
+  BOOL conditionalRangesNeedUpdate;
 
   NSUInteger lastProcessedContextIndex;
 
@@ -61,6 +66,7 @@ NSTextStorage;
 - (void)setItalicFont:(NSFont *)f;
 - (void)setBoldItalicFont:(NSFont *)f;
 - (void)setTextColor:(NSColor *)color;
+- (void)setConditionalCompilationSettings:(NSDictionary *)settings;
 
 - (void)highlightRange:(NSRange)r;
 
