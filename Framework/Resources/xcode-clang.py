@@ -64,6 +64,7 @@ FRAMEWORKS = {
     'QuartzCore': ['-lQuartzCore'],
     'Security': [],  # There is no Apple Security library in GNUstep.
     'UniformTypeIdentifiers': ['@gui'],
+    'UserNotifications': [],  # GNUstep's NSUserNotification is in Foundation.
 }
 
 # Apple's libicucore combines the ICU libraries supplied separately on Linux.

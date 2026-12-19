@@ -1221,6 +1221,7 @@ class Build:
             'QuartzCore': ('-lQuartzCore',),
             'Security': (),  # There is no Apple Security library in GNUstep.
             'UniformTypeIdentifiers': ('-lgnustep-gui',),
+            'UserNotifications': (),  # GNUstep's NSUserNotification is in Foundation.
             'OpenGL': ('-lGL',),
             'libGL': ('-lGL',),
             'libEGL': ('-lEGL',),
