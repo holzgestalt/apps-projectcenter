@@ -594,9 +594,14 @@ does in GNUstep.
 
 An installed appearance provider can expose an `xcode_sdk` pkg-config variable
 for its compiler flags, SDK sources, library replacements and resource adaptation.
-GTK-specific adapters remain in GTK4Native. Apple signing phases are skipped with
-a diagnostic; arbitrary shell phases, Swift, and unknown external SDK libraries
-are rejected rather than silently treated as a successful build.
+GTK-specific adapters remain in GTK4Native. Shell script phases run in target
+order around source compilation, linking, and resource copying. Scripts between
+linking and the Resources phase can generate files included in the bundle.
+They receive the target's build settings, derived-source
+directory, and declared script input and output paths. Since the native build
+also creates the products used for deployment, deployment-only script phases
+run during Build as well. Apple signing phases are skipped with a diagnostic.
+Unknown external SDK libraries are reported as errors.
 
 Existing projects with an explicitly configured `BuildScript` or `Executable` in
 `GNUstep/ProjectCenter.plist` retain those overrides. They are optional legacy

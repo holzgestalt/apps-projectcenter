@@ -683,6 +683,8 @@ class Build:
         self.option_flags = [flag for key, flags in GNUSTEP_OPTIONS.items()
                              if str(selected_settings.get(key, '')).upper() == 'YES' for flag in flags]
         self.commands = []
+        self.completed_scripts = set()
+        self.generated_headers = {}
 
     def load(self, path):
         path = path.resolve()
@@ -893,7 +895,7 @@ class Build:
 
     def product_path(self, project, ref):
         name = self.name(project, ref)
-        kind = project.objects[ref]['productType']
+        kind = project.objects[ref].get('productType')
         suffix = '.exe' if WINDOWS else ''
         if kind == 'com.apple.product-type.application':
             return self.build_dir / (name + '.app') / (name + suffix)
@@ -901,10 +903,153 @@ class Build:
             return self.build_dir / (name + suffix)
         return self.directory(project, ref) / 'Products' / ('lib' + name + '.a')
 
+    def derived_directory(self, project, ref):
+        return self.directory(project, ref) / 'DerivedSources'
+
+    def build_settings(self, project, ref, product=None):
+        settings = project.settings(ref)
+        directory = self.directory(project, ref)
+        derived = directory / 'DerivedSources'
+        if product is None:
+            if (project, ref) not in self.selected_targets and project.objects[ref].get('productType') in LIBRARY_TYPES:
+                product = directory / ('lib' + self.name(project, ref) + '.a')
+            elif (project, ref) not in self.selected_targets and self.is_tool(project, ref):
+                product = directory / (self.name(project, ref) + ('.exe' if WINDOWS else ''))
+            else:
+                product = self.product_path(project, ref)
+        bundle = product.parent.suffix == '.app'
+        target_directory = product.parent.parent if bundle else product.parent
+        full_name = product.parent.name if bundle else product.name
+        resources = Path(full_name) / 'Resources' if bundle else Path('Resources')
+        settings.update(PROJECT_NAME=project.path.stem, PROJECT_FILE_PATH=str(project.path),
+                        PRODUCT_NAME=self.name(project, ref), FULL_PRODUCT_NAME=full_name,
+                        BUILT_PRODUCTS_DIR=str(self.build_dir), CONFIGURATION_BUILD_DIR=str(target_directory),
+                        BUILD_DIR=str(self.build_dir), BUILD_ROOT=str(self.build_dir),
+                        TARGET_BUILD_DIR=str(target_directory), TARGET_TEMP_DIR=str(directory),
+                        TEMP_DIR=str(directory), OBJECT_FILE_DIR=str(directory),
+                        DERIVED_FILE_DIR=str(derived), DERIVED_SOURCES_DIR=str(derived),
+                        EXECUTABLE_NAME=product.name, EXECUTABLE_PATH=str(product.relative_to(target_directory)),
+                        CONTENTS_FOLDER_PATH=full_name if bundle else '',
+                        UNLOCALIZED_RESOURCES_FOLDER_PATH=str(resources),
+                        INFOPLIST_PATH=str(resources / 'Info-gnustep.plist'), ACTION='build')
+        return settings
+
+    def shell_phases(self, project, ref):
+        """Group scripts by the preceding compiler or resource build phase."""
+        phases = project.objects[ref].get('buildPhases', [])
+        sources = next((index for index, phaseid in enumerate(phases, 1)
+                        if project.objects[phaseid]['isa'] == 'PBXSourcesBuildPhase'), None)
+        stage = 'before_sources'
+        for position, phaseid in enumerate(phases, 1):
+            phase = project.objects[phaseid]
+            kind = phase['isa']
+            if kind == 'PBXShellScriptBuildPhase':
+                yield stage, position, phaseid, phase
+            elif kind == 'PBXSourcesBuildPhase':
+                stage = 'before_link'
+            elif sources is None or position > sources:
+                if kind == 'PBXFrameworksBuildPhase':
+                    stage = 'after_link'
+                elif kind == 'PBXResourcesBuildPhase':
+                    stage = 'after_resources'
+
+    def resources_before_link(self, project, ref):
+        for phaseid in project.objects[ref].get('buildPhases', []):
+            kind = project.objects[phaseid]['isa']
+            if kind == 'PBXResourcesBuildPhase':
+                return True
+            if kind == 'PBXFrameworksBuildPhase':
+                return False
+        return True
+
+    def script_environment(self, project, ref, phase, product):
+        settings = self.build_settings(project, ref, product)
+        settings.update(SRCROOT=str(project.root), SOURCE_ROOT=str(project.root), PROJECT_DIR=str(project.root),
+                        TARGET_NAME=project.objects[ref]['name'], CONFIGURATION=project.configuration)
+        settings = {key: ' '.join(map(str, value)) if isinstance(value, list) else str(value)
+                    for key, value in settings.items()}
+        environment = {key: project.expand(value, ref, settings) for key, value in settings.items()
+                       if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', key)}
+
+        def path(value):
+            return project.root / Path(project.expand(value, ref, settings)).expanduser()
+
+        def files(direction):
+            direct = [path(value) for value in phase.get(direction + 'Paths', [])]
+            lists = [path(value) for value in phase.get(direction + 'FileListPaths', [])]
+            prefix = 'SCRIPT_' + direction.upper()
+            environment[prefix + '_FILE_COUNT'] = str(len(direct))
+            environment[prefix + '_FILE_LIST_COUNT'] = str(len(lists))
+            for index, file in enumerate(direct):
+                environment[f'{prefix}_FILE_{index}'] = str(file)
+            for index, file in enumerate(lists):
+                environment[f'{prefix}_FILE_LIST_{index}'] = str(file)
+            entries = [path(line.strip()) for file in lists for line in file.read_text().splitlines()
+                       if line.strip() and not line.lstrip().startswith('#')]
+            return direct + entries, lists
+
+        inputs, input_lists = files('input')
+        outputs, output_lists = files('output')
+        return environment, inputs + input_lists + output_lists, outputs
+
+    def run_shell_phases(self, project, ref, stage, product=None):
+        ran = False
+        for timing, position, phaseid, phase in self.shell_phases(project, ref):
+            key = (project, ref, phaseid)
+            if timing != stage or key in self.completed_scripts:
+                continue
+            name = phase.get('name') or 'Run Script'
+            description = (f'{name!r} (phase #{position}, ID {phaseid}) in target '
+                           f'{project.objects[ref]["name"]!r} of {project.path}, configuration {project.configuration}')
+            script = phase.get('shellScript', '')
+            if re.search(r'\bcodesign\b', script) or 'signing' in name.lower():
+                print('note: Apple code-signing phase is not used by GNUstep', file=sys.stderr)
+                self.completed_scripts.add(key)
+                continue
+            try:
+                environment, inputs, outputs = self.script_environment(project, ref, phase, product)
+                self.generated_headers.setdefault((project, ref), set()).update(
+                    path for path in outputs if path.suffix in ('.h', '.pch'))
+                directory = self.directory(project, ref) / 'Scripts'
+                directory.mkdir(parents=True, exist_ok=True)
+                self.derived_directory(project, ref).mkdir(parents=True, exist_ok=True)
+                Path(environment['TARGET_BUILD_DIR']).mkdir(parents=True, exist_ok=True)
+                script_path = directory / (hashlib.sha256(phaseid.encode()).hexdigest()[:12] + '.sh')
+                signature = script_path.with_suffix('.command')
+                shell = phase.get('shellPath') or '/bin/sh'
+                command = [shell, str(script_path)]
+                digest = hashlib.sha256(json.dumps([shell, script, environment, list(map(str, inputs)),
+                                                    list(map(str, outputs))], sort_keys=True).encode()).hexdigest()
+                if (phase.get('alwaysOutOfDate') not in (1, '1', 'YES') and outputs
+                        and signature.is_file() and signature.read_text() == digest
+                        and all(path.exists() for path in inputs + outputs)
+                        and all(path.stat().st_mtime_ns <= signature.stat().st_mtime_ns for path in inputs)):
+                    self.completed_scripts.add(key)
+                    continue
+                script_path.write_text(script)
+                signature.unlink(missing_ok=True)
+                print(f'Run script {description}', flush=True)
+                subprocess.run(command, cwd=project.root, env=dict(os.environ, **environment), check=True)
+                signature.write_text(digest)
+                ran = True
+                self.completed_scripts.add(key)
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                raise ValueError(f'Shell build phase {description} failed: {error}') from error
+        return ran
+
+    def file_path(self, project, ref, fileid, settings=None):
+        if fileid in project.paths:
+            return project.paths[fileid]
+        file = project.objects[fileid]
+        if file.get('sourceTree') in ('DERIVED_FILE_DIR', 'DERIVED_SOURCES_DIR'):
+            settings = settings or self.build_settings(project, ref)
+            return self.derived_directory(project, ref) / project.expand(file.get('path', file.get('name', '')), ref, settings)
+        raise ValueError(f'Cannot resolve file {fileid} in target {project.objects[ref]["name"]} of {project.path}')
+
     def describe(self):
         return dict(executable=native_path(self.product_path(*self.selected)), build_directory=native_path(self.build_dir),
                     targets=[dict(project=native_path(p.path), target=p.objects[r]['name'],
-                                  sources=[native_path(p.paths[f]) for f, _ in p.files(r, 'PBXSourcesBuildPhase')])
+                                  sources=[native_path(self.file_path(p, r, f)) for f, _ in p.files(r, 'PBXSourcesBuildPhase')])
                              for p, r in self.ordered])
 
     def prepare_headers(self):
@@ -914,7 +1059,13 @@ class Build:
         for project, ref in self.ordered:
             namespace = include / self.name(project, ref)
             namespace.mkdir(parents=True, exist_ok=True)
-            for fileid, path in project.paths.items():
+            generated = {path for path in self.derived_directory(project, ref).rglob('*')
+                         if path.suffix in ('.h', '.pch') and path.is_file()}
+            self.generated_headers.setdefault((project, ref), set()).update(generated)
+            derived = {path.name: path for path in sorted(generated) if path.suffix == '.h'}
+            paths = [path for path in project.paths.values() if path.name not in derived]
+            paths.extend(derived.values())
+            for path in paths:
                 if path.suffix != '.h' or not path.is_file():
                     continue
                 for dest in (namespace / path.name, include / path.name):
@@ -950,8 +1101,9 @@ class Build:
             if (include / folder / (name + '.h')).is_file():
                 lines = [f'  umbrella header "{folder}/{name}.h"', '  export *', '  module * { export * }']
             else:
-                public = sorted({project.paths[fileid].name for fileid, settings in project.files(ref, 'PBXHeadersBuildPhase')
-                                 if fileid in project.paths and 'Public' in settings.get('ATTRIBUTES', [])})
+                public = sorted({self.file_path(project, ref, fileid).name for fileid, settings in project.files(ref, 'PBXHeadersBuildPhase')
+                                 if 'Public' in settings.get('ATTRIBUTES', []) and
+                                 (fileid in project.paths or project.objects[fileid].get('sourceTree') in ('DERIVED_FILE_DIR', 'DERIVED_SOURCES_DIR'))})
                 if not public:
                     continue
                 lines = [f'  header "{folder}/{header}"' for header in public] + ['  export *']
@@ -969,12 +1121,13 @@ class Build:
         return flags(frameworks)
 
     def compile_target(self, project, ref, include):
-        settings = project.settings(ref)
+        settings = self.build_settings(project, ref)
         directory = self.directory(project, ref)
         directory.mkdir(parents=True, exist_ok=True)
         common = shlex.split(output(['gnustep-config', '--objc-flags']))
         common = [flag for flag in common if flag != '-DDEBUG']
-        common += ['-I' + str(include), '-I' + str(include / self.name(project, ref))]
+        common += ['-I' + str(self.derived_directory(project, ref)), '-I' + str(include),
+                   '-I' + str(include / self.name(project, ref))]
         for value in words(settings.get('HEADER_SEARCH_PATHS', [])):
             path = project.root / project.expand(value, ref, settings)
             if path.exists():
@@ -992,7 +1145,8 @@ class Build:
         common += ['-idirafter', str(compatibility_headers(self.build_dir / 'Compatibility'))]
         common += self.option_flags
         common += ['-O' + str(settings.get('GCC_OPTIMIZATION_LEVEL', '0'))]
-        entries = [(project.paths[fileid], flags) for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
+        entries = [(self.file_path(project, ref, fileid, settings), flags)
+                   for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
         sdk_sources = set()
         framework_cflags = []
         if (project, ref) in self.selected_targets and self.sdk:
@@ -1000,6 +1154,8 @@ class Build:
             sdk_sources = {Path(source) for source in self.sdk.SOURCES}
             entries += [(Path(source), {'COMPILER_FLAGS': '-fobjc-arc'}) for source in self.sdk.SOURCES]
         headers = [p for q in self.projects.values() for p in q.paths.values() if p.suffix in ('.h', '.pch', '.xcconfig') and p.is_file()]
+        headers += [path for target in self.closure((project, ref))
+                    for path in self.generated_headers.get(target, ()) if path.is_file()]
         headers += [Path(__file__)]
         if self.sdk:
             headers += [Path(p) for p in self.sdk.build_inputs()]
@@ -1133,7 +1289,7 @@ class Build:
 
     def resources(self, project, ref, destination):
         for fileid, _ in project.files(ref, 'PBXResourcesBuildPhase'):
-            source = project.paths[fileid]
+            source = self.file_path(project, ref, fileid)
             if source.suffix == '.xcassets':
                 # Preserve raster image sets, including the configured app icon.
                 for image in source.rglob('*'):
@@ -1247,17 +1403,6 @@ class Build:
                     raise ValueError(f'Unsupported external library: {file.get("path")} '
                                      f'(target {p.objects[r]["name"]} in {p.path}, '
                                      f'sourceTree={file.get("sourceTree", "<group>")})')
-            for position, phaseid in enumerate(p.objects[r].get('buildPhases', []), 1):
-                phase = p.objects[phaseid]
-                if phase['isa'] == 'PBXShellScriptBuildPhase':
-                    script = phase.get('shellScript', '')
-                    if 'signing' in script or 'codesign' in script:
-                        print('note: Apple code-signing phase is not used by GNUstep', file=sys.stderr)
-                    else:
-                        name = phase.get('name') or 'Run Script'
-                        raise ValueError('Shell build phases are not supported by the native compiler: '
-                                         f'{name!r} (phase #{position}, ID {phaseid}) in target '
-                                         f'{p.objects[r]["name"]!r} of {p.path}, configuration {p.configuration}')
 
     def link_tool(self, tool, target_objects, archives, destination):
         """Links a command-line tool that a target depends on, as Sparkle's
@@ -1267,6 +1412,9 @@ class Build:
         project, ref = tool
         name = self.name(project, ref)
         executable = self.directory(project, ref) / (name + ('.exe' if WINDOWS else ''))
+        resources_first = self.resources_before_link(project, ref)
+        if resources_first:
+            self.run_shell_phases(project, ref, 'after_resources', executable)
         objects = target_objects[tool]
         tool_archives = [archives[target] for target in self.closure(tool) if target in archives]
         archive_flags = ['-Wl,--whole-archive', *map(str, tool_archives), '-Wl,--no-whole-archive'] if tool_archives else []
@@ -1283,7 +1431,11 @@ class Build:
         if not executable.exists() or not signature.exists() or signature.read_text() != key or any(p.stat().st_mtime_ns > executable.stat().st_mtime_ns for p in inputs):
             subprocess.run(command, check=True)
             signature.write_text(key)
-        shutil.copy2(executable, destination / executable.name)
+        self.run_shell_phases(project, ref, 'after_link', executable)
+        if not resources_first:
+            self.run_shell_phases(project, ref, 'after_resources', executable)
+        if destination is not None:
+            shutil.copy2(executable, destination / executable.name)
 
     def archive_objects(self, archive, members):
         archive.parent.mkdir(parents=True, exist_ok=True)
@@ -1298,47 +1450,85 @@ class Build:
             temporary.replace(archive)
             signature.write_text(key)
 
+    def compile_commands(self, pool, commands):
+        # Swift first: its headers are imported by the other sources.
+        swift = [entry for entry in commands if entry[1] in self.swift_objects]
+        list(pool.map(self.compile_one, swift))
+        list(pool.map(self.compile_one, [entry for entry in commands if entry not in swift]))
+
+    def archive_dependency(self, project, ref, target_objects, archives):
+        if self.is_tool(project, ref):
+            return
+        members = [obj for obj in target_objects[project, ref] if obj not in self.swift_objects]
+        if not members or not any((project, ref) in self.requirements.get(target, []) for target in self.ordered):
+            return
+        archive = self.directory(project, ref) / ('lib' + self.name(project, ref) + '.a')
+        self.archive_objects(archive, members)
+        archives[project, ref] = archive
+
+    def finish_target(self, project, ref, target_objects, archives, resources=None):
+        kind = project.objects[ref].get('productType')
+        if kind in LIBRARY_TYPES:
+            archive = self.product_path(project, ref)
+            self.archive_objects(archive, target_objects[project, ref])
+            self.run_shell_phases(project, ref, 'after_link', archive)
+            if not self.resources_before_link(project, ref):
+                self.run_shell_phases(project, ref, 'after_resources', archive)
+            print(archive, flush=True)
+        elif kind in ('com.apple.product-type.application', 'com.apple.product-type.tool'):
+            self.link_product(project, ref, target_objects, archives, resources)
+        else:
+            raise ValueError(f'{project.objects[ref]["name"]}: unsupported build product {kind}')
+
     def build(self):
         include = self.prepare_headers()
-        target_objects = {(p, r): self.compile_target(p, r, include) for p, r in self.ordered}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(os.environ.get('JOBS', '4')))) as pool:
-            # Swift first: its headers are imported by the other sources.
-            swift = [entry for entry in self.commands if entry[1] in self.swift_objects]
-            list(pool.map(self.compile_one, swift))
-            list(pool.map(self.compile_one, [entry for entry in self.commands if entry not in swift]))
+        target_objects = {}
         archives = {}
-        for project, ref in self.ordered:
-            if self.is_tool(project, ref):
-                continue
-            members = [obj for obj in target_objects[project, ref] if obj not in self.swift_objects]
-            if not members:
-                continue
-            archive = self.directory(project, ref) / ('lib' + self.name(project, ref) + '.a')
-            if not any((project, ref) in self.requirements.get(target, []) for target in self.ordered):
-                continue
-            self.archive_objects(archive, members)
-            archives[project, ref] = archive
-        for project, ref in self.selected_targets:
-            kind = project.objects[ref].get('productType')
-            if kind in LIBRARY_TYPES:
-                archive = self.product_path(project, ref)
-                self.archive_objects(archive, target_objects[project, ref])
-                print(archive, flush=True)
-            elif kind in ('com.apple.product-type.application', 'com.apple.product-type.tool'):
-                self.link_product(project, ref, target_objects, archives)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(os.environ.get('JOBS', '4')))) as pool:
+            if any(any(self.shell_phases(p, r)) for p, r in self.ordered):
+                # With scripts, complete each dependency before starting the
+                # target that uses its generated files or executable.
+                for project, ref in self.ordered:
+                    kind = project.objects[ref].get('productType')
+                    resources = None
+                    if (project, ref) in self.selected_targets and kind in (
+                            'com.apple.product-type.application', 'com.apple.product-type.tool'):
+                        resources = self.reset_resource_directory(self.product_path(project, ref))
+                    if self.run_shell_phases(project, ref, 'before_sources'):
+                        include = self.prepare_headers()
+                    start = len(self.commands)
+                    target_objects[project, ref] = self.compile_target(project, ref, include)
+                    self.compile_commands(pool, self.commands[start:])
+                    self.run_shell_phases(project, ref, 'before_link')
+                    if kind in LIBRARY_TYPES and self.resources_before_link(project, ref):
+                        self.run_shell_phases(project, ref, 'after_resources')
+                    self.archive_dependency(project, ref, target_objects, archives)
+                    if (project, ref) in self.selected_targets:
+                        self.finish_target(project, ref, target_objects, archives, resources)
+                    elif self.is_tool(project, ref):
+                        self.link_tool((project, ref), target_objects, archives, None)
+                    else:
+                        self.run_shell_phases(project, ref, 'after_link', archives.get((project, ref)))
+                        self.run_shell_phases(project, ref, 'after_resources', archives.get((project, ref)))
+                    if any(self.shell_phases(project, ref)):
+                        include = self.prepare_headers()
             else:
-                raise ValueError(f'{project.objects[ref]["name"]}: unsupported build product {kind}')
+                target_objects = {(p, r): self.compile_target(p, r, include) for p, r in self.ordered}
+                self.compile_commands(pool, self.commands)
+                for project, ref in self.ordered:
+                    self.archive_dependency(project, ref, target_objects, archives)
+                for project, ref in self.selected_targets:
+                    self.finish_target(project, ref, target_objects, archives)
 
-    def link_product(self, project, ref, target_objects, archives):
-        settings = project.settings(ref)
-        executable = self.product_path(project, ref)
-        executable.parent.mkdir(parents=True, exist_ok=True)
+    def reset_resource_directory(self, executable):
         resources = executable.parent / 'Resources' if executable.parent.suffix == '.app' else self.build_dir / 'Resources'
         if resources.exists():
             shutil.rmtree(resources)
         resources.mkdir(parents=True)
-        product = (project, ref)
-        app_targets = self.closure(product)
+        return resources
+
+    def prepare_product_resources(self, project, ref, resources, app_targets):
+        settings = project.settings(ref)
         for p, r in app_targets:
             self.resources(p, r, resources)
         if self.sdk:
@@ -1376,6 +1566,19 @@ class Build:
             if not document.get('NSDocumentClass'):
                 document.pop('NSDocumentClass', None)
         (resources / 'Info-gnustep.plist').write_bytes(plistlib.dumps(info))
+
+    def link_product(self, project, ref, target_objects, archives, resources=None):
+        executable = self.product_path(project, ref)
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        if resources is None:
+            resources = self.reset_resource_directory(executable)
+        product = (project, ref)
+        app_targets = self.closure(product)
+        name = self.name(project, ref)
+        resources_first = not any(self.shell_phases(project, ref)) or self.resources_before_link(project, ref)
+        if resources_first:
+            self.prepare_product_resources(project, ref, resources, app_targets)
+            self.run_shell_phases(project, ref, 'after_resources', executable)
         libs = words(output(['pkg-config', '--libs', self.theme_package])) if self.theme_package else []
         libs += words(output(['gnustep-config', '--gui-libs']))
         # Cocoa code calls GCD (dispatch_once, dispatch_async) without
@@ -1420,6 +1623,10 @@ class Build:
         if not executable.exists() or not signature.exists() or signature.read_text() != key or any(p.stat().st_mtime_ns > executable.stat().st_mtime_ns for p in inputs):
             subprocess.run(command, check=True)
             signature.write_text(key)
+        self.run_shell_phases(project, ref, 'after_link', executable)
+        if not resources_first:
+            self.prepare_product_resources(project, ref, resources, app_targets)
+            self.run_shell_phases(project, ref, 'after_resources', executable)
         print(executable, flush=True)
 
 

@@ -314,18 +314,78 @@ int main(void) { @autoreleasepool {
     save(); build()
     assert subprocess.check_output([executable],text=True).strip()=='added'
 
-    # An unsupported script in a dependency must identify the target and
-    # exact phase in the other project's build settings.
-    dep['SCRIPT'] = {'isa':'PBXShellScriptBuildPhase','name':'Generate Header','shellScript':'echo header'}
-    dep['LIB']['buildPhases'].append('SCRIPT')
+    # A script in a dependency generates a header before its C sources are
+    # compiled. A later script sees the already built library.
+    version_input = library.parent / 'Version.txt'
+    version_input.write_text('42\n')
+    dep['DEBUG']['buildSettings']['CURRENT_PROJECT_VERSION'] = '42'
+    dep['SCRIPT'] = {'isa':'PBXShellScriptBuildPhase','name':'Generate Header','shellPath':'/bin/sh',
+                     'runOnlyForDeploymentPostprocessing':'1',
+                     'inputPaths':['$(PROJECT_DIR)/Version.txt'], 'outputPaths':['${DERIVED_FILE_DIR}/BuildNumber.h'],
+                     'shellScript':'test "$CURRENT_PROJECT_VERSION" = 42 || exit 1\n'
+                                   'test "$SCRIPT_INPUT_FILE_COUNT" = 1 || exit 2\n'
+                                   'test "$SCRIPT_OUTPUT_FILE_0" = "$DERIVED_FILE_DIR/BuildNumber.h" || exit 3\n'
+                                   'printf "#define BUILD_NUMBER %s\\n" "$(cat "$SCRIPT_INPUT_FILE_0")" > "$SCRIPT_OUTPUT_FILE_0"'}
+    dep['LIB']['buildPhases'].insert(1, 'SCRIPT')
+    dep['POST_SCRIPT'] = {'isa':'PBXShellScriptBuildPhase','name':'Verify Library',
+                          'inputPaths':['$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)'],
+                          'outputPaths':['$(DERIVED_FILE_DIR)/LibraryVerified'],
+                          'shellScript':'test -f "$SCRIPT_INPUT_FILE_0" || exit 4\n'
+                                        'printf verified > "$SCRIPT_OUTPUT_FILE_0"'}
+    dep['LIB']['buildPhases'].append('POST_SCRIPT')
+    (library.parent / 'Dependency.c').write_text('#include "BuildNumber.h"\n'
+                                                 'int DependencyValue(void) { return BUILD_NUMBER; }\n')
+    save(); build()
+    assert subprocess.check_output([executable],text=True).strip()=='added'
+    generated, = Path(plan['build_directory']).glob('Library-*/DerivedSources/BuildNumber.h')
+    assert generated.read_text()=='#define BUILD_NUMBER 42\n'
+    assert generated.with_name('LibraryVerified').read_text()=='verified'
+    generated_time = generated.stat().st_mtime_ns
+    build()
+    assert generated.stat().st_mtime_ns==generated_time, 'Unchanged script ran again'
+    version_input.write_text('42 /* updated */\n')
+    build()
+    assert generated.read_text()=='#define BUILD_NUMBER 42 /* updated */\n'
+    assert subprocess.check_output([executable],text=True).strip()=='added'
+
+    # A failing script identifies the exact phase and target in the dependency.
+    dep['FAIL_SCRIPT'] = {'isa':'PBXShellScriptBuildPhase','name':'Fail Script','shellScript':'exit 9'}
+    dep['LIB']['buildPhases'].append('FAIL_SCRIPT')
     save()
-    unsupported = subprocess.run(command, capture_output=True, text=True)
-    assert unsupported.returncode != 0 and 'Shell build phases are not supported by the native compiler' in unsupported.stderr, unsupported.stderr
-    assert "'Generate Header' (phase #4, ID SCRIPT) in target 'Library'" in unsupported.stderr, unsupported.stderr
-    assert str(library) in unsupported.stderr and 'configuration Debug' in unsupported.stderr, unsupported.stderr
-    dep['LIB']['buildPhases'].remove('SCRIPT')
-    del dep['SCRIPT']
+    failed = subprocess.run(command, capture_output=True, text=True)
+    assert failed.returncode != 0 and 'Shell build phase' in failed.stderr, failed.stderr
+    assert "'Fail Script' (phase #6, ID FAIL_SCRIPT) in target 'Library'" in failed.stderr, failed.stderr
+    assert str(library) in failed.stderr and 'configuration Debug' in failed.stderr and 'exit status 9' in failed.stderr, failed.stderr
+    dep['LIB']['buildPhases'].remove('FAIL_SCRIPT')
+    del dep['FAIL_SCRIPT']
     save()
+
+    # A script between Link Binary With Libraries and Copy Bundle Resources
+    # can generate a localized resource that is copied in the same build.
+    credits = root / 'Glyphs/en.lproj'
+    credits.mkdir(parents=True)
+    (credits / 'Credits.md').write_text('First credits\n')
+    (root / 'markdown.css').write_text('body {}\n')
+    converter = root / 'mkd2html'
+    converter.write_text('#!/bin/sh\ntest "$1" = -css && test -f "$2" || exit 1\ncat "$3"\n')
+    converter.chmod(0o755)
+    objects['CREDITS_HTML'] = {'isa':'PBXFileReference','path':'Glyphs/en.lproj/Credits.html','sourceTree':'SOURCE_ROOT'}
+    objects['CREDITS_BUILD'] = {'isa':'PBXBuildFile','fileRef':'CREDITS_HTML'}
+    objects['GROUP']['children'].append('CREDITS_HTML')
+    objects['RESOURCES']['files'].append('CREDITS_BUILD')
+    objects['CREDITS_SCRIPT'] = {'isa':'PBXShellScriptBuildPhase','name':'Generate Credits',
+                                 'inputPaths':['$(SRCROOT)/mkd2html','$(SRCROOT)/markdown.css','$(SRCROOT)/Glyphs/en.lproj/Credits.md'],
+                                 'outputPaths':['$(SRCROOT)/Glyphs/en.lproj/Credits.html'],
+                                 'shellScript':'"$SRCROOT/mkd2html" -css markdown.css "$SRCROOT/Glyphs/en.lproj/Credits.md" > "$SRCROOT/Glyphs/en.lproj/Credits.html"'}
+    objects['VERIFY_CREDITS'] = {'isa':'PBXShellScriptBuildPhase','name':'Verify Credits',
+                                 'shellScript':'test -f "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/en.lproj/Credits.html"'}
+    objects['APP']['buildPhases'] = ['SOURCES','LINK','CREDITS_SCRIPT','RESOURCES','VERIFY_CREDITS']
+    save(); build()
+    bundled_credits = resources / 'en.lproj/Credits.html'
+    assert bundled_credits.read_text()=='First credits\n'
+    (credits / 'Credits.md').write_text('Updated credits\n')
+    build()
+    assert bundled_credits.read_text()=='Updated credits\n'
 
     build(['--action','clean'])
     assert not executable.exists() and release.exists(),'Clean affected another configuration'
