@@ -1217,6 +1217,7 @@ class Build:
             'Carbon': (),  # GNUstep supplies the virtual key codes in Carbon/Carbon.h.
             'CoreFoundation': ('-lgnustep-corebase',),
             'CoreGraphics': ('-lopal',),
+            'Network': (),  # There is no Apple Network library in GNUstep.
             'Quartz': ('-lQuartzCore',),  # Quartz reexports QuartzCore on macOS.
             'QuartzCore': ('-lQuartzCore',),
             'Security': (),  # There is no Apple Security library in GNUstep.
