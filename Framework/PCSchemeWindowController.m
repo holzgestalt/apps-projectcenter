@@ -123,9 +123,12 @@
 
 - (void)loadWindow
 {
-  NSWindow *window = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 660, 360)
+  /* A panel: it never becomes the main window, so GNUstep doesn't give it
+   * the main menu. Unlike most panels, it stays when the app isn't active. */
+  NSPanel *window = [[[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 660, 360)
       styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable)
         backing:NSBackingStoreBuffered defer:NO] autorelease];
+  [window setHidesOnDeactivate:NO];
   [window setMinSize:NSMakeSize(470, 240)];
   [window setReleasedWhenClosed:NO];
   [self setWindow:window];

@@ -49,9 +49,12 @@
 
 - (void)loadWindow
 {
-  NSWindow *window = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 660, 430)
+  /* A panel: it never becomes the main window, so GNUstep doesn't give it
+   * the main menu. Unlike most panels, it stays when the app isn't active. */
+  NSPanel *window = [[[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 660, 430)
       styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable)
         backing:NSBackingStoreBuffered defer:NO] autorelease];
+  [window setHidesOnDeactivate:NO];
   [window setTitle:@"GNUstep Toolchains"];
   [window setReleasedWhenClosed:NO];
   [window setMinSize:NSMakeSize(525, 285)];
