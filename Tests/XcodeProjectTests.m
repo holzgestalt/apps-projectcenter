@@ -1130,7 +1130,7 @@ static void TestCrossToolchain(void)
   NSString     *toolchains = [root stringByAppendingPathComponent:@"Toolchains"];
   NSString     *arm64 = [toolchains stringByAppendingPathComponent:@"debian-trixie-arm64"];
   PCDeployment *debian = Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64"});
-  PCDeployment *linux = Deploy(PCPackageFormatTarball, @{@"Architecture": @"aarch64"});
+  PCDeployment *linuxDeployment = Deploy(PCPackageFormatTarball, @{@"Architecture": @"aarch64"});
   PCDeployment *amd64 = Deploy(PCPackageFormatDebian, @{@"Architecture": @"amd64"});
   NSArray      *arguments;
   BOOL         linuxHost = [[PCPackageKind hostOperatingSystem] isEqual:PCOperatingSystemLinux];
@@ -1139,7 +1139,7 @@ static void TestCrossToolchain(void)
   setenv("PROJECTCENTER_TOOLCHAINS", [toolchains fileSystemRepresentation], 1);
   Check([[PCDeployment toolchainsFolder] isEqual:toolchains], @"the toolchains' folder");
   Check([[debian standardToolchainForProject:nil] isEqual:arm64]
-        && [[linux standardToolchainForProject:nil] isEqual:arm64]
+        && [[linuxDeployment standardToolchainForProject:nil] isEqual:arm64]
         && [[[amd64 standardToolchainForProject:nil] lastPathComponent]
             isEqual:@"debian-trixie-amd64"],
         @"Debian packages and Linux tarballs share the toolchain of their architecture");
@@ -1224,7 +1224,7 @@ static void TestCrossToolchain(void)
   if (!linuxHost)
   {
     Check([[debian buildMethodForProject:nil] isEqual:PCBuildMethodToolchain]
-          && [[linux buildMethodForProject:nil] isEqual:PCBuildMethodToolchain]
+          && [[linuxDeployment buildMethodForProject:nil] isEqual:PCBuildMethodToolchain]
           && [[amd64 buildMethodForProject:nil] isEqual:PCBuildMethodContainer],
           @"once the toolchain is there, its platforms build with it");
     Check([[Deploy(PCPackageFormatDebian, @{@"Architecture": @"arm64",

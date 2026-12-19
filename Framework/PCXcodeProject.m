@@ -2516,15 +2516,15 @@ static NSDictionary *ConditionDefinitions(NSDictionary *settings, NSString *exte
   NSMutableDictionary *definitions = [NSMutableDictionary dictionary];
   BOOL external = NO;
   BOOL gnuStep = [destination[@"GNUstep"] boolValue];
-  BOOL apple = NO, linux = NO;
+  BOOL apple = NO, linuxTarget = NO;
 #ifdef GNUSTEP
   if (!path) gnuStep = YES;
 #endif
 #ifdef __APPLE__
-  linux = destination[@"Toolchain"] != nil || (gnuStep && [destination[@"Unavailable"] boolValue]);
-  apple = !linux;
+  linuxTarget = destination[@"Toolchain"] != nil || (gnuStep && [destination[@"Unavailable"] boolValue]);
+  apple = !linuxTarget;
 #else
-  linux = YES;
+  linuxTarget = YES;
 #endif
   if (!swift)
   {
@@ -2532,7 +2532,7 @@ static NSDictionary *ConditionDefinitions(NSDictionary *settings, NSString *exte
     BOOL cpp = [@[@"cc", @"cpp", @"cxx", @"mm", @"hpp", @"hh", @"hxx"] containsObject:extension];
     definitions[@"GNUSTEP"] = gnuStep ? @"1" : (id)[NSNull null];
     definitions[@"__APPLE__"] = definitions[@"__MACH__"] = apple ? @"1" : (id)[NSNull null];
-    definitions[@"__linux__"] = linux ? @"1" : (id)[NSNull null];
+    definitions[@"__linux__"] = linuxTarget ? @"1" : (id)[NSNull null];
     if (!header)
     {
       definitions[@"__OBJC__"] = [@[@"m", @"mm"] containsObject:extension] ? @"1" : (id)[NSNull null];
@@ -2550,7 +2550,7 @@ static NSDictionary *ConditionDefinitions(NSDictionary *settings, NSString *exte
   else
   {
     definitions[@"os(macOS)"] = @(apple);
-    definitions[@"os(Linux)"] = @(linux);
+    definitions[@"os(Linux)"] = @(linuxTarget);
     for (NSString *os in @[@"iOS", @"tvOS", @"watchOS", @"visionOS", @"Windows"])
       definitions[[NSString stringWithFormat:@"os(%@)", os]] = @NO;
   }
