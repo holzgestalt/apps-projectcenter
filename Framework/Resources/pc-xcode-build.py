@@ -685,6 +685,9 @@ class Build:
         self.option_flags = [flag for key, flags in GNUSTEP_OPTIONS.items()
                              if str(selected_settings.get(key, '')).upper() == 'YES' for flag in flags]
         self.commands = []
+        self.object_sources = {}
+        self.library_objects = {}
+        self.undefined_symbols = {}
         self.completed_scripts = set()
         self.generated_headers = {}
         self.sdk_library = None
@@ -1266,6 +1269,7 @@ class Build:
             command += [flag for flag in xcode_flags if flag != '-fno-bounds-safety']
             command += ['-c', str(source), '-o', str(obj)]
             objects.append(obj)
+            self.object_sources[obj] = (source,)
             # The Swift header is written by this build, so its time is read when
             # the file is compiled, after the Swift sources.
             self.commands.append((command, obj, max(newest_header, source.stat().st_mtime_ns),
@@ -1333,6 +1337,7 @@ class Build:
             command += ['-c', *map(str, swift_sources), '-o', str(obj)]
             self.swift_objects.add(obj)
             objects.append(obj)
+            self.object_sources[obj] = tuple(swift_sources)
             self.commands.append((command, obj, max(newest_header, *(p.stat().st_mtime_ns for p in swift_sources)),
                                   [], [path for path in (swift_header, module_file) if path]))
         return objects
@@ -1566,6 +1571,144 @@ class Build:
             flags += self.relative_rpaths(origins, directories)
         return objects, flags, archives + shared
 
+    def linker_path(self, value):
+        path = Path(value)
+        if WINDOWS and re.match(r'^[A-Za-z]:[\\/]', value):
+            path = posix_path(path)
+        return path.resolve() if path.is_absolute() else path
+
+    def linker_library_objects(self, value):
+        path = self.linker_path(value)
+        if path in self.library_objects:
+            return self.library_objects[path]
+        matches = [members for binary, members in self.library_objects.items() if binary.name == path.name]
+        return matches[0] if len(matches) == 1 else []
+
+    def linker_reference_objects(self, context):
+        """Find the object named by an lld reference, including archive members."""
+        value, _, _ = context.partition(':(')
+        archive = context.rpartition(' in archive ')[2] if ' in archive ' in context else None
+        member = re.fullmatch(r'(.+?\.a)\((.+)\)', value)
+        if member:
+            archive, value = member.groups()
+        if not value.endswith(('.o', '.obj')):
+            return []
+        path = self.linker_path(value)
+        if path in self.object_sources:
+            return [path]
+        objects = self.linker_library_objects(archive) if archive else self.object_sources
+        matches = [obj for obj in objects if obj.name == path.name]
+        return matches if len(matches) == 1 else []
+
+    def undefined_objects(self, symbol, objects):
+        """A shared-library error names the DSO; recover its referencing objects."""
+        pending = list(dict.fromkeys(obj for obj in objects if obj not in self.undefined_symbols))
+        for start in range(0, len(pending), 64):
+            batch = pending[start:start + 64]
+            try:
+                result = subprocess.run([os.environ.get('NM', 'nm'), '-P', '-u', '-C', *map(str, batch)],
+                                        capture_output=True, text=True, errors='replace')
+            except OSError:
+                break
+            self.undefined_symbols.update({obj: set() for obj in batch})
+            current = batch[0] if len(batch) == 1 else None
+            names = {str(obj): obj for obj in batch}
+            for line in result.stdout.splitlines():
+                if line.endswith(':'):
+                    current = names.get(line[:-1])
+                elif current is not None:
+                    match = re.fullmatch(r'(.*?)\s+U(?:\s+.*)?', line)
+                    if match:
+                        self.undefined_symbols[current].add(match[1])
+        return list(dict.fromkeys(obj for obj in objects if symbol in self.undefined_symbols.get(obj, ())))
+
+    def linker_source_location(self, reference, objects):
+        sources = list(dict.fromkeys(source for obj in objects for source in self.object_sources.get(obj, ())))
+        # With debug information lld prints a basename followed by the full
+        # path and line in parentheses. Without it, use the object's source.
+        full = (re.fullmatch(r'(.*) \(((?:/|[A-Za-z]:[\\/]).+)\)', reference)
+                or re.fullmatch(r'(.*) \((.+)\)', reference))
+        locations = [full[2], full[1]] if full else [reference]
+        for location in locations:
+            match = re.fullmatch(r'(.*?):([0-9]+)(?::([0-9]+))?', location)
+            if match:
+                location, line, column = match[1], int(match[2]), int(match[3] or 0)
+            else:
+                line, column = 0, 0
+            if not location:
+                continue
+            path = self.linker_path(location)
+            if (path.is_absolute() and path.is_file() and
+                    path.suffix.lower() in ('.c', '.m', '.mm', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.inc', '.swift', '.s')):
+                return path, line, column
+            matches = [source for source in sources if source.name == path.name]
+            if not matches:
+                matches = list({source for paths in self.object_sources.values() for source in paths
+                                if source.name == path.name})
+            if len(matches) == 1:
+                return matches[0], line, column
+        if len(sources) == 1:
+            return sources[0], 0, 0
+        return None
+
+    def linker_diagnostics(self, diagnostics):
+        """Emit clang-style locations for undefined symbols, preserving lld's details."""
+        lines = diagnostics.splitlines(keepends=True)
+        result = []
+        index = 0
+        while index < len(lines):
+            line = lines[index]
+            error = re.search(r'\berror: (undefined (?:symbol|reference)(?: due to [^:]+)?: (.+?))\s*$', line)
+            if error is None:
+                result.append(line)
+                index += 1
+                continue
+            end = index + 1
+            while end < len(lines) and lines[end].lstrip().startswith('>>>'):
+                end += 1
+            details = lines[index + 1:end]
+            locations = []
+            reference = ''
+            for detail in details:
+                text = detail.lstrip()[3:].strip()
+                if text.startswith('referenced by '):
+                    if reference:
+                        location = self.linker_source_location(reference, [])
+                        if location:
+                            locations.append(location)
+                    reference = text[len('referenced by '):]
+                    library = reference.split(' (disallowed by ', 1)[0]
+                    members = self.linker_library_objects(library)
+                    if members:
+                        for obj in self.undefined_objects(error[2], members):
+                            location = self.linker_source_location('', [obj])
+                            if location:
+                                locations.append(location)
+                        reference = ''
+                else:
+                    objects = self.linker_reference_objects(text)
+                    location = self.linker_source_location(reference, objects)
+                    if location:
+                        locations.append(location)
+                    reference = ''
+            if reference:
+                location = self.linker_source_location(reference, [])
+                if location:
+                    locations.append(location)
+            locations = list(dict.fromkeys(locations))
+            precise = {source for source, row, _ in locations if row}
+            locations = [location for location in locations if location[1] or location[0] not in precise]
+            locations.sort(key=lambda location: location[1] == 0)
+            if locations:
+                for position, (source, row, column) in enumerate(locations):
+                    message = f'error: {error[1]}' if position == 0 else f'note: {error[2]} also referenced here'
+                    result.append(f'{native_path(source)}:{row}:{column}: {message}\n')
+            else:
+                result.append(line)
+            result.extend(details)
+            index = end
+        return ''.join(result)
+
     def native_link(self, executable, objects, flags, libs, inputs, shared=False, extra_inputs=()):
         swift = any(obj in self.swift_objects for obj in objects)
         if swift:
@@ -1583,9 +1726,18 @@ class Build:
                        for path in [*objects, *inputs, *extra_inputs])):
             executable.parent.mkdir(parents=True, exist_ok=True)
             signature.unlink(missing_ok=True)
-            subprocess.run(command, check=True)
+            result = subprocess.run(command, stderr=subprocess.PIPE, text=True, errors='replace')
+            if result.stderr:
+                sys.stderr.write(self.linker_diagnostics(result.stderr) if result.returncode else result.stderr)
+            result.check_returncode()
             signature.parent.mkdir(parents=True, exist_ok=True)
             signature.write_text(key)
+        if shared:
+            members = list(objects)
+            for path in inputs:
+                if path.suffix == '.a':
+                    members.extend(self.library_objects.get(path.resolve(), ()))
+            self.library_objects[executable.resolve()] = members
 
     def setup_framework(self, project, ref):
         product = self.product_path(project, ref)
@@ -1669,6 +1821,7 @@ class Build:
             source.write_text(contents)
         command = [os.environ.get('CC', 'clang'), *words(output(['gnustep-config', '--objc-flags'])),
                    '-fPIC', '-fno-objc-arc', '-c', str(source), '-o', str(obj)]
+        self.object_sources[obj] = (source,)
         self.compile_one((command, obj, source.stat().st_mtime_ns, [], []))
         return obj
 
@@ -1807,6 +1960,7 @@ class Build:
             subprocess.run([*command[:2], str(temporary), *command[3:]], check=True)
             temporary.replace(archive)
             signature.write_text(key)
+        self.library_objects[archive.resolve()] = list(members)
 
     def compile_commands(self, pool, commands):
         # Swift first: its headers are imported by the other sources.

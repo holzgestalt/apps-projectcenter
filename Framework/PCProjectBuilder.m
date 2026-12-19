@@ -1684,6 +1684,17 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   NSMutableDictionary *attributes = [NSMutableDictionary new];
   NSFont              *font = [NSFont boldSystemFontOfSize:12.0];
 
+  /* A compiler or linker diagnostic can begin with a Windows drive path. */
+  if ([components count] > 1 && [[components objectAtIndex:0] length] == 1
+      && [[NSCharacterSet letterCharacterSet] characterIsMember:[[components objectAtIndex:0] characterAtIndex:0]]
+      && ([[components objectAtIndex:1] hasPrefix:@"/"] || [[components objectAtIndex:1] hasPrefix:@"\\"]))
+  {
+    NSMutableArray *driveComponents = [NSMutableArray arrayWithObject:
+      [NSString stringWithFormat:@"%@:%@", [components objectAtIndex:0], [components objectAtIndex:1]]];
+    [driveComponents addObjectsFromArray:[components subarrayWithRange:NSMakeRange(2, [components count] - 2)]];
+    components = driveComponents;
+  }
+
   [attributes setObject:font forKey:NSFontAttributeName];
   [attributes setObject:[NSNumber numberWithInt:NSUnderlineStyleSingle]
                  forKey:NSUnderlineStyleAttributeName];

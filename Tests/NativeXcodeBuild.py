@@ -440,6 +440,36 @@ int main(void) { @autoreleasepool {
     build()
     assert bundled_credits.read_text()=='Updated credits\n'
 
+    if elf_frameworks:
+        # A link error should open the referencing source even if the object
+        # has no debug information, or lld only names a shared library.
+        main_source = root / 'Main.m'
+        original_main = main_source.read_text()
+        main_source.write_text(original_main + 'extern int MissingFromApp(void);\n'
+                               'int MissingAppReference(void) { return MissingFromApp(); }\n')
+        reference_line = len(original_main.splitlines()) + 2
+        original_flags = objects['MAIN_BUILD']['settings'].copy()
+        objects['MAIN_BUILD']['settings']['COMPILER_FLAGS'] = '-g'
+        save()
+        failed = subprocess.run(command, capture_output=True, text=True)
+        assert failed.returncode != 0 and f'{main_source.resolve()}:{reference_line}:0: error: undefined symbol: MissingFromApp' in failed.stderr, failed.stderr
+        objects['MAIN_BUILD']['settings']['COMPILER_FLAGS'] = '-g0'
+        save()
+        failed = subprocess.run(command, capture_output=True, text=True)
+        assert failed.returncode != 0 and f'{main_source.resolve()}:0:0: error: undefined symbol: MissingFromApp' in failed.stderr, failed.stderr
+        main_source.write_text(original_main)
+        objects['MAIN_BUILD']['settings'] = original_flags
+        dependency_source = library.parent / 'Dependency.c'
+        original_dependency = dependency_source.read_text()
+        dependency_source.write_text(original_dependency + 'extern int MissingFromFramework(void);\n'
+                                     'int MissingLibraryReference(void) { return MissingFromFramework(); }\n')
+        save()
+        failed = subprocess.run(command, capture_output=True, text=True)
+        assert failed.returncode != 0 and any(
+            line.startswith(f'{dependency_source.resolve()}:0:0: error: undefined ') and line.endswith(': MissingFromFramework')
+            for line in failed.stderr.splitlines()), failed.stderr
+        dependency_source.write_text(original_dependency)
+
     build(['--action','clean'])
     assert not executable.exists() and release.exists(),'Clean affected another configuration'
     assert not (root/'GNUstep/ProjectCenter.plist').exists()
