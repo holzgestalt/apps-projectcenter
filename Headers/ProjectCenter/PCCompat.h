@@ -177,18 +177,6 @@ extern NSInteger PCRunAlert(NSString *title, NSString *format,
 @class NSView;
 extern BOOL PCRunFormPanel(NSString *title, NSString *message, NSView *form, NSString *confirmTitle);
 extern BOOL PCLoadNib(NSString *name, id owner);
-
-#ifdef GNUSTEP
-/* These AppKit constants have older names in GNUstep. */
-#define NSButtonTypeMomentaryLight NSMomentaryLightButton
-#define NSButtonTypeToggle NSToggleButton
-#define NSButtonTypeSwitch NSSwitchButton
-#define NSButtonTypeRadio NSRadioButton
-#define NSButtonTypeMomentaryChange NSMomentaryChangeButton
-#define NSButtonTypeMomentaryPushIn NSMomentaryPushInButton
-#define NSTickMarkPositionAbove NSTickMarkAbove
-#define NSLevelIndicatorStyleContinuousCapacity NSContinuousCapacityLevelIndicatorStyle
-#endif
 #endif
 
 #endif // _PCCompat_h_
