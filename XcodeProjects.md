@@ -585,6 +585,15 @@ against the installed GNUstep SDK. Products and compiler caches live under
 `build/ProjectCenter/<configuration>` beside the `.xcodeproj`. Clean removes only
 the chosen configuration's products. Source project metadata is never rewritten.
 
+On ELF platforms, dynamic framework targets produce shared libraries in
+versioned `<Name>.framework` bundles with public headers, modules and resources.
+The application's linked frameworks are copied into its `Frameworks` directory
+(also accessible through GNUstep's `PrivateFrameworks` path) and resolved with
+executable-relative runtime search paths. Objective-C classes
+are registered with GNUstep's framework bundle mechanism. Plug-ins can link
+against the framework's binary or `lib<Name>.so` alias; ordinary static library
+targets and frameworks configured with `MACH_O_TYPE = staticlib` produce archives.
+
 The images of asset catalogs are copied into the bundle's `Resources`. The
 target's app icon set (`ASSETCATALOG_COMPILER_APPICON_NAME`, **App Icon** in the
 General pane) is the application's icon: its largest PNG or SVG of up to 512

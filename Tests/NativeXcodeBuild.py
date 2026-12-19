@@ -1,12 +1,16 @@
 """Exercise the built-in compiler using only PBX metadata and referenced inputs."""
 from pathlib import Path
+import ctypes
 import json
+import os
 import plistlib
 import subprocess
 import sys
 import tempfile
 
 engine = Path(sys.argv[1]).resolve()
+elf_frameworks = sys.platform not in ('cygwin', 'msys') and (
+    sys.platform != 'darwin' or os.environ.get('GNUSTEP_SYSROOT') or os.environ.get('GNUSTEP_TOOLCHAIN'))
 with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
     root = Path(temporary)
     project = root / 'Fixture.xcodeproj'
@@ -37,6 +41,8 @@ with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
 extern NSString *Message(void);
 extern int DependencyValue(void);
 extern int ClientValue(void);
+@interface LibraryObject : NSObject
+@end
 int main(void) { @autoreleasepool {
  NSString *path=[[NSBundle mainBundle] pathForResource:@"Message" ofType:@"txt"];
  NSString *text=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
@@ -51,13 +57,20 @@ int main(void) { @autoreleasepool {
  ucol_close(collator);
  if (kVK_ANSI_A == kVK_ANSI_B) return 5;
  if (![[UTType typeWithFilenameExtension:@"png"].identifier isEqual:@"public.png"]) return 6;
+#if defined(__linux__)
+ NSBundle *libraryBundle = [NSBundle bundleForClass:[LibraryObject class]];
+ if (![[libraryBundle.bundlePath lastPathComponent] isEqual:@"Library.framework"] ||
+     ![libraryBundle pathForResource:@"LibraryResource" ofType:@"txt"]) return 7;
+#endif
  puts(text.UTF8String);
 } return 0; }
 ''')
     for name, value in [('Original', 'original'), ('Added', 'added')]:
         (root / (name + '.m')).write_text('#import <Foundation/Foundation.h>\n#if __has_feature(objc_arc)\n#error Per-file ARC override ignored\n#endif\nNSString *Message(void) { return @"' + value + '"; }\n')
-    (library.parent / 'Dependency.c').write_text('int DependencyValue(void) { return 42; }\n')
+    (library.parent / 'Dependency.c').write_text('int HandleSizeMode = 42;\nint DependencyValue(void) { return HandleSizeMode; }\n')
     (library.parent / 'Library.h').write_text('int DependencyValue(void);\n')
+    (library.parent / 'LibraryObject.m').write_text('#import <Foundation/Foundation.h>\n@interface LibraryObject : NSObject\n@end\n@implementation LibraryObject\n@end\n')
+    (library.parent / 'LibraryResource.txt').write_text('framework resource\n')
     def config(name):
         return {'isa': 'XCBuildConfiguration', 'name': name, 'baseConfigurationReference': 'SETTINGS', 'buildSettings': {'PRODUCT_NAME': '$(TARGET_NAME)', 'SUPPORTED_PLATFORMS': 'gnustep', 'INFOPLIST_KEY_CFBundleIconFile': 'icon.png', 'INFOPLIST_FILE': 'Info.plist'}}
     objects = {
@@ -97,15 +110,20 @@ int main(void) { @autoreleasepool {
                                  if key in ('ORIGINAL','ADDED') else {}}
     dep = {
       'PROJECT': {'isa':'PBXProject','mainGroup':'GROUP','targets':['LIB'],'buildConfigurationList':'CONFIGS'},
-      'GROUP': {'isa':'PBXGroup','children':['SOURCE','HEADER']},
-      'LIB': {'isa':'PBXNativeTarget','name':'Library','productType':'com.apple.product-type.framework','productReference':'LIB_PRODUCT','buildConfigurationList':'CONFIGS','buildPhases':['HEADERS','SOURCES','LINK']},
+      'GROUP': {'isa':'PBXGroup','children':['SOURCE','HEADER','OBJC_SOURCE','RESOURCE']},
+      'LIB': {'isa':'PBXNativeTarget','name':'Library','productType':'com.apple.product-type.framework','productReference':'LIB_PRODUCT','buildConfigurationList':'CONFIGS','buildPhases':['HEADERS','SOURCES','LINK','RESOURCES']},
       'HEADER': {'isa':'PBXFileReference','path':'Library.h','sourceTree':'<group>'},
       'HEADER_BUILD': {'isa':'PBXBuildFile','fileRef':'HEADER','settings':{'ATTRIBUTES':['Public']}},
       'HEADERS': {'isa':'PBXHeadersBuildPhase','files':['HEADER_BUILD']},
       'LIB_PRODUCT': {'isa':'PBXFileReference','path':'Library.framework','sourceTree':'BUILT_PRODUCTS_DIR'},
       'SOURCE': {'isa':'PBXFileReference','path':'Dependency.c','sourceTree':'<group>'},
       'SOURCE_BUILD': {'isa':'PBXBuildFile','fileRef':'SOURCE'},
-      'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['SOURCE_BUILD']},
+      'OBJC_SOURCE': {'isa':'PBXFileReference','path':'LibraryObject.m','sourceTree':'<group>'},
+      'OBJC_BUILD': {'isa':'PBXBuildFile','fileRef':'OBJC_SOURCE'},
+      'SOURCES': {'isa':'PBXSourcesBuildPhase','files':['SOURCE_BUILD','OBJC_BUILD']},
+      'RESOURCE': {'isa':'PBXFileReference','path':'LibraryResource.txt','sourceTree':'<group>'},
+      'RESOURCE_BUILD': {'isa':'PBXBuildFile','fileRef':'RESOURCE'},
+      'RESOURCES': {'isa':'PBXResourcesBuildPhase','files':['RESOURCE_BUILD']},
       'LINK': {'isa':'PBXFrameworksBuildPhase','files':['XML_BUILD']},
       'XML_BUILD': {'isa':'PBXBuildFile','fileRef':'XML'},
       'XML': {'isa':'PBXFileReference','path':'usr/lib/libxml2.tbd','sourceTree':'SDKROOT'},
@@ -231,7 +249,9 @@ int main(void) { @autoreleasepool {
     # even when its own project has no reference to that sibling.
     sibling = root / 'Sibling/Client.xcodeproj'
     sibling.mkdir(parents=True)
-    (sibling.parent/'Client.c').write_text('extern int DependencyValue(void);\nint ClientValue(void) { return DependencyValue(); }\n')
+    client_global = 'HandleSizeMode' if elf_frameworks else 'ClientHandleSizeMode'
+    (sibling.parent/'Client.c').write_text(f'int {client_global} = 17;\nint ClientMode(void) {{ return {client_global}; }}\n'
+                                         'extern int DependencyValue(void);\nint ClientValue(void) { return DependencyValue(); }\n')
     client = {
       'PROJECT': {'isa':'PBXProject','mainGroup':'GROUP','targets':['CLIENT'],'buildConfigurationList':'CONFIGS'},
       'GROUP': {'isa':'PBXGroup','children':['SOURCE','LIB_REF']},
@@ -269,6 +289,29 @@ int main(void) { @autoreleasepool {
         if result.returncode: raise AssertionError(result.stdout)
     build()
     assert subprocess.check_output([executable],text=True).strip()=='original'
+    if elf_frameworks:
+        # A plug-in links to the embedded frameworks without incorporating
+        # their object files. Identically named globals remain independent.
+        frameworks = executable.parent / 'Frameworks'
+        library_bundle = frameworks / 'Library.framework'
+        client_bundle = frameworks / 'Client.framework'
+        assert (library_bundle / 'Library').read_bytes().startswith(b'\x7fELF')
+        assert (client_bundle / 'Client').read_bytes().startswith(b'\x7fELF')
+        assert (executable.parent / 'PrivateFrameworks/Library.framework/Library').is_file()
+        assert (library_bundle / 'Headers/Library.h').read_text()=='int DependencyValue(void);\n'
+        plugin_source = root / 'Plugin.c'
+        plugin_source.write_text('#include "Library.h"\nextern int ClientMode(void);\n'
+                                 'int PluginProbe(void) { return DependencyValue() * 100 + ClientMode(); }\n')
+        plugins = executable.parent / 'PlugIns'
+        plugins.mkdir()
+        plugin = plugins / 'Plugin.so'
+        subprocess.run([os.environ.get('CC', 'clang'), '-shared', '-fPIC',
+                        '-I' + str(library_bundle / 'Headers'), str(plugin_source),
+                        '-L' + str(library_bundle), '-L' + str(client_bundle), '-lLibrary', '-lClient',
+                        '-Wl,-rpath,$ORIGIN/../Frameworks/Library.framework/Versions/A',
+                        '-Wl,-rpath,$ORIGIN/../Frameworks/Client.framework/Versions/A', '-o', str(plugin)], check=True)
+        loaded = ctypes.CDLL(str(plugin))
+        assert loaded.PluginProbe()==4217, 'Framework-local HandleSizeMode symbols were interposed'
     # Swift imports a framework target as the module its umbrella header makes.
     module_map=(Path(plan['build_directory'])/'Headers/module.modulemap').read_text()
     assert 'module Library {\n  umbrella header "Library/Library.h"' in module_map, module_map
@@ -302,10 +345,20 @@ int main(void) { @autoreleasepool {
     framework = json.loads(subprocess.check_output([*framework_command, '--describe'], text=True))
     assert [entry['target'] for entry in framework['targets']] == ['Library']
     subprocess.run(framework_command, check=True)
-    archive = Path(framework['executable'])
-    assert archive.read_bytes().startswith(b'!<arch>\n')
+    framework_product = Path(framework['executable'])
+    assert framework_product.read_bytes().startswith(b'\x7fELF' if elf_frameworks else b'!<arch>\n')
     subprocess.run([*framework_command, '--action', 'clean'], check=True)
-    assert not archive.exists() and executable.exists() and release.exists()
+    assert not framework_product.exists() and executable.exists() and release.exists()
+    if elf_frameworks:
+        # A framework explicitly configured as static still produces an archive.
+        dep['DEBUG']['buildSettings']['MACH_O_TYPE'] = 'staticlib'
+        save()
+        static_plan = json.loads(subprocess.check_output([*framework_command, '--describe'], text=True))
+        subprocess.run(framework_command, check=True)
+        assert Path(static_plan['executable']).read_bytes().startswith(b'!<arch>\n')
+        subprocess.run([*framework_command, '--action', 'clean'], check=True)
+        dep['DEBUG']['buildSettings'].pop('MACH_O_TYPE')
+        save()
     # A GNUstep option of the built target reaches its dependencies too.
     for name in ('DEBUG','RELEASE'):
         objects[name]['buildSettings']['GNUSTEP_SUPPRESS_NON_PORTABLE_CODE_WARNINGS'] = 'YES'
@@ -354,7 +407,7 @@ int main(void) { @autoreleasepool {
     save()
     failed = subprocess.run(command, capture_output=True, text=True)
     assert failed.returncode != 0 and 'Shell build phase' in failed.stderr, failed.stderr
-    assert "'Fail Script' (phase #6, ID FAIL_SCRIPT) in target 'Library'" in failed.stderr, failed.stderr
+    assert "'Fail Script' (phase #7, ID FAIL_SCRIPT) in target 'Library'" in failed.stderr, failed.stderr
     assert str(library) in failed.stderr and 'configuration Debug' in failed.stderr and 'exit status 9' in failed.stderr, failed.stderr
     dep['LIB']['buildPhases'].remove('FAIL_SCRIPT')
     del dep['FAIL_SCRIPT']

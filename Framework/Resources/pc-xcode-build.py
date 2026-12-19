@@ -660,6 +660,8 @@ class Build:
         self.ordered = []
         self.visiting = set()
         self.requirements = {}
+        self.link_requirements = {}
+        self.dynamic_types = {}
         self.load(args.project)
         self.root = self.projects[args.project.resolve()]
         self.build_dir = (args.build_dir or self.root.root / 'build/ProjectCenter' / args.configuration).resolve()
@@ -685,6 +687,8 @@ class Build:
         self.commands = []
         self.completed_scripts = set()
         self.generated_headers = {}
+        self.sdk_library = None
+        self.separate_sdk = self.sdk is not None and any(self.is_dynamic_library(*target) for target in self.ordered)
 
     def load(self, path):
         path = path.resolve()
@@ -855,32 +859,66 @@ class Build:
             raise ValueError('Cyclic PBX target dependencies')
         self.visiting.add(key)
         requirements = list(self.target_dependencies(project, ref))
+        linked = set()
         for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase'):
             dependency = self.dependency(project, ref, fileid)
-            if dependency and dependency not in requirements:
-                requirements.append(dependency)
+            if dependency:
+                linked.add(dependency)
+                if dependency not in requirements:
+                    requirements.append(dependency)
+        link_requirements = list(requirements)
+        # An Embed Frameworks copy phase can name a framework which the
+        # application will open at runtime rather than link directly.
+        for phaseid in project.objects[ref].get('buildPhases', []):
+            phase = project.objects[phaseid]
+            if phase['isa'] != 'PBXCopyFilesBuildPhase' or str(phase.get('dstSubfolderSpec')) != '10':
+                continue
+            for entryid in phase.get('files', []):
+                fileid = project.objects[entryid].get('fileRef')
+                dependency = self.dependency(project, ref, fileid) if fileid else None
+                if dependency and self.is_dynamic_library(*dependency):
+                    if dependency not in requirements:
+                        requirements.append(dependency)
+                    if dependency not in linked and dependency in link_requirements:
+                        link_requirements.remove(dependency)
         for requirement in requirements:
             self.visit(*requirement)
         self.requirements[key] = requirements
+        self.link_requirements[key] = link_requirements
         self.visiting.remove(key)
         self.ordered.append(key)
 
-    def closure(self, key):
+    def closure(self, key, linking=False):
         """The target and every target it depends on, directly or not, in
         build order. A tool it depends on is built on its own: it is
-        listed, but not what the tool depends on."""
+        listed, but not what the tool depends on. For linking, omit products
+        that are only copied into the bundle."""
         result = []
         pending = [key]
+        requirements = self.link_requirements if linking else self.requirements
         while pending:
             current = pending.pop()
             if current not in result:
                 result.append(current)
                 if current == key or not self.is_tool(*current):
-                    pending += self.requirements.get(current, [])
+                    pending += requirements.get(current, [])
         return [target for target in self.ordered if target in result]
 
     def is_tool(self, project, ref):
         return project.objects[ref].get('productType') == 'com.apple.product-type.tool'
+
+    def is_dynamic_library(self, project, ref):
+        if WINDOWS or (sys.platform == 'darwin' and not (os.environ.get('GNUSTEP_SYSROOT') or os.environ.get('GNUSTEP_TOOLCHAIN'))):
+            return False
+        key = (project, ref)
+        if key not in self.dynamic_types:
+            kind = project.objects[ref].get('productType')
+            self.dynamic_types[key] = (kind in ('com.apple.product-type.framework', 'com.apple.product-type.library.dynamic')
+                                       and project.settings(ref).get('MACH_O_TYPE') != 'staticlib')
+        return self.dynamic_types[key]
+
+    def is_dynamic_framework(self, project, ref):
+        return self.is_dynamic_library(project, ref) and project.objects[ref].get('productType') in FRAMEWORK_TYPES
 
     def name(self, project, ref):
         settings = project.settings(ref)
@@ -901,7 +939,17 @@ class Build:
             return self.build_dir / (name + '.app') / (name + suffix)
         if kind == 'com.apple.product-type.tool':
             return self.build_dir / (name + suffix)
+        if self.is_dynamic_framework(project, ref):
+            return self.build_dir / (name + '.framework') / name
+        if self.is_dynamic_library(project, ref):
+            return self.build_dir / ('lib' + name + '.so')
         return self.directory(project, ref) / 'Products' / ('lib' + name + '.a')
+
+    def library_binary(self, project, ref):
+        product = self.product_path(project, ref)
+        if self.is_dynamic_framework(project, ref):
+            return product.parent / 'Versions' / 'A' / ('lib' + product.name + '.so')
+        return product
 
     def derived_directory(self, project, ref):
         return self.directory(project, ref) / 'DerivedSources'
@@ -911,13 +959,14 @@ class Build:
         directory = self.directory(project, ref)
         derived = directory / 'DerivedSources'
         if product is None:
-            if (project, ref) not in self.selected_targets and project.objects[ref].get('productType') in LIBRARY_TYPES:
+            if ((project, ref) not in self.selected_targets and project.objects[ref].get('productType') in LIBRARY_TYPES
+                    and not self.is_dynamic_library(project, ref)):
                 product = directory / ('lib' + self.name(project, ref) + '.a')
             elif (project, ref) not in self.selected_targets and self.is_tool(project, ref):
                 product = directory / (self.name(project, ref) + ('.exe' if WINDOWS else ''))
             else:
                 product = self.product_path(project, ref)
-        bundle = product.parent.suffix == '.app'
+        bundle = product.parent.suffix in ('.app', '.framework')
         target_directory = product.parent.parent if bundle else product.parent
         full_name = product.parent.name if bundle else product.name
         resources = Path(full_name) / 'Resources' if bundle else Path('Resources')
@@ -1061,6 +1110,8 @@ class Build:
             namespace.mkdir(parents=True, exist_ok=True)
             generated = {path for path in self.derived_directory(project, ref).rglob('*')
                          if path.suffix in ('.h', '.pch') and path.is_file()}
+            generated.update(path for path in (self.directory(project, ref) / 'SwiftHeader').glob('*.h')
+                             if path.is_file())
             self.generated_headers.setdefault((project, ref), set()).update(generated)
             derived = {path.name: path for path in sorted(generated) if path.suffix == '.h'}
             paths = [path for path in project.paths.values() if path.name not in derived]
@@ -1120,12 +1171,14 @@ class Build:
                       for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase')}
         return flags(frameworks)
 
-    def compile_target(self, project, ref, include):
+    def compile_target(self, project, ref, include, sdk_only=False):
         settings = self.build_settings(project, ref)
         directory = self.directory(project, ref)
         directory.mkdir(parents=True, exist_ok=True)
         common = shlex.split(output(['gnustep-config', '--objc-flags']))
         common = [flag for flag in common if flag != '-DDEBUG']
+        if not WINDOWS and '-fPIC' not in common:
+            common.append('-fPIC')
         common += ['-I' + str(self.derived_directory(project, ref)), '-I' + str(include),
                    '-I' + str(include / self.name(project, ref))]
         for value in words(settings.get('HEADER_SEARCH_PATHS', [])):
@@ -1145,17 +1198,19 @@ class Build:
         common += ['-idirafter', str(compatibility_headers(self.build_dir / 'Compatibility'))]
         common += self.option_flags
         common += ['-O' + str(settings.get('GCC_OPTIMIZATION_LEVEL', '0'))]
-        entries = [(self.file_path(project, ref, fileid, settings), flags)
-                   for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
+        entries = [] if sdk_only else [(self.file_path(project, ref, fileid, settings), flags)
+                                      for fileid, flags in project.files(ref, 'PBXSourcesBuildPhase')]
         sdk_sources = set()
         framework_cflags = []
-        if (project, ref) in self.selected_targets and self.sdk:
+        if self.sdk and (sdk_only or ((project, ref) in self.selected_targets and not self.separate_sdk)):
             framework_cflags, _ = self.sdk_framework_flags((project, ref))
             sdk_sources = {Path(source) for source in self.sdk.SOURCES}
             entries += [(Path(source), {'COMPILER_FLAGS': '-fobjc-arc'}) for source in self.sdk.SOURCES]
-        headers = [p for q in self.projects.values() for p in q.paths.values() if p.suffix in ('.h', '.pch', '.xcconfig') and p.is_file()]
-        headers += [path for target in self.closure((project, ref))
-                    for path in self.generated_headers.get(target, ()) if path.is_file()]
+        headers = []
+        if not sdk_only:
+            headers += [p for q in self.projects.values() for p in q.paths.values() if p.suffix in ('.h', '.pch', '.xcconfig') and p.is_file()]
+            headers += [path for target in self.closure((project, ref))
+                        for path in self.generated_headers.get(target, ()) if path.is_file()]
         headers += [Path(__file__)]
         if self.sdk:
             headers += [Path(p) for p in self.sdk.build_inputs()]
@@ -1253,6 +1308,11 @@ class Build:
             for flag in common:
                 if flag.startswith(('-I', '-D', '-fobjc-runtime=')):
                     command += ['-Xcc', flag]
+            for dependency in self.shared_dependencies((project, ref)):
+                if self.is_dynamic_framework(*dependency):
+                    modules = self.product_path(*dependency).parent / 'Modules'
+                    if any(modules.glob('*.swiftmodule')):
+                        command += ['-I', str(modules)]
             if settings.get('SWIFT_OBJC_BRIDGING_HEADER'):
                 header = project.root / project.expand(settings['SWIFT_OBJC_BRIDGING_HEADER'], ref, settings)
                 command += ['-import-objc-header', str(header)]
@@ -1265,11 +1325,16 @@ class Build:
             if swift_header:
                 swift_header.parent.mkdir(exist_ok=True)
                 command += ['-emit-objc-header', '-emit-objc-header-path', str(swift_header)]
+            module_file = None
+            if self.is_dynamic_framework(project, ref):
+                module_file = directory / 'SwiftModule' / (module_name + '.swiftmodule')
+                module_file.parent.mkdir(exist_ok=True)
+                command += ['-emit-module', '-emit-module-path', str(module_file)]
             command += ['-c', *map(str, swift_sources), '-o', str(obj)]
             self.swift_objects.add(obj)
             objects.append(obj)
             self.commands.append((command, obj, max(newest_header, *(p.stat().st_mtime_ns for p in swift_sources)),
-                                  [], [swift_header] if swift_header else []))
+                                  [], [path for path in (swift_header, module_file) if path]))
         return objects
 
     def compile_one(self, entry):
@@ -1404,7 +1469,313 @@ class Build:
                                      f'(target {p.objects[r]["name"]} in {p.path}, '
                                      f'sourceTree={file.get("sourceTree", "<group>")})')
 
-    def link_tool(self, tool, target_objects, archives, destination):
+    def theme_link_flags(self, include_provider):
+        if not self.theme_package:
+            return []
+        flags = words(output(['pkg-config', '--libs', self.theme_package]))
+        if include_provider:
+            return flags
+        # A theme provider is an application-linked static archive. Keep the
+        # provider and its entry point in the executable, while frameworks
+        # and the SDK adapter can link to its external toolkit libraries.
+        libraries = []
+        provider = False
+        for flag in flags:
+            if flag in ('-Wl,--whole-archive', '-Wl,-all_load'):
+                provider = True
+            elif flag in ('-Wl,--no-whole-archive', '-Wl,-noall_load'):
+                provider = False
+            elif not provider and flag not in ('-Wl,--export-dynamic', '-Wl,-export_dynamic'):
+                libraries.append(flag)
+        return libraries
+
+    def runtime_libraries(self, target, gui=True, external=True, include_provider=True):
+        libs = self.theme_link_flags(include_provider) if gui else []
+        libs += words(output(['gnustep-config', '--gui-libs' if gui else '--base-libs']))
+        folders = [path_in_build_environment(flag[2:]) for flag in libs if flag.startswith('-L')]
+        # CoreFoundation, dispatch and CoreGraphics can be included by
+        # Foundation and AppKit without appearing in the Xcode link phase.
+        if '-ldispatch' not in libs and any((folder / name).exists()
+                                            for folder in folders for name in ('libdispatch.so', 'libdispatch.a')):
+            libs.append('-ldispatch')
+        link_corebase(libs, folders)
+        if gui and '-lopal' not in libs and any((folder / name).exists()
+                                                for folder in folders for name in ('libopal.so', 'libopal.a')):
+            libs.append('-lopal')
+        if self.sdk and gui:
+            libs += self.sdk.link_flags()
+            _, framework_libs = self.sdk_framework_flags(target)
+            libs += framework_libs
+        if external:
+            self.external_libraries(self.closure(target, linking=True), libs)
+        return libs
+
+    def static_dependencies(self, target):
+        """Archives incorporated into this product, stopping at shared libraries."""
+        result = set()
+        pending = list(self.link_requirements.get(target, []))
+        while pending:
+            dependency = pending.pop()
+            if dependency in result or self.is_tool(*dependency) or self.is_dynamic_library(*dependency):
+                continue
+            result.add(dependency)
+            pending.extend(self.link_requirements.get(dependency, []))
+        return [dependency for dependency in self.ordered if dependency in result]
+
+    def shared_dependencies(self, target):
+        return [dependency for dependency in self.closure(target, linking=True)
+                if dependency != target and self.is_dynamic_library(*dependency)]
+
+    def relative_rpaths(self, origins, directories):
+        paths = []
+        for origin in origins:
+            for directory in directories:
+                relative = os.path.relpath(directory, origin)
+                value = '$ORIGIN' if relative == '.' else '$ORIGIN/' + relative
+                if value not in paths:
+                    paths.append(value)
+        return ['-Wl,-rpath,' + path for path in paths]
+
+    def link_inputs(self, target, target_objects, products, executable, application=False):
+        static = self.static_dependencies(target)
+        archives = [products[dependency] for dependency in static if dependency in products]
+        shared = [products[dependency] for dependency in self.shared_dependencies(target)]
+        if self.sdk_library:
+            shared.append(self.sdk_library)
+        # Swift's autolink entries have to reach the Swift driver directly,
+        # including those from static library targets.
+        objects = list(target_objects[target])
+        objects.extend(sorted({obj for dependency in static for obj in target_objects[dependency]
+                               if obj in self.swift_objects and obj not in objects}))
+        flags = ['-Wl,--whole-archive', *map(str, archives), '-Wl,--no-whole-archive'] if archives else []
+        if shared:
+            flags += ['-Wl,--no-as-needed', *map(str, shared), '-Wl,--as-needed']
+        directories = [library.parent for library in shared]
+        if application:
+            directories += [products[dependency].parent for dependency in self.closure(target)
+                            if dependency != target and self.is_dynamic_library(*dependency) and products[dependency] not in shared]
+        if directories:
+            origins = [executable.parent]
+            if self.is_dynamic_framework(*target):
+                origins.append(self.product_path(*target).parent)
+            if application:
+                # The executable can move with the app, including frameworks
+                # and libraries stored in its Frameworks directory.
+                directories = [executable.parent / 'Frameworks' / directory.relative_to(self.build_dir)
+                               for directory in directories] + directories
+            flags += self.relative_rpaths(origins, directories)
+        return objects, flags, archives + shared
+
+    def native_link(self, executable, objects, flags, libs, inputs, shared=False, extra_inputs=()):
+        swift = any(obj in self.swift_objects for obj in objects)
+        if swift:
+            swiftc = os.environ.get('SWIFTC') or shutil.which('swiftc')
+            command = [swiftc, *(['-emit-library'] if shared else []), *map(str, objects), '-o', str(executable)]
+            for flag in [*flags, *libs, '-lstdc++']:
+                command += ['-Xclang-linker', flag]
+        else:
+            command = [os.environ.get('CXX', 'clang++'), *(['-shared'] if shared else []), *map(str, objects),
+                       *flags, '-o', str(executable), *libs]
+        signature = self.build_dir / 'LinkCommands' / (hashlib.sha256(str(executable).encode()).hexdigest() + '.command')
+        key = shlex.join(command)
+        if (not executable.exists() or not signature.exists() or signature.read_text() != key
+                or any(path.stat().st_mtime_ns > executable.stat().st_mtime_ns
+                       for path in [*objects, *inputs, *extra_inputs])):
+            executable.parent.mkdir(parents=True, exist_ok=True)
+            signature.unlink(missing_ok=True)
+            subprocess.run(command, check=True)
+            signature.parent.mkdir(parents=True, exist_ok=True)
+            signature.write_text(key)
+
+    def setup_framework(self, project, ref):
+        product = self.product_path(project, ref)
+        framework = product.parent
+        version = self.library_binary(project, ref).parent
+        version.mkdir(parents=True, exist_ok=True)
+        for folder in ('Headers', 'Modules', 'Resources'):
+            path = version / folder
+            if path.exists():
+                shutil.rmtree(path)
+            path.mkdir()
+        links = [(framework / 'Versions' / 'Current', 'A'),
+                 (version / product.name, self.library_binary(project, ref).name)]
+        for name in (product.name, self.library_binary(project, ref).name, 'Headers', 'Modules', 'Resources'):
+            links.append((framework / name, 'Versions/Current/' + name))
+        for path, target in links:
+            if path.is_symlink() and os.readlink(path) == target:
+                continue
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+            path.symlink_to(target)
+
+    def install_framework_headers(self, project, ref):
+        framework = self.product_path(project, ref).parent
+        headers = framework / 'Headers'
+        namespace = self.build_dir / 'Headers' / self.name(project, ref)
+        for fileid, settings in project.files(ref, 'PBXHeadersBuildPhase'):
+            if 'Public' not in settings.get('ATTRIBUTES', []):
+                continue
+            path = self.file_path(project, ref, fileid)
+            if (namespace / path.name).is_file():
+                path = namespace / path.name
+            if path.is_file():
+                shutil.copy2(path, headers / path.name)
+        module = self.module_name(project, ref)
+        umbrella = namespace / (module + '.h')
+        if umbrella.is_file() and not (headers / umbrella.name).exists():
+            shutil.copy2(umbrella, headers / umbrella.name)
+        for path in (self.directory(project, ref) / 'SwiftHeader').glob('*.h'):
+            shutil.copy2(path, headers / path.name)
+        for path in (self.directory(project, ref) / 'SwiftModule').glob('*'):
+            if path.is_file():
+                shutil.copy2(path, framework / 'Modules' / path.name)
+        public = sorted(headers.glob('*.h'))
+        if public:
+            if (headers / (module + '.h')).is_file():
+                lines = [f'  umbrella header "{module}.h"', '  export *', '  module * { export * }']
+            else:
+                lines = [f'  header "{path.name}"' for path in public] + ['  export *']
+            (framework / 'Modules' / 'module.modulemap').write_text(
+                'framework module ' + module + ' {\n' + '\n'.join(lines) + '\n}\n')
+
+    def framework_registration(self, project, ref, objects):
+        """GNUstep's NSFramework_ class associates Objective-C classes with their bundle."""
+        classes = set()
+        nm = os.environ.get('NM', 'nm')
+        for start in range(0, len(objects), 64):
+            symbols = output([nm, '-P', '-g', '--defined-only', *objects[start:start + 64]])
+            for line in symbols.splitlines():
+                match = re.match(r'(?:\._OBJC_CLASS_|__objc_class_name_)([A-Za-z0-9_.$]+)\s', line)
+                if match:
+                    classes.add(match[1])
+        if not classes:
+            return None
+        name = self.name(project, ref).replace('_', '__').replace('-', '_0').replace('+', '_1')
+        marker = 'NSFramework_' + name
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', marker):
+            raise ValueError(f'Cannot register Objective-C classes for framework {self.name(project, ref)}')
+        directory = self.directory(project, ref)
+        source = directory / (marker + '.m')
+        obj = directory / (marker + '.o')
+        names = ', '.join('@"' + value + '"' for value in sorted(classes))
+        contents = ('#import <Foundation/Foundation.h>\n'
+                    f'@interface {marker} : NSObject\n@end\n@implementation {marker}\n'
+                    '+ (NSString *)frameworkVersion { return @"A"; }\n'
+                    f'static NSString *allClasses[] = {{{names}, NULL}};\n'
+                    '+ (NSString *const *)frameworkClasses { return allClasses; }\n@end\n')
+        if not source.exists() or source.read_text() != contents:
+            source.write_text(contents)
+        command = [os.environ.get('CC', 'clang'), *words(output(['gnustep-config', '--objc-flags'])),
+                   '-fPIC', '-fno-objc-arc', '-c', str(source), '-o', str(obj)]
+        self.compile_one((command, obj, source.stat().st_mtime_ns, [], []))
+        return obj
+
+    def prepare_framework_resources(self, project, ref):
+        resources = self.product_path(project, ref).parent / 'Resources'
+        self.resources(project, ref, resources)
+        if self.sdk:
+            self.sdk.prepare_resources(resources)
+        info = self.bundle_info(project, ref)
+        name = self.name(project, ref)
+        info.update(CFBundleExecutable=name, NSExecutable=name, CFBundlePackageType='FMWK')
+        (resources / 'Info-gnustep.plist').write_bytes(plistlib.dumps(info))
+
+    def link_shared_library(self, project, ref, target_objects, products):
+        target = (project, ref)
+        executable = self.library_binary(project, ref)
+        product = self.product_path(project, ref)
+        framework = self.is_dynamic_framework(project, ref)
+        resources_first = self.resources_before_link(project, ref)
+        if framework:
+            self.install_framework_headers(project, ref)
+            if resources_first:
+                self.prepare_framework_resources(project, ref)
+        if resources_first:
+            self.run_shell_phases(project, ref, 'after_resources', product)
+        objects, flags, inputs = self.link_inputs(target, target_objects, products, executable)
+        if framework:
+            members = list(objects)
+            for dependency in self.static_dependencies(target):
+                members.extend(obj for obj in target_objects[dependency] if obj not in members)
+            registration = self.framework_registration(project, ref, members)
+            if registration:
+                objects.append(registration)
+        # A framework's own definitions are bound within its shared library,
+        # including data symbols whose names another framework also uses.
+        flags += ['-Wl,-soname,' + executable.name, '-Wl,-Bsymbolic']
+        self.native_link(executable, objects, flags, self.runtime_libraries(target, include_provider=False), inputs, shared=True)
+        products[target] = executable
+        self.run_shell_phases(project, ref, 'after_link', product)
+        if not resources_first:
+            if framework:
+                self.prepare_framework_resources(project, ref)
+            self.run_shell_phases(project, ref, 'after_resources', product)
+
+    def build_sdk_library(self, pool, include):
+        if not self.separate_sdk or not self.sdk.SOURCES:
+            return
+        start = len(self.commands)
+        objects = self.compile_target(*self.selected, include, sdk_only=True)
+        self.compile_commands(pool, self.commands[start:])
+        executable = self.build_dir / 'libProjectCenterSDK.so'
+        self.native_link(executable, objects, ['-Wl,-soname,' + executable.name],
+                         self.runtime_libraries(self.selected, external=False, include_provider=False), [], shared=True)
+        self.sdk_library = executable
+
+    def embed_shared_libraries(self, target, products, destination):
+        dependencies = {dependency for dependency in self.closure(target)
+                        if dependency != target and self.is_dynamic_library(*dependency)}
+        for tool in self.closure(target):
+            if self.is_tool(*tool):
+                dependencies.update(dependency for dependency in self.closure(tool)
+                                    if self.is_dynamic_library(*dependency))
+        libraries = [products[dependency] for dependency in self.ordered if dependency in dependencies]
+        if self.sdk_library:
+            libraries.append(self.sdk_library)
+        sources = [self.build_dir / library.relative_to(self.build_dir).parts[0] for library in libraries]
+        names = {source.name for source in sources}
+        manifest = self.directory(*target) / 'embedded-frameworks.json'
+        private = destination.with_name('PrivateFrameworks')
+
+        def remove(path):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+
+        if manifest.is_file():
+            for name in set(json.loads(manifest.read_text())) - names:
+                if name not in ('', '.', '..') and Path(name).name == name:
+                    remove(destination / name)
+                    alias = private / name
+                    if not private.is_symlink() and alias.is_symlink() and os.readlink(alias) == '../Frameworks/' + name:
+                        alias.unlink()
+        if not sources:
+            manifest.unlink(missing_ok=True)
+            return
+        destination.mkdir(parents=True, exist_ok=True)
+        # NSBundle on GNUstep calls this directory PrivateFrameworks. Keep
+        # the conventional Frameworks layout used by Xcode build products too.
+        if not private.exists() and not private.is_symlink():
+            private.symlink_to(destination.name, target_is_directory=True)
+        for source in sources:
+            dest = destination / source.name
+            remove(dest)
+            if source.is_dir():
+                shutil.copytree(source, dest, symlinks=True)
+            else:
+                shutil.copy2(source, dest)
+            if private.is_dir() and not private.is_symlink():
+                alias = private / source.name
+                if not alias.exists() and not alias.is_symlink():
+                    alias.symlink_to('../Frameworks/' + source.name)
+        temporary = manifest.with_suffix('.tmp')
+        temporary.write_text(json.dumps(sorted(names)))
+        temporary.replace(manifest)
+
+    def link_tool(self, tool, target_objects, products, destination):
         """Links a command-line tool that a target depends on, as Sparkle's
         Autoupdate, and puts it in the application bundle beside the
         application's executable, where NSBundle finds an auxiliary
@@ -1415,22 +1786,9 @@ class Build:
         resources_first = self.resources_before_link(project, ref)
         if resources_first:
             self.run_shell_phases(project, ref, 'after_resources', executable)
-        objects = target_objects[tool]
-        tool_archives = [archives[target] for target in self.closure(tool) if target in archives]
-        archive_flags = ['-Wl,--whole-archive', *map(str, tool_archives), '-Wl,--no-whole-archive'] if tool_archives else []
-        libs = words(output(['gnustep-config', '--base-libs']))
-        folders = [path_in_build_environment(flag[2:]) for flag in libs if flag.startswith('-L')]
-        if '-ldispatch' not in libs and any((folder / lib).exists() for folder in folders for lib in ('libdispatch.so', 'libdispatch.a')):
-            libs.append('-ldispatch')
-        link_corebase(libs, folders)
-        self.external_libraries(self.closure(tool), libs)
-        command = [os.environ.get('CXX', 'clang++'), *map(str, objects), *archive_flags, '-o', str(executable), *libs]
-        signature = executable.with_suffix('.link-command')
-        key = shlex.join(command)
-        inputs = [*objects, *tool_archives]
-        if not executable.exists() or not signature.exists() or signature.read_text() != key or any(p.stat().st_mtime_ns > executable.stat().st_mtime_ns for p in inputs):
-            subprocess.run(command, check=True)
-            signature.write_text(key)
+        objects, flags, inputs = self.link_inputs(tool, target_objects, products, executable, application=True)
+        libs = self.runtime_libraries(tool, gui=self.separate_sdk or bool(self.theme_package and self.shared_dependencies(tool)))
+        self.native_link(executable, objects, flags, libs, inputs)
         self.run_shell_phases(project, ref, 'after_link', executable)
         if not resources_first:
             self.run_shell_phases(project, ref, 'after_resources', executable)
@@ -1456,7 +1814,10 @@ class Build:
         list(pool.map(self.compile_one, swift))
         list(pool.map(self.compile_one, [entry for entry in commands if entry not in swift]))
 
-    def archive_dependency(self, project, ref, target_objects, archives):
+    def build_library(self, project, ref, target_objects, products):
+        if self.is_dynamic_library(project, ref):
+            self.link_shared_library(project, ref, target_objects, products)
+            return
         if self.is_tool(project, ref):
             return
         members = [obj for obj in target_objects[project, ref] if obj not in self.swift_objects]
@@ -1464,11 +1825,13 @@ class Build:
             return
         archive = self.directory(project, ref) / ('lib' + self.name(project, ref) + '.a')
         self.archive_objects(archive, members)
-        archives[project, ref] = archive
+        products[project, ref] = archive
 
-    def finish_target(self, project, ref, target_objects, archives, resources=None):
+    def finish_target(self, project, ref, target_objects, products, resources=None):
         kind = project.objects[ref].get('productType')
-        if kind in LIBRARY_TYPES:
+        if self.is_dynamic_library(project, ref):
+            print(self.product_path(project, ref), flush=True)
+        elif kind in LIBRARY_TYPES:
             archive = self.product_path(project, ref)
             self.archive_objects(archive, target_objects[project, ref])
             self.run_shell_phases(project, ref, 'after_link', archive)
@@ -1476,18 +1839,31 @@ class Build:
                 self.run_shell_phases(project, ref, 'after_resources', archive)
             print(archive, flush=True)
         elif kind in ('com.apple.product-type.application', 'com.apple.product-type.tool'):
-            self.link_product(project, ref, target_objects, archives, resources)
+            self.link_product(project, ref, target_objects, products, resources)
         else:
             raise ValueError(f'{project.objects[ref]["name"]}: unsupported build product {kind}')
 
     def build(self):
+        sonames = {}
+        for project, ref in self.ordered:
+            if self.is_dynamic_library(project, ref):
+                soname = self.library_binary(project, ref).name
+                if soname in sonames:
+                    other, other_ref = sonames[soname]
+                    raise ValueError(f'Two shared libraries produce {soname}: {other.path}: '
+                                     f'{other.objects[other_ref]["name"]}, {project.path}: {project.objects[ref]["name"]}')
+                sonames[soname] = (project, ref)
+        for project, ref in sonames.values():
+            if self.is_dynamic_framework(project, ref):
+                self.setup_framework(project, ref)
         include = self.prepare_headers()
         target_objects = {}
-        archives = {}
+        products = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(os.environ.get('JOBS', '4')))) as pool:
-            if any(any(self.shell_phases(p, r)) for p, r in self.ordered):
-                # With scripts, complete each dependency before starting the
-                # target that uses its generated files or executable.
+            self.build_sdk_library(pool, include)
+            if sonames or any(any(self.shell_phases(p, r)) for p, r in self.ordered):
+                # Complete dependencies first so a target can link to their
+                # products and import their generated headers and modules.
                 for project, ref in self.ordered:
                     kind = project.objects[ref].get('productType')
                     resources = None
@@ -1500,25 +1876,27 @@ class Build:
                     target_objects[project, ref] = self.compile_target(project, ref, include)
                     self.compile_commands(pool, self.commands[start:])
                     self.run_shell_phases(project, ref, 'before_link')
-                    if kind in LIBRARY_TYPES and self.resources_before_link(project, ref):
+                    if (kind in LIBRARY_TYPES and not self.is_dynamic_library(project, ref)
+                            and self.resources_before_link(project, ref)):
                         self.run_shell_phases(project, ref, 'after_resources')
-                    self.archive_dependency(project, ref, target_objects, archives)
+                    self.build_library(project, ref, target_objects, products)
                     if (project, ref) in self.selected_targets:
-                        self.finish_target(project, ref, target_objects, archives, resources)
+                        self.finish_target(project, ref, target_objects, products, resources)
                     elif self.is_tool(project, ref):
-                        self.link_tool((project, ref), target_objects, archives, None)
-                    else:
-                        self.run_shell_phases(project, ref, 'after_link', archives.get((project, ref)))
-                        self.run_shell_phases(project, ref, 'after_resources', archives.get((project, ref)))
-                    if any(self.shell_phases(project, ref)):
+                        self.link_tool((project, ref), target_objects, products, None)
+                    elif not self.is_dynamic_library(project, ref):
+                        self.run_shell_phases(project, ref, 'after_link', products.get((project, ref)))
+                        self.run_shell_phases(project, ref, 'after_resources', products.get((project, ref)))
+                    if self.is_dynamic_framework(project, ref) or any(self.shell_phases(project, ref)):
                         include = self.prepare_headers()
             else:
+                start = len(self.commands)
                 target_objects = {(p, r): self.compile_target(p, r, include) for p, r in self.ordered}
-                self.compile_commands(pool, self.commands)
+                self.compile_commands(pool, self.commands[start:])
                 for project, ref in self.ordered:
-                    self.archive_dependency(project, ref, target_objects, archives)
+                    self.build_library(project, ref, target_objects, products)
                 for project, ref in self.selected_targets:
-                    self.finish_target(project, ref, target_objects, archives)
+                    self.finish_target(project, ref, target_objects, products)
 
     def reset_resource_directory(self, executable):
         resources = executable.parent / 'Resources' if executable.parent.suffix == '.app' else self.build_dir / 'Resources'
@@ -1527,13 +1905,8 @@ class Build:
         resources.mkdir(parents=True)
         return resources
 
-    def prepare_product_resources(self, project, ref, resources, app_targets):
+    def bundle_info(self, project, ref):
         settings = project.settings(ref)
-        for p, r in app_targets:
-            self.resources(p, r, resources)
-        if self.sdk:
-            self.sdk.prepare_resources(resources)
-        icon = self.app_icon(project, ref, settings, resources)
         info = read_plist(project.root / project.expand(settings['INFOPLIST_FILE'], ref, settings)) if settings.get('INFOPLIST_FILE') else {}
         name = self.name(project, ref)
         settings = dict(settings, PRODUCT_NAME=name, EXECUTABLE_NAME=name)
@@ -1546,7 +1919,18 @@ class Build:
                 return [expand_info(v) for v in value]
             return value
         info.update({key[len('INFOPLIST_KEY_'):]: value for key, value in settings.items() if key.startswith('INFOPLIST_KEY_')})
-        info = expand_info(info)
+        if settings.get('PRODUCT_BUNDLE_IDENTIFIER'):
+            info.setdefault('CFBundleIdentifier', settings['PRODUCT_BUNDLE_IDENTIFIER'])
+        return expand_info(info)
+
+    def prepare_product_resources(self, project, ref, resources, app_targets):
+        for p, r in app_targets:
+            self.resources(p, r, resources)
+        if self.sdk:
+            self.sdk.prepare_resources(resources)
+        icon = self.app_icon(project, ref, project.settings(ref), resources)
+        info = self.bundle_info(project, ref)
+        name = self.name(project, ref)
         info.update(CFBundleExecutable=name, NSExecutable=name, NSPrincipalClass=info.get('NSPrincipalClass', 'NSApplication'))
         if icon and not info.get('NSIcon'):
             # GNUstep's application icon. A CFBundleIconFile that names
@@ -1567,62 +1951,31 @@ class Build:
                 document.pop('NSDocumentClass', None)
         (resources / 'Info-gnustep.plist').write_bytes(plistlib.dumps(info))
 
-    def link_product(self, project, ref, target_objects, archives, resources=None):
+    def link_product(self, project, ref, target_objects, products, resources=None):
         executable = self.product_path(project, ref)
         executable.parent.mkdir(parents=True, exist_ok=True)
         if resources is None:
             resources = self.reset_resource_directory(executable)
         product = (project, ref)
         app_targets = self.closure(product)
-        name = self.name(project, ref)
         resources_first = not any(self.shell_phases(project, ref)) or self.resources_before_link(project, ref)
         if resources_first:
             self.prepare_product_resources(project, ref, resources, app_targets)
             self.run_shell_phases(project, ref, 'after_resources', executable)
-        libs = words(output(['pkg-config', '--libs', self.theme_package])) if self.theme_package else []
-        libs += words(output(['gnustep-config', '--gui-libs']))
-        # Cocoa code calls GCD (dispatch_once, dispatch_async) without
-        # linking anything, as libSystem holds it. gnustep-config doesn't
-        # list libdispatch, so link it wherever GNUstep's libraries have it.
-        folders = [path_in_build_environment(flag[2:]) for flag in libs if flag.startswith('-L')]
-        if '-ldispatch' not in libs and any((folder / name).exists() for folder in folders for name in ('libdispatch.so', 'libdispatch.a')):
-            libs.append('-ldispatch')
-        link_corebase(libs, folders)
-        # AppKit links CoreGraphics on macOS, and GNUstep's AppKit.h brings in
-        # Opal's headers where it is installed, so CGRectZero and the like
-        # need libopal even when the target doesn't list CoreGraphics.
-        if '-lopal' not in libs and any((folder / name).exists() for folder in folders for name in ('libopal.so', 'libopal.a')):
-            libs.append('-lopal')
-        if self.sdk:
-            libs += self.sdk.link_flags()
-            _, framework_libs = self.sdk_framework_flags(product)
-            libs += framework_libs
-        self.external_libraries(app_targets, libs)
         tools = [target for target in app_targets if target != product and self.is_tool(*target)]
         for tool in tools:
-            self.link_tool(tool, target_objects, archives, executable.parent)
-        archives = [archives[target] for target in app_targets if target != product and target in archives]
-        objects = list(target_objects[product])
-        swift_inputs = {obj for target in app_targets for obj in target_objects[target] if obj in self.swift_objects}
-        objects += sorted(swift_inputs.difference(objects))
-        archive_flags = ['-Wl,--whole-archive', *map(str, archives), '-Wl,--no-whole-archive'] if archives else []
-        if swift_inputs:
-            swiftc = os.environ.get('SWIFTC') or shutil.which('swiftc')
-            command = [swiftc, *map(str, objects), '-o', str(executable)]
-            for flag in [*archive_flags, *libs, '-lstdc++']:
-                command += ['-Xclang-linker', flag]
-        else:
-            command = [os.environ.get('CXX', 'clang++'), *map(str, objects),
-                       *archive_flags, '-o', str(executable), *libs]
-        signature = self.build_dir / (name + '.link-command')
-        inputs = [*objects, *archives]
+            self.link_tool(tool, target_objects, products, executable.parent)
+        application = executable.parent.suffix == '.app'
+        if application:
+            self.embed_shared_libraries(product, products, executable.parent / 'Frameworks')
+        objects, flags, inputs = self.link_inputs(product, target_objects, products, executable, application=application)
+        if application and any(self.is_dynamic_library(*dependency) for dependency in app_targets if dependency != product):
+            flags.append('-Wl,--export-dynamic')
+        extra_inputs = []
         if self.theme_package:
-            inputs += [path_in_build_environment(p)
-                       for p in words(output(['pkg-config', '--variable=archives', self.theme_package]))]
-        key = shlex.join(command)
-        if not executable.exists() or not signature.exists() or signature.read_text() != key or any(p.stat().st_mtime_ns > executable.stat().st_mtime_ns for p in inputs):
-            subprocess.run(command, check=True)
-            signature.write_text(key)
+            extra_inputs = [path_in_build_environment(p)
+                            for p in words(output(['pkg-config', '--variable=archives', self.theme_package]))]
+        self.native_link(executable, objects, flags, self.runtime_libraries(product), inputs, extra_inputs=extra_inputs)
         self.run_shell_phases(project, ref, 'after_link', executable)
         if not resources_first:
             self.prepare_product_resources(project, ref, resources, app_targets)
@@ -1654,6 +2007,12 @@ def main():
             if args.action == 'clean':
                 for p, r in build.ordered:
                     shutil.rmtree(build.directory(p, r), ignore_errors=True)
+                    if build.is_dynamic_framework(p, r):
+                        shutil.rmtree(build.product_path(p, r).parent, ignore_errors=True)
+                    elif build.is_dynamic_library(p, r):
+                        build.product_path(p, r).unlink(missing_ok=True)
+                if build.separate_sdk:
+                    (build.build_dir / 'libProjectCenterSDK.so').unlink(missing_ok=True)
                 for project, ref in build.selected_targets:
                     product = build.product_path(project, ref)
                     if product.parent.suffix == '.app':
