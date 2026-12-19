@@ -609,6 +609,24 @@ class Project:
             value = expanded
         return value
 
+    def flags(self, value, ref, settings, seen=()):
+        """The compiler flags of a build setting, with the settings they name put in."""
+        result = []
+        for word in words(value):
+            # Split first, so a path with spaces stays one argument. A word that
+            # only names another setting stands for all of that setting's flags.
+            reference = re.fullmatch(r'\$(?:\(([^():]+)\)|\{([^{}:]+)\})', word)
+            name = reference and (reference[1] or reference[2])
+            if name in settings:
+                if name not in seen:
+                    result += self.flags(settings[name], ref, settings, (*seen, name))
+                continue
+            expanded = self.expand(word, ref, settings)
+            # As in Xcode, a setting that doesn't exist is empty.
+            if not (reference and expanded == word):
+                result.append(expanded)
+        return result
+
     def files(self, ref, kind):
         for phaseid in self.objects[ref].get('buildPhases', []):
             phase = self.objects[phaseid]
@@ -1243,6 +1261,16 @@ class Build:
             return [], []
         return flags(self.frameworks_for_targets(self.closure(target)))
 
+    @staticmethod
+    def subfolders(path):
+        """All folders in path, for a recursive search path."""
+        result = []
+        for parent, names, _ in os.walk(path):
+            names[:] = sorted(name for name in names if not name.startswith('.')
+                              and not name.endswith(('.lproj', '.xcassets', '.framework')))
+            result += [os.path.join(parent, name) for name in names]
+        return result
+
     def compile_target(self, project, ref, include, sdk_only=False):
         settings = self.build_settings(project, ref)
         directory = self.directory(project, ref)
@@ -1253,10 +1281,20 @@ class Build:
             common.append('-fPIC')
         common += ['-I' + str(self.derived_directory(project, ref)), '-I' + str(include),
                    '-I' + str(include / self.name(project, ref))]
-        for value in words(settings.get('HEADER_SEARCH_PATHS', [])):
-            path = project.root / project.expand(value, ref, settings)
-            if path.exists():
-                common += ['-I' + str(path)]
+        for key, flag in (('HEADER_SEARCH_PATHS', '-I'), ('SYSTEM_HEADER_SEARCH_PATHS', '-isystem')):
+            values = words(settings.get(key, []))
+            # A list's entry can be quoted, too: Xcode does so for a path with spaces.
+            values = [word for value in values
+                      for word in (shlex.split(value) if value.startswith('"') else [value])]
+            for value in values:
+                value = project.expand(value, ref, settings)
+                # As in Xcode, dir/** is the folder and all folders in it.
+                recursive = value.endswith('/**')
+                path = project.root / (value[:-3] if recursive else value)
+                if path.exists():
+                    common += [flag + str(path)]
+                    if recursive:
+                        common += [flag + folder for folder in self.subfolders(path)]
         for value in words(settings.get('GCC_PREPROCESSOR_DEFINITIONS', [])):
             # As Xcode does: a setting that names others is split after
             # they are put in, as in $(GCC_PREPROCESSOR_DEFINITIONS_COMMON).
@@ -1309,12 +1347,12 @@ class Build:
                     raise ValueError(f'Per-file Swift compiler flags are unsupported: {source}')
                 swift_sources.append(source)
                 continue
-            if source.suffix not in ('.m', '.mm', '.c', '.cc', '.cpp'):
+            if source.suffix not in ('.m', '.mm', '.c', '.cc', '.cpp', '.cxx', '.c++'):
                 raise ValueError(f'Unsupported source language: {source}')
             if not source.is_file():
                 raise FileNotFoundError(source)
             obj = directory / (hashlib.sha256(str(source).encode()).hexdigest()[:12] + '-' + source.name + '.o')
-            cpp = source.suffix in ('.mm', '.cc', '.cpp')
+            cpp = source.suffix in ('.mm', '.cc', '.cpp', '.cxx', '.c++')
             compiler = os.environ.get('CXX', 'clang++') if cpp else os.environ.get('CC', 'clang')
             # Prefer the native framework headers in the adapters themselves.
             # WebKitGTK's webkit/webkit.h and the SDK's WebKit/WebKit.h collide
@@ -1327,13 +1365,14 @@ class Build:
                 command += ['-std=' + settings.get('CLANG_CXX_LANGUAGE_STANDARD', 'gnu++17')]
             if source.suffix in ('.m', '.mm'):
                 command += ['-fobjc-arc' if settings.get('CLANG_ENABLE_OBJC_ARC') == 'YES' else '-fno-objc-arc']
-                prefix = settings.get('GCC_PREFIX_HEADER')
-                if prefix:
-                    command += ['-include', str(project.root / project.expand(prefix, ref, settings))]
+            # Xcode includes the prefix header in C and C++ sources, too.
+            prefix = settings.get('GCC_PREFIX_HEADER')
+            if prefix:
+                command += ['-include', str(project.root / project.expand(prefix, ref, settings))]
             # As Xcode does: warning flags, then other flags, then the file's own.
-            xcode_flags = (words(settings.get('WARNING_CFLAGS', ''))
-                           + words(settings.get('OTHER_CFLAGS', ''))
-                           + words(file_settings.get('COMPILER_FLAGS', '')))
+            xcode_flags = [flag for value in (settings.get('WARNING_CFLAGS'), settings.get('OTHER_CFLAGS'),
+                                              file_settings.get('COMPILER_FLAGS'))
+                           for flag in project.flags(value, ref, settings)]
             # Apple Clang's explicit opt-out is unknown to upstream Clang.
             command += [flag for flag in xcode_flags if flag != '-fno-bounds-safety']
             command += ['-c', str(source), '-o', str(obj)]

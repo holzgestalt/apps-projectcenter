@@ -582,10 +582,11 @@ build script, or `GNUstep/ProjectCenter.plist`.
 
 The compiler reads source/resource/header membership, target and referenced
 subproject dependencies, project/target settings and xcconfig includes, prefix
-headers and per-file ARC overrides. It builds C, C++ and Objective-C sources
-against the installed GNUstep SDK. Products and compiler caches live under
-`build/ProjectCenter/<configuration>` beside the `.xcodeproj`. Clean removes only
-the chosen configuration's products. Source project metadata is never rewritten.
+headers, header search paths (recursive `/**` and system ones, too) and per-file
+ARC overrides. As in Xcode, the prefix header is included in C and C++ sources as
+well. It builds C, C++ and Objective-C sources against the installed GNUstep SDK.
+Products and compiler caches live under `build/ProjectCenter/<configuration>`
+beside the `.xcodeproj`. Clean removes only the chosen configuration's products. Source project metadata is never rewritten.
 
 On ELF platforms, dynamic framework targets produce shared libraries in
 versioned `<Name>.framework` bundles with public headers, modules and resources.
