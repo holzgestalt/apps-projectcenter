@@ -39,6 +39,7 @@
 #import <ProjectCenter/PCProjectInspector.h>
 #import "PCNavigators.h"
 #import "PCFileInspector.h"
+#import "PCContainerView.h"
 #import "PCInterfaceEditor.h"
 #import "PCXcodeProject.h"
 #import "PCXcodeProjectEditor.h"
@@ -166,13 +167,10 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 
 - (void)_createCustomView
 {
-  customView = [[NSBox alloc] initWithFrame:NSMakeRect(-1,-1,562,252)];
-  [customView setTitlePosition:NSNoTitle];
-  [customView setTransparent:YES];
-  [customView setContentViewMargins:NSMakeSize(0.0,0.0)];
+  customView = [[PCContainerView alloc] initWithFrame:NSMakeRect(0,0,562,252)];
   [customView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
 
-  // Editor in the Box
+  // The editor, or the project editor in its place
   [customView setContentView:[[project projectEditor] componentView]];
 
   /* Editor above, build/run output below. The bottom area joins the split
@@ -190,10 +188,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   [contentSplit addSubview:editorArea];
   RELEASE(editorArea);
 
-  bottomView = [[NSBox alloc] initWithFrame:NSMakeRect(0,0,562,220)];
-  [bottomView setTitlePosition:NSNoTitle];
-  [bottomView setTransparent:YES];
-  [bottomView setContentViewMargins:NSMakeSize(0.0,0.0)];
+  bottomView = [[PCContainerView alloc] initWithFrame:NSMakeRect(0,0,562,220)];
   bottomHeight = 220;
 
   [h_split addSubview:contentSplit];

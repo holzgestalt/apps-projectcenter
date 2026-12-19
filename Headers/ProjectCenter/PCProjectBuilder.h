@@ -90,7 +90,7 @@ typedef enum _ErrorLevel {
 
   // Component view
   BOOL            _isCVLoaded;
-  NSBox           *componentView;
+  NSView          *componentView;
   PCButton        *buildButton;
   PCButton        *cleanButton;
   PCButton        *optionsButton;

@@ -111,6 +111,7 @@ ProjectCenter_OBJC_FILES = \
   PCProjectLoadedFilesPanel.m \
   \
   PCButton.m \
+  PCContainerView.m \
   PCFileNameField.m \
   PCFileNameIcon.m \
   \

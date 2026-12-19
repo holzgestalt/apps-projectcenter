@@ -35,6 +35,7 @@
 @class PCProjectLoadedFiles;
 @class PCButton;
 @class PCFileInspector;
+@class PCContainerView;
 
 @interface PCProjectWindow : NSObject <NSSplitViewDelegate>
 {
@@ -58,7 +59,7 @@
   NSSplitView *h_split;
   NSSplitView *v_split;
 
-  NSBox       *customView;
+  PCContainerView *customView;
   NSView      *editorArea;       // the editor tabs above customView
   NSVisualEffectView *navigatorArea; // sidebar: tab selector above the navigators
   NSSegmentedControl *navigatorSelector;
@@ -72,7 +73,7 @@
   NSView      *fileInspectorArea;
   BOOL         showsFileInspector;
   NSSplitView *contentSplit;   // editor above the collapsible bottom area
-  NSBox       *bottomView;     // build or run output
+  PCContainerView *bottomView; // build or run output
   CGFloat     bottomHeight;
   NSResponder *firstResponder;
 

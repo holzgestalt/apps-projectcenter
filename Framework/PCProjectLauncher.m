@@ -73,11 +73,8 @@ enum {
   NSString           *string;
   NSAttributedString *attributedString;
 
-  componentView = [[NSBox alloc] initWithFrame:NSMakeRect(8,-1,464,322)];
-  [componentView setTitlePosition:NSNoTitle];
-  [componentView setTransparent:YES];
+  componentView = [[NSView alloc] initWithFrame:NSMakeRect(0,0,464,322)];
   [componentView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-  [componentView setContentViewMargins: NSMakeSize(0.0,0.0)];
 
   /*
    * Top buttons

@@ -36,6 +36,7 @@
 #import <ProjectCenter/PCProjectLoadedFiles.h>
 
 #import <ProjectCenter/PCLogController.h>
+#import "PCContainerView.h"
 
 #define PCHistoryBarHeight 26.0
 #define PCHistoryButtonWidth 32.0
@@ -54,11 +55,8 @@
   NSTextView *textView;
 
   frame = NSMakeRect(0,0,562,248);
-  _componentView = [[NSBox alloc] initWithFrame:frame];
-  [_componentView setTitlePosition:NSNoTitle];
-  [_componentView setTransparent:YES];
+  _componentView = [[PCContainerView alloc] initWithFrame:frame];
   [_componentView setAutoresizingMask:NSViewWidthSizable|NSViewHeightSizable];
-  [_componentView setContentViewMargins:NSMakeSize(0.0,0.0)];
 
   frame = NSMakeRect (0, 0, 562, 40);
   _scrollView = [[NSScrollView alloc] initWithFrame:frame];
@@ -87,8 +85,6 @@
 
   [_componentView setContentView:_scrollView];
   //  RELEASE(_scrollView);
-
-  [_componentView sizeToFit];
 }
 
 @end

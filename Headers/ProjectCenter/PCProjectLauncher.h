@@ -37,7 +37,7 @@
   PCProject     *project;           // Not retained!
   NSDictionary  *currentOptions;    // Not retained!
 
-  NSBox         *componentView;
+  NSView        *componentView;
   PCButton      *runButton;
   PCButton      *debugButton;
 

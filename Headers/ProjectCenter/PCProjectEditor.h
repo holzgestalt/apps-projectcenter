@@ -35,7 +35,7 @@
 
 @class PCProject;
 
-@class NSBox;
+@class PCContainerView;
 @class NSButton;
 @class NSView;
 @class NSScrollView;
@@ -43,7 +43,7 @@
 @interface PCProjectEditor : PCEditorManager
 {
   PCProject           *_project;
-  NSBox               *_componentView;
+  PCContainerView     *_componentView;
   NSScrollView        *_scrollView;
   id<CodeEditor>       _embeddedEditor;
   NSMutableArray      *_fileHistory;
