@@ -1,7 +1,7 @@
 /*
  PCNavigators.m
 
- Breakpoint and debug navigators for the project window's sidebar.
+ Search, breakpoint, debug and issue navigators for the project window's sidebar.
 
  This file is part of GNUstep ProjectCenter.
 
@@ -21,7 +21,10 @@
 #import <ProjectCenter/PCProjectLauncher.h>
 #import <ProjectCenter/PCProjectBuilder.h>
 #import <ProjectCenter/PCProjectWindow.h>
+#import <ProjectCenter/PCProjectBrowser.h>
+#import <ProjectCenter/PCFileManager.h>
 #import <Protocols/CodeEditor.h>
+#import "PCFileTypeIcon.h"
 
 /* GNUstep's programmatic tables retain cell-based mode by default. Register
  * view prototypes explicitly, just as its XIB loader does. */
@@ -340,6 +343,788 @@ static NSImage *SmallIcon(NSString *name)
   [cell setObjectValue:item];
   [cell setToolTip:((PCNavigatorItem *)item)->toolTip];
   return cell;
+}
+
+@end
+
+// ============================================================================
+// ==== Search
+// ============================================================================
+
+static NSPasteboard *FindPasteboard(void)
+{
+#ifdef GNUSTEP
+  return [NSPasteboard pasteboardWithName:NSFindPboard];
+#else
+  return [NSPasteboard pasteboardWithName:NSPasteboardNameFind];
+#endif
+}
+
+/* The snippet starts close to the match so it remains visible in a narrow
+ * navigator, even when the source has very long lines. */
+static NSDictionary *SearchMatch(NSString *text, NSTextCheckingResult *result, NSUInteger line,
+                                  NSUInteger start, NSUInteger contentsEnd)
+{
+  NSRange range = [result range];
+  NSUInteger location = MIN(range.location, contentsEnd);
+  NSUInteger from = location - MIN(location - start, 16);
+  NSUInteger to = location + MIN(contentsEnd - location, 140);
+  NSRange snippet = [text rangeOfComposedCharacterSequencesForRange:NSMakeRange(from, to - from)];
+  NSString *prefix = [NSString stringWithFormat:@"%lu: %@", (unsigned long)line,
+                      snippet.location > start ? @"…" : @""];
+  NSString *title = [NSString stringWithFormat:@"%@%@%@", prefix,
+                     [text substringWithRange:snippet], NSMaxRange(snippet) < contentsEnd ? @"…" : @""];
+  NSRange highlight = NSIntersectionRange(range, snippet);
+
+  if (highlight.length > 0) highlight.location = [prefix length] + highlight.location - snippet.location;
+  return @{@"Line": @(line), @"Range": [NSValue valueWithRange:range],
+           @"MatchedText": [text substringWithRange:range], @"Title": title,
+           @"Highlight": [NSValue valueWithRange:highlight], @"Result": result};
+}
+
+static NSArray *SearchMatches(NSString *text, NSRegularExpression *expression, NSThread *thread)
+{
+  NSMutableArray *matches = [NSMutableArray array];
+  NSUInteger length = [text length];
+  __block NSUInteger line = 1, start = 0, end = 0, contentsEnd = 0;
+
+  if (length)
+    [text getLineStart:NULL end:&end contentsEnd:&contentsEnd forRange:NSMakeRange(0, 0)];
+  [expression enumerateMatchesInString:text options:NSMatchingReportProgress range:NSMakeRange(0, length)
+                            usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+    if ([thread isCancelled])
+    {
+      *stop = YES;
+      return;
+    }
+    if (!result) return;  // progress report
+    NSRange range = [result range];
+    while (range.location >= end && end < length)
+    {
+      line++;
+      start = end;
+      [text getLineStart:NULL end:&end contentsEnd:&contentsEnd forRange:NSMakeRange(start, 0)];
+    }
+    if (range.location == length && contentsEnd < end)
+    {
+      line++;
+      start = contentsEnd = end;
+    }
+    [matches addObject:SearchMatch(text, result, line, start, contentsEnd)];
+  }];
+  return matches;
+}
+
+/* Replacement templates use the capture ranges of the original match, so
+ * lookbehind and lookahead continue to work when replacing just one match. */
+static NSArray *SearchReplacementParts(NSString *replacement, NSUInteger captureCount)
+{
+  NSMutableArray *parts = [NSMutableArray array];
+  NSMutableString *literal = [NSMutableString string];
+  NSUInteger length = [replacement length];
+
+  for (NSUInteger i = 0; i < length; i++)
+  {
+    unichar c = [replacement characterAtIndex:i];
+    if (c == '\\' && i + 1 < length)
+    {
+      [literal appendString:[replacement substringWithRange:NSMakeRange(++i, 1)]];
+    }
+    else if (c == '$' && i + 1 < length &&
+             [replacement characterAtIndex:i + 1] >= '0' && [replacement characterAtIndex:i + 1] <= '9')
+    {
+      NSUInteger capture = [replacement characterAtIndex:++i] - '0';
+      if (capture > captureCount) return nil;
+      while (i + 1 < length)
+      {
+        unichar digit = [replacement characterAtIndex:i + 1];
+        if (digit < '0' || digit > '9' || capture > (NSUIntegerMax - (digit - '0')) / 10) break;
+        NSUInteger next = capture * 10 + digit - '0';
+        if (next > captureCount) break;
+        capture = next;
+        i++;
+      }
+      if ([literal length])
+      {
+        [parts addObject:[NSString stringWithString:literal]];
+        [literal setString:@""];
+      }
+      [parts addObject:@(capture)];
+    }
+    else
+    {
+      [literal appendString:[replacement substringWithRange:NSMakeRange(i, 1)]];
+    }
+  }
+  if ([literal length]) [parts addObject:[NSString stringWithString:literal]];
+  return parts;
+}
+
+static NSString *SearchReplacement(NSArray *parts, NSTextCheckingResult *result, NSString *source)
+{
+  NSMutableString *replacement = [NSMutableString string];
+  for (id part in parts)
+  {
+    if ([part isKindOfClass:[NSNumber class]])
+    {
+      NSRange capture = [result rangeAtIndex:[part unsignedIntegerValue]];
+      if (capture.location != NSNotFound)
+        [replacement appendString:[source substringWithRange:capture]];
+    }
+    else [replacement appendString:part];
+  }
+  return replacement;
+}
+
+/* Change the smallest range containing all the replacements as one undoable
+ * editing operation, retaining the attributes of the intervening source. */
+static BOOL ApplySearchReplacements(NSTextView *textView, NSArray *changes)
+{
+  NSRange first = [[[changes firstObject] objectForKey:@"Range"] rangeValue];
+  NSRange last = [[[changes lastObject] objectForKey:@"Range"] rangeValue];
+  NSRange affected = NSMakeRange(first.location, NSMaxRange(last) - first.location);
+  NSTextStorage *storage = [textView textStorage];
+  NSMutableAttributedString *updated = [[[storage attributedSubstringFromRange:affected] mutableCopy] autorelease];
+
+  for (NSDictionary *change in [changes reverseObjectEnumerator])
+  {
+    NSRange range = [[change objectForKey:@"Range"] rangeValue];
+    range.location -= affected.location;
+    [updated replaceCharactersInRange:range withString:[change objectForKey:@"Replacement"]];
+  }
+  if (affected.length == 0 && [updated length])
+    [updated setAttributes:[textView typingAttributes] range:NSMakeRange(0, [updated length])];
+
+  [textView breakUndoCoalescing];
+  if (![textView shouldChangeTextInRange:affected replacementString:[updated string]]) return NO;
+  [storage replaceCharactersInRange:affected withAttributedString:updated];
+  [textView didChangeText];
+  [textView breakUndoCoalescing];
+  [[textView undoManager] setActionName:@"Replace"];
+  return YES;
+}
+
+@implementation PCSearchNavigator
+
+- (id)initWithProject:(PCProject *)aProject
+{
+  if ((self = [super initWithProject:aProject]))
+  {
+    NSRect bounds = [view bounds];
+    searchBar = [[[NSView alloc] initWithFrame:NSMakeRect(0, NSHeight(bounds) - 118,
+                                                          NSWidth(bounds), 118)] autorelease];
+    [searchBar setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
+    [scrollView setFrame:NSMakeRect(0, 0, NSWidth(bounds), NSHeight(bounds) - 118)];
+
+    operationMode = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(6, 90, NSWidth(bounds) - 12, 24)
+                                               pullsDown:NO] autorelease];
+    [operationMode addItemsWithTitles:@[@"Find", @"Replace"]];
+    [[operationMode cell] setControlSize:NSControlSizeSmall];
+    [operationMode setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+    [operationMode setAutoresizingMask:NSViewWidthSizable];
+    [operationMode setTarget:self];
+    [operationMode setAction:@selector(operationModeChanged:)];
+    [searchBar addSubview:operationMode];
+
+    searchField = [[[NSSearchField alloc] initWithFrame:NSMakeRect(6, 62, NSWidth(bounds) - 12, 24)] autorelease];
+    [[searchField cell] setPlaceholderString:@"Search in Project"];
+    [[searchField cell] setSendsWholeSearchString:YES];
+    [searchField setContinuous:NO];
+    [searchField setToolTip:@"Search in Project"];
+    [searchField setAutoresizingMask:NSViewWidthSizable];
+    [searchField setTarget:self];
+    [searchField setAction:@selector(search:)];
+    [searchField setDelegate:(id)self];
+    [searchBar addSubview:searchField];
+
+    searchMode = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(6, 35, NSWidth(bounds) - 104, 24)
+                                            pullsDown:NO] autorelease];
+    [searchMode addItemsWithTitles:@[@"Text", @"Whole Words", @"Regular Expression"]];
+    [[searchMode cell] setControlSize:NSControlSizeSmall];
+    [searchMode setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+    [searchMode setAutoresizingMask:NSViewWidthSizable];
+    [searchMode setTarget:self];
+    [searchMode setAction:@selector(search:)];
+    [searchBar addSubview:searchMode];
+
+    matchCase = [[[NSButton alloc] initWithFrame:NSMakeRect(NSWidth(bounds) - 94, 35, 90, 24)] autorelease];
+    [matchCase setButtonType:NSButtonTypeSwitch];
+    [matchCase setTitle:@"Match Case"];
+    [[matchCase cell] setControlSize:NSControlSizeSmall];
+    [matchCase setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+    [matchCase setAutoresizingMask:NSViewMinXMargin];
+    [matchCase setTarget:self];
+    [matchCase setAction:@selector(search:)];
+    [searchBar addSubview:matchCase];
+
+    replacementField = [[[NSTextField alloc] initWithFrame:NSMakeRect(6, 88, NSWidth(bounds) - 12, 24)] autorelease];
+    [[replacementField cell] setPlaceholderString:@"Replace With"];
+    [[replacementField cell] setUsesSingleLineMode:YES];
+    [replacementField setToolTip:@"Replacement text (empty to delete the match)"];
+    [replacementField setAutoresizingMask:NSViewWidthSizable];
+    [replacementField setHidden:YES];
+    [searchBar addSubview:replacementField];
+
+    CGFloat buttonWidth = (NSWidth(bounds) - 18) / 2;
+    replaceButton = [[[NSButton alloc] initWithFrame:NSMakeRect(6, 34, buttonWidth, 24)] autorelease];
+    [replaceButton setTitle:@"Replace"];
+    [replaceButton setBezelStyle:NSBezelStyleRounded];
+    [[replaceButton cell] setControlSize:NSControlSizeSmall];
+    [replaceButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+    [replaceButton setToolTip:@"Replace the selected match"];
+    [replaceButton setAutoresizingMask:NSViewWidthSizable | NSViewMaxXMargin];
+    [replaceButton setTarget:self];
+    [replaceButton setAction:@selector(replaceSelected:)];
+    [replaceButton setEnabled:NO];
+    [replaceButton setHidden:YES];
+    [searchBar addSubview:replaceButton];
+
+    replaceAllButton = [[[NSButton alloc] initWithFrame:NSMakeRect(12 + buttonWidth, 34, buttonWidth, 24)] autorelease];
+    [replaceAllButton setTitle:@"Replace All"];
+    [replaceAllButton setBezelStyle:NSBezelStyleRounded];
+    [[replaceAllButton cell] setControlSize:NSControlSizeSmall];
+    [replaceAllButton setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+    [replaceAllButton setToolTip:@"Replace all editable matches in the project"];
+    [replaceAllButton setAutoresizingMask:NSViewWidthSizable | NSViewMinXMargin];
+    [replaceAllButton setTarget:self];
+    [replaceAllButton setAction:@selector(replaceAll:)];
+    [replaceAllButton setEnabled:NO];
+    [replaceAllButton setHidden:YES];
+    [searchBar addSubview:replaceAllButton];
+
+    searchStatus = [[[NSTextField alloc] initWithFrame:NSMakeRect(8, 6, NSWidth(bounds) - 16, 23)] autorelease];
+    [searchStatus setEditable:NO];
+    [searchStatus setSelectable:NO];
+    [searchStatus setBordered:NO];
+    [searchStatus setDrawsBackground:NO];
+    [searchStatus setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+    [searchStatus setTextColor:[NSColor secondaryLabelColor]];
+    [searchStatus setStringValue:@"Press Return to search"];
+    [[searchStatus cell] setLineBreakMode:NSLineBreakByTruncatingTail];
+    [searchStatus setAutoresizingMask:NSViewWidthSizable];
+    [searchBar addSubview:searchStatus];
+    [view addSubview:searchBar];
+    [outline setRowHeight:22];
+  }
+  return self;
+}
+
+- (void)dealloc
+{
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_focusSearchField) object:nil];
+  [self cancelSearch];
+  [searchParameters release];
+  [replacementSummary release];
+  [nextMatch release];
+  [super dealloc];
+}
+
+- (void)_setSearchStatus:(NSString *)status
+{
+  [searchStatus setStringValue:status];
+  [searchStatus setToolTip:status];
+}
+
+- (BOOL)_hasCurrentSearchResults
+{
+  return searchParameters && !searchThread &&
+    [[searchParameters objectForKey:@"Query"] isEqual:[searchField stringValue]] &&
+    [[searchParameters objectForKey:@"Mode"] integerValue] == [searchMode indexOfSelectedItem] &&
+    [[searchParameters objectForKey:@"Case"] boolValue] == ([matchCase state] == NSControlStateValueOn);
+}
+
+- (PCNavigatorItem *)_selectedMatch
+{
+  NSInteger row = [outline selectedRow];
+  PCNavigatorItem *item = row >= 0 ? [outline itemAtRow:row] : nil;
+  return [[item info] objectForKey:@"Range"] ? item : nil;
+}
+
+- (void)_updateReplaceButtons
+{
+  BOOL ready = [operationMode indexOfSelectedItem] == 1 && [self _hasCurrentSearchResults];
+  BOOL any = NO;
+  if (ready)
+    for (PCNavigatorItem *group in roots)
+      if ([[group->info objectForKey:@"Editable"] boolValue])
+      {
+        any = YES;
+        break;
+      }
+
+  PCNavigatorItem *selected = [self _selectedMatch];
+  PCNavigatorItem *group = selected ? [outline parentForItem:selected] : nil;
+  [replaceButton setEnabled:ready && [[[group info] objectForKey:@"Editable"] boolValue]];
+  [replaceAllButton setEnabled:any];
+}
+
+- (void)operationModeChanged:(id)sender
+{
+  BOOL replace = [operationMode indexOfSelectedItem] == 1;
+  NSRect bounds = [view bounds];
+  CGFloat height = replace ? 170 : 118;
+  [searchBar setFrame:NSMakeRect(0, NSHeight(bounds) - height, NSWidth(bounds), height)];
+  [scrollView setFrame:NSMakeRect(0, 0, NSWidth(bounds), MAX(0, NSHeight(bounds) - height))];
+  [operationMode setFrameOrigin:NSMakePoint(6, height - 28)];
+  [searchField setFrameOrigin:NSMakePoint(6, height - 56)];
+  [replacementField setFrameOrigin:NSMakePoint(6, height - 82)];
+  [searchMode setFrameOrigin:NSMakePoint(6, replace ? 61 : 35)];
+  [matchCase setFrameOrigin:NSMakePoint(NSWidth(bounds) - 94, replace ? 61 : 35)];
+  [replacementField setHidden:!replace];
+  [replaceButton setHidden:!replace];
+  [replaceAllButton setHidden:!replace];
+  [searchField setNextKeyView:replace ? (NSView *)replacementField : (NSView *)searchMode];
+  [replacementField setNextKeyView:searchMode];
+  [self _updateReplaceButtons];
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification
+{
+  if ([notification object] == searchField)
+    [self _updateReplaceButtons];
+}
+
+- (void)_focusSearchField
+{
+  NSWindow *window = [searchField window];
+  if (!window) return;
+  [window displayIfNeeded];
+  /* Let the window focus the field's native control, if the active theme
+   * provides one. Otherwise AppKit creates its ordinary field editor. */
+  if (![searchField currentEditor])
+    [window makeFirstResponder:searchField];
+  [[searchField currentEditor] selectAll:self];
+}
+
+- (void)focusSearchField
+{
+  /* Command-E (Enter Selection) and the standard Find panel use this
+   * pasteboard. Take its latest value before focusing the project search. */
+  NSString *query = [FindPasteboard() stringForType:NSPasteboardTypeString];
+  if ([query length] && ![query isEqualToString:[searchField stringValue]])
+    [searchField setStringValue:query];
+  [self _updateReplaceButtons];
+
+#ifdef GNUSTEP
+  /* A native theme may need to show the newly selected tab after the
+   * current event before its search field can take keyboard focus. */
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_focusSearchField) object:nil];
+  [self performSelector:@selector(_focusSearchField) withObject:nil afterDelay:0];
+#else
+  [self _focusSearchField];
+#endif
+}
+
+- (void)cancelSearch
+{
+  [searchThread cancel];
+  [searchThread release];
+  searchThread = nil;
+}
+
+- (void)search:(id)sender
+{
+  [self _searchWithSummary:nil nextMatch:nil];
+}
+
+- (void)_searchWithSummary:(NSString *)summary nextMatch:(NSDictionary *)followingMatch
+{
+  NSString *query = [searchField stringValue];
+  [self cancelSearch];
+  DESTROY(searchParameters);
+  ASSIGN(replacementSummary, summary);
+  ASSIGN(nextMatch, followingMatch);
+  [outline deselectAll:self];
+  [roots removeAllObjects];
+  [self _reloadOutlineExpandingAll];
+  [self _updateReplaceButtons];
+  if (![query length])
+  {
+    [self _setSearchStatus:@"Press Return to search"];
+    return;
+  }
+
+  NSPasteboard *pasteboard = FindPasteboard();
+  if (![query isEqualToString:[pasteboard stringForType:NSPasteboardTypeString]])
+  {
+    NSData *findOptions = [pasteboard dataForType:NSPasteboardTypeTextFinderOptions];
+    NSArray *types = findOptions ? @[NSPasteboardTypeString, NSPasteboardTypeTextFinderOptions]
+                                 : @[NSPasteboardTypeString];
+    [pasteboard declareTypes:types owner:nil];
+    [pasteboard setString:query forType:NSPasteboardTypeString];
+    if (findOptions) [pasteboard setData:findOptions forType:NSPasteboardTypeTextFinderOptions];
+  }
+
+  NSInteger mode = [searchMode indexOfSelectedItem];
+  NSString *pattern = mode == 2 ? query : [NSRegularExpression escapedPatternForString:query];
+  if (mode == 1) pattern = [NSString stringWithFormat:@"(?<!\\w)%@(?!\\w)", pattern];
+  NSRegularExpressionOptions options = NSRegularExpressionAnchorsMatchLines;
+  if ([matchCase state] != NSControlStateValueOn) options |= NSRegularExpressionCaseInsensitive;
+  NSRegularExpression *expression = [NSRegularExpression regularExpressionWithPattern:pattern
+                                                                             options:options error:NULL];
+  if (!expression)
+  {
+    [self _setSearchStatus:@"Invalid regular expression"];
+    return;
+  }
+  searchParameters = [@{@"Query": [NSString stringWithString:query], @"Mode": @(mode),
+                         @"Case": @([matchCase state] == NSControlStateValueOn),
+                         @"Expression": expression} retain];
+
+  /* Take a snapshot of unsaved text on the main thread. The worker only
+   * reads immutable strings and files, never the project or its editors. */
+  NSMutableDictionary *unsaved = [NSMutableDictionary dictionary];
+  for (id<CodeEditor> editor in [[project projectEditor] allEditors])
+  {
+    if ([editor isEdited] && [editor respondsToSelector:@selector(sourceText)] && [editor sourceText])
+      [unsaved setObject:[[[editor sourceText] copy] autorelease]
+                  forKey:[[editor path] stringByStandardizingPath]];
+  }
+  NSDictionary *encodings = [[project projectDict] objectForKey:@"XCODE_FILE_ENCODINGS"];
+  NSMutableSet *editableFiles = [NSMutableSet set];
+  NSArray *files = [[project projectBrowser] projectFilePathsWithEditableFiles:editableFiles];
+  NSDictionary *request = @{@"Files": files, @"EditableFiles": editableFiles,
+                            @"Unsaved": unsaved, @"Encodings": encodings ?: @{},
+                            @"Expression": expression};
+  [self _setSearchStatus:@"Searching…"];
+  searchThread = [[NSThread alloc] initWithTarget:self selector:@selector(_searchFiles:) object:request];
+  [searchThread start];
+}
+
+- (void)_searchFiles:(NSDictionary *)request
+{
+  @autoreleasepool
+  {
+    NSThread *thread = [NSThread currentThread];
+    NSMutableArray *files = [NSMutableArray array];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    PCFileManager *fileManager = [[[PCFileManager alloc] init] autorelease];
+    NSRegularExpression *expression = [request objectForKey:@"Expression"];
+    NSUInteger count = 0;
+
+    for (NSString *path in [request objectForKey:@"Files"])
+    {
+      if ([thread isCancelled]) return;
+      @autoreleasepool
+      {
+        /* XIBs open in the visual editor, which has no text selection. */
+        if ([[[path pathExtension] lowercaseString] isEqual:@"xib"]) continue;
+        NSString *text = [[request objectForKey:@"Unsaved"] objectForKey:path];
+        if (!text)
+        {
+          NSDictionary *attributes = [fm attributesOfItemAtPath:[path stringByResolvingSymlinksInPath] error:NULL];
+          if (![[attributes fileType] isEqual:NSFileTypeRegular] ||
+              ![fileManager isTextFile:path]) continue;
+          NSStringEncoding encoding, projectEncoding = [[[request objectForKey:@"Encodings"] objectForKey:path] unsignedIntegerValue];
+          BOOL hasBOM;
+          text = PCReadSourceText(path, projectEncoding, &encoding, &hasBOM);
+        }
+        if (!text) continue;
+        NSArray *matches = SearchMatches(text, expression, thread);
+        if ([matches count])
+        {
+          BOOL editable = [[request objectForKey:@"EditableFiles"] containsObject:path] &&
+                          [fm isWritableFileAtPath:path];
+          [files addObject:@{@"File": path, @"Matches": matches, @"Source": text, @"Editable": @(editable)}];
+          count += [matches count];
+        }
+      }
+    }
+    if (![thread isCancelled])
+      [self performSelectorOnMainThread:@selector(_showSearchResults:)
+                             withObject:@{@"Thread": thread, @"Files": files, @"Count": @(count)}
+                          waitUntilDone:NO];
+  }
+}
+
+- (void)_showSearchResults:(NSDictionary *)results
+{
+  if ([results objectForKey:@"Thread"] != searchThread) return;
+  [self cancelSearch];
+  NSArray *files = [results objectForKey:@"Files"];
+  NSUInteger count = [[results objectForKey:@"Count"] unsignedIntegerValue];
+  for (NSDictionary *file in files)
+  {
+    NSString *path = [file objectForKey:@"File"];
+    NSArray *matches = [file objectForKey:@"Matches"];
+    NSString *title = [NSString stringWithFormat:@"%@ (%lu)", [path lastPathComponent], (unsigned long)[matches count]];
+    NSImage *icon = PCFileTypeIcon([path pathExtension]) ?: [[NSWorkspace sharedWorkspace] iconForFile:path];
+    NSDictionary *groupInfo = @{@"File": path, @"Source": [file objectForKey:@"Source"],
+                                 @"Editable": [file objectForKey:@"Editable"]};
+    PCNavigatorItem *group = [PCNavigatorItem itemWithTitle:title icon:icon info:groupInfo];
+    group->toolTip = [path copy];
+    for (NSDictionary *match in matches)
+    {
+      NSMutableDictionary *info = [NSMutableDictionary dictionaryWithDictionary:match];
+      [info setObject:path forKey:@"File"];
+      PCNavigatorItem *item = [PCNavigatorItem itemWithTitle:[match objectForKey:@"Title"] icon:nil info:info];
+      item->toolTip = [[NSString alloc] initWithFormat:@"%@:%@", path, [match objectForKey:@"Line"]];
+      [group->children addObject:item];
+    }
+    [roots addObject:group];
+  }
+  NSString *status = count ? [NSString stringWithFormat:@"%lu %@ in %lu %@",
+      (unsigned long)count, count == 1 ? @"result" : @"results",
+      (unsigned long)[files count], [files count] == 1 ? @"file" : @"files"] : @"No results";
+  if (replacementSummary)
+    status = [NSString stringWithFormat:@"%@ · %@", replacementSummary, status];
+  [self _setSearchStatus:status];
+  DESTROY(replacementSummary);
+  [self _reloadOutlineExpandingAll];
+  [self _updateReplaceButtons];
+  if (nextMatch)
+  {
+    NSString *path = [nextMatch objectForKey:@"File"];
+    NSUInteger offset = [[nextMatch objectForKey:@"Offset"] unsignedIntegerValue];
+    for (PCNavigatorItem *group in roots)
+    {
+      if (![[group->info objectForKey:@"File"] isEqual:path]) continue;
+      for (PCNavigatorItem *item in group->children)
+      {
+        if ([[item->info objectForKey:@"Range"] rangeValue].location >= offset)
+        {
+          NSInteger row = [outline rowForItem:item];
+          if (row >= 0)
+          {
+            [outline selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+            [outline scrollRowToVisible:row];
+          }
+          break;
+        }
+      }
+      break;
+    }
+    DESTROY(nextMatch);
+  }
+}
+
+- (NSUInteger)_replaceMatches:(NSArray *)matches
+                      inGroup:(PCNavigatorItem *)group
+                        parts:(NSArray *)parts
+                      skipped:(NSUInteger *)skipped
+                 modifiedPath:(NSString **)modifiedPath
+{
+  NSString *path = [group->info objectForKey:@"File"];
+  NSString *source = [group->info objectForKey:@"Source"];
+  NSMutableArray *changes = [NSMutableArray array];
+
+  for (PCNavigatorItem *item in matches)
+  {
+    NSString *replacement = SearchReplacement(parts, [item->info objectForKey:@"Result"], source);
+    if (![replacement isEqual:[item->info objectForKey:@"MatchedText"]])
+      [changes addObject:@{@"Range": [item->info objectForKey:@"Range"], @"Replacement": replacement}];
+  }
+  if (![changes count]) return 0;
+
+  PCProjectBrowser *browser = [project projectBrowser];
+  PCProjectEditor *manager = [project projectEditor];
+  if (![browser isEditableFileAtPath:path] || ![[NSFileManager defaultManager] isWritableFileAtPath:path])
+  {
+    *skipped += [changes count];
+    return 0;
+  }
+
+  id<CodeEditor> editor = [manager editorForFile:path];
+  NSString *resolvedPath = [path stringByResolvingSymlinksInPath];
+  /* The same file can be referenced by a symlink or another project group.
+   * Never create a second edited buffer for a file that is already open. */
+  for (id<CodeEditor> candidate in [manager allEditors])
+  {
+    if (![[[candidate path] stringByResolvingSymlinksInPath] isEqual:resolvedPath]) continue;
+    if (editor && editor != candidate)
+    {
+      *skipped += [changes count];
+      return 0;
+    }
+    editor = candidate;
+  }
+  if (!editor)
+  {
+    editor = [manager openEditorForFile:path editable:YES windowed:NO];
+    [editor setCategoryPath:[browser categoryPathForFilePath:path]];
+  }
+  if ([editor respondsToSelector:@selector(reloadFileIfChanged)])
+    [editor reloadFileIfChanged];
+  NSTextView *textView = (NSTextView *)[editor editorView];
+
+  /* Replace only matches from the searched version of the file. If its
+   * text changed in an editor or on disk, refresh the search first. */
+  if (![textView isKindOfClass:[NSTextView class]] || ![textView isEditable] ||
+      ![[textView string] isEqualToString:source] || !ApplySearchReplacements(textView, changes))
+  {
+    *skipped += [changes count];
+    return 0;
+  }
+  *modifiedPath = [editor path];
+  return [changes count];
+}
+
+- (NSDictionary *)_matchFollowing:(PCNavigatorItem *)selected parts:(NSArray *)parts
+{
+  PCNavigatorItem *group = [outline parentForItem:selected];
+  if (!group) return nil;
+  NSUInteger index = [group->children indexOfObjectIdenticalTo:selected];
+  if (index != NSNotFound && index + 1 < [group->children count])
+  {
+    NSRange range = [[selected->info objectForKey:@"Range"] rangeValue];
+    NSString *replacement = SearchReplacement(parts, [selected->info objectForKey:@"Result"],
+                                               [group->info objectForKey:@"Source"]);
+    return @{@"File": [group->info objectForKey:@"File"], @"Offset": @(range.location + [replacement length])};
+  }
+  index = [roots indexOfObjectIdenticalTo:group];
+  if (index == NSNotFound) return nil;
+  for (NSUInteger i = index + 1; i < [roots count]; i++)
+  {
+    PCNavigatorItem *following = [roots objectAtIndex:i];
+    if ([[following->info objectForKey:@"Editable"] boolValue])
+      return @{@"File": [following->info objectForKey:@"File"], @"Offset": @0};
+  }
+  return nil;
+}
+
+- (void)_replaceAllMatches:(BOOL)all
+{
+  if ([operationMode indexOfSelectedItem] != 1 || ![self _hasCurrentSearchResults])
+  {
+    [self _updateReplaceButtons];
+    [self _setSearchStatus:searchThread ? @"Searching…" : @"Press Return to search"];
+    return;
+  }
+  PCNavigatorItem *selected = all ? nil : [self _selectedMatch];
+  if (!all && !selected) return;
+
+  NSString *replacement = [replacementField stringValue];
+  NSRegularExpression *expression = [searchParameters objectForKey:@"Expression"];
+  NSArray *parts = [[searchParameters objectForKey:@"Mode"] integerValue] == 2
+    ? SearchReplacementParts(replacement, [expression numberOfCaptureGroups]) : @[replacement];
+  if (!parts)
+  {
+    [self _setSearchStatus:@"Invalid capture group in replacement"];
+    return;
+  }
+
+  PCNavigatorItem *selectionGroup = selected ? [outline parentForItem:selected] : nil;
+  if (!all && !selectionGroup) return;
+  NSArray *groups = all ? [[roots copy] autorelease] : @[selectionGroup];
+  NSDictionary *followingMatch = selected ? [self _matchFollowing:selected parts:parts] : nil;
+  NSUInteger replaced = 0, skipped = 0, files = 0;
+  NSString *firstModifiedPath = nil;
+  NSMutableSet *modifiedFiles = [NSMutableSet set];
+
+  for (PCNavigatorItem *group in groups)
+  {
+    NSArray *matches = all ? group->children : @[selected];
+    NSString *resolvedPath = [[group->info objectForKey:@"File"] stringByResolvingSymlinksInPath];
+    if ([modifiedFiles containsObject:resolvedPath])
+    {
+      skipped += [matches count];
+      continue;
+    }
+    NSString *modifiedPath = nil;
+    NSUInteger count = [self _replaceMatches:matches inGroup:group parts:parts
+                                    skipped:&skipped modifiedPath:&modifiedPath];
+    if (count)
+    {
+      replaced += count;
+      files++;
+      [modifiedFiles addObject:resolvedPath];
+      if (!firstModifiedPath) firstModifiedPath = modifiedPath;
+    }
+  }
+
+  NSString *summary = replaced ? [NSString stringWithFormat:@"Replaced %lu in %lu %@",
+                        (unsigned long)replaced, (unsigned long)files, files == 1 ? @"file" : @"files"]
+                               : @"No changes";
+  if (skipped)
+    summary = [NSString stringWithFormat:@"%@, %lu read-only or changed matches skipped",
+               summary, (unsigned long)skipped];
+  if (firstModifiedPath)
+  {
+    [[project projectEditor] orderFrontEditorForFile:firstModifiedPath];
+    [[view window] makeFirstResponder:outline];
+  }
+  if (replaced || skipped)
+    [self _searchWithSummary:summary nextMatch:replaced ? followingMatch : nil];
+  else [self _setSearchStatus:summary];
+}
+
+- (void)replaceSelected:(id)sender
+{
+  [self _replaceAllMatches:NO];
+}
+
+- (void)replaceAll:(id)sender
+{
+  [self _replaceAllMatches:YES];
+}
+
+- (NSView *)outlineView:(NSOutlineView *)v viewForTableColumn:(NSTableColumn *)column item:(id)item
+{
+  PCNavigatorItem *match = item;
+  if (![match->info objectForKey:@"Range"])
+    return [super outlineView:v viewForTableColumn:column item:item];
+
+  NSTableCellView *cell = [[[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 200, 22)] autorelease];
+  NSTextField *label = [[[NSTextField alloc] initWithFrame:NSMakeRect(2, 1, 196, 20)] autorelease];
+  [label setEditable:NO];
+  [label setSelectable:NO];
+  [label setBordered:NO];
+  [label setDrawsBackground:NO];
+  [label setAutoresizingMask:NSViewWidthSizable];
+  [[label cell] setUsesSingleLineMode:YES];
+  [[label cell] setLineBreakMode:NSLineBreakByTruncatingTail];
+  NSFont *font = [NSFont systemFontOfSize:11];
+  NSMutableAttributedString *title = [[[NSMutableAttributedString alloc] initWithString:match->title
+                                            attributes:@{NSFontAttributeName:font}] autorelease];
+  NSRange highlight = [[match->info objectForKey:@"Highlight"] rangeValue];
+  if (highlight.length)
+    [title addAttribute:NSFontAttributeName value:[NSFont boldSystemFontOfSize:11] range:highlight];
+  [label setAttributedStringValue:title];
+  [cell addSubview:label];
+  [cell setTextField:label];
+  [cell setToolTip:match->toolTip];
+  return cell;
+}
+
+- (void)selectionDidChange:(PCNavigatorItem *)item
+{
+  [self _updateReplaceButtons];
+  NSDictionary *match = [item info];
+  NSString *path = [match objectForKey:@"File"];
+  if (![match objectForKey:@"Range"]) return;
+  id<CodeEditor> editor = [[project projectEditor] openEditorForFilePath:path windowed:NO];
+  if (!editor) return;
+
+  NSView *editorView = [editor editorView];
+  NSRange range = [[match objectForKey:@"Range"] rangeValue];
+  if ([editorView isKindOfClass:[NSTextView class]])
+  {
+    NSTextView *textView = (NSTextView *)editorView;
+    NSString *text = [textView string];
+    /* A file may have been edited after searching. Only select the saved
+     * range if it still contains the original match. */
+    if (range.location <= [text length] && range.length <= [text length] - range.location &&
+        [[text substringWithRange:range] isEqual:[match objectForKey:@"MatchedText"]])
+    {
+      [textView setSelectedRange:range];
+      [textView scrollRangeToVisible:range];
+      [textView centerSelectionInVisibleArea:self];
+    }
+    else [editor scrollToLineNumber:[[match objectForKey:@"Line"] unsignedIntegerValue]];
+  }
+  else [editor scrollToLineNumber:[[match objectForKey:@"Line"] unsignedIntegerValue]];
+  [[view window] makeFirstResponder:outline];
+}
+
+- (NSString *)textForCopyingItems:(NSArray *)items
+{
+  NSMutableArray *lines = [NSMutableArray array];
+  for (PCNavigatorItem *item in items)
+  {
+    if ([item->info objectForKey:@"Range"])
+      [lines addObject:[NSString stringWithFormat:@"%@: %@", item->toolTip, [item->info objectForKey:@"MatchedText"]]];
+  }
+  return [lines componentsJoinedByString:@"\n"];
 }
 
 @end

@@ -63,6 +63,7 @@
   NSVisualEffectView *navigatorArea; // sidebar: tab selector above the navigators
   NSSegmentedControl *navigatorSelector;
   NSTabView   *navigatorTabs;
+  id          searchNavigator;
   id          breakpointNavigator;
   id          debugNavigator;
   id          issueNavigator;
@@ -112,12 +113,14 @@
  * or a plug-in's .xcodeproj), or for the project itself (nil). */
 - (void)showProjectOverviewOfProjectAtPath:(NSString *)path;
 - (id)xcodeProjectEditor;
-/* Sidebar tabs, as in Xcode: project, breakpoints, debug (call stack). */
+/* Sidebar tabs: project, search, breakpoints, debug (call stack), issues. */
 - (void)selectNavigatorAtIndex:(NSInteger)index;
 - (NSInteger)selectedNavigatorIndex;
+- (id)searchNavigator;
 - (id)breakpointNavigator;
 - (id)debugNavigator;
 - (id)issueNavigator;
+- (void)showSearchNavigator;
 /* Show the navigator with the issue tab, as Xcode does for a build. */
 - (void)showIssueNavigator;
 - (void)toggleBottomArea:(id)sender;

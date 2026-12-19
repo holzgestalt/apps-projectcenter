@@ -94,6 +94,14 @@ static void Check(BOOL condition, NSString *message)
   if (!condition) { NSLog(@"FAIL: %@", message); exit(1); }
 }
 
+static void WaitForProjectSearch(PCSearchNavigator *search)
+{
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+  while ([search valueForKey:@"searchThread"] && [deadline timeIntervalSinceNow] > 0) PumpEvents(0.05);
+  Check(![search valueForKey:@"searchThread"], @"project search completed");
+  PumpEvents(0.1);
+}
+
 @interface ProjectChooserDriver : NSObject
 {
   @public
@@ -699,6 +707,131 @@ int main(int argc, char **argv)
     [[jumpBar cell] setValue:[[[jumpBar cell] pathComponentCells] objectAtIndex:1] forKey:@"_clickedPathComponentCell"];
     [codeEditor performSelector:@selector(_jumpBarClicked:) withObject:jumpBar];
     Check([[sourceTree path] isEqual:@"/@EditGlyphData/EditGlyphData"] && [sourceTree nameOfSelectedFile] == nil, @"jump bar reveals a group in the navigator");
+
+    /* Search across the project with the file navigator hidden, including
+     * changes that have not been saved in either of the source editors. */
+    NSTextView *firstText = (NSTextView *)[codeEditor editorView];
+    NSTextView *secondText = (NSTextView *)[secondEditor editorView];
+    NSUInteger firstLength = [[firstText string] length], secondLength = [[secondText string] length];
+    NSString *needle = @"PCSearchRegressionNeedle";
+    NSString *firstAddition = @"\nPCSearchRegressionNeedle pcsearchregressionneedle\n";
+    NSString *secondAddition = @"\nPCSearchRegressionNeedle\n";
+    [[firstText textStorage] replaceCharactersInRange:NSMakeRange(firstLength, 0) withString:firstAddition];
+    [[secondText textStorage] replaceCharactersInRange:NSMakeRange(secondLength, 0) withString:secondAddition];
+    [codeEditor setIsEdited:YES];
+    [secondEditor setIsEdited:YES];
+    [firstText setSelectedRange:NSMakeRange(firstLength + 1, [needle length])];
+    NSMenuItem *enterSelection = [[[NSMenuItem alloc] init] autorelease];
+    [enterSelection setTag:NSFindPanelActionSetFindString];
+    [firstText performFindPanelAction:enterSelection];
+    Check([[[NSPasteboard pasteboardWithName:NSFindPboard] stringForType:NSPasteboardTypeString] isEqual:needle],
+          @"Enter Selection places the selected source text on the Find pasteboard");
+
+    if ([projectWindow isNavigatorVisible]) [projectWindow toggleNavigator:nil];
+    [projectWindow showSearchNavigator];
+    PCSearchNavigator *searchTab = [projectWindow searchNavigator];
+    NSSearchField *searchField = [searchTab valueForKey:@"searchField"];
+    Check([projectWindow isNavigatorVisible] && [projectWindow selectedNavigatorIndex] == 1
+          && [[searchTab view] window] == window, @"search reveals and selects its navigator");
+    PumpEvents(0.1);
+    Check([searchField currentEditor] != nil || [window firstResponder] == searchField,
+          @"search field has keyboard focus");
+    GtkWidget *nativeSearch = GTK4NativeWidgetForView(searchField);
+    Check(GTK_IS_EDITABLE(nativeSearch), @"project search uses a native GTK text entry");
+    GtkWidget *focused = gtk_root_get_focus(gtk_widget_get_root(nativeSearch));
+    Check(focused && (focused == nativeSearch || gtk_widget_is_ancestor(focused, nativeSearch)),
+          @"the native search entry receives keyboard focus");
+    Check([[searchField stringValue] isEqual:needle] &&
+          strcmp(gtk_editable_get_text(GTK_EDITABLE(nativeSearch)), [needle UTF8String]) == 0,
+          @"project search takes its query from Enter Selection");
+    Check([[searchTab rootItems] count] == 0 && ![searchTab valueForKey:@"searchThread"],
+          @"opening the search pane waits for Return");
+    g_signal_emit_by_name(nativeSearch, "activate");
+    WaitForProjectSearch(searchTab);
+    NSArray *searchGroups = [searchTab rootItems];
+    Check([searchGroups count] == 2, @"project search groups matches from both unsaved files");
+    PCNavigatorItem *firstGroup = nil;
+    for (PCNavigatorItem *group in searchGroups)
+      if ([group->toolTip isEqual:firstFile]) firstGroup = group;
+    Check(firstGroup && [firstGroup->children count] == 2, @"case-insensitive search shows each occurrence");
+    PCNavigatorItem *match = [firstGroup->children objectAtIndex:1];
+    NSOutlineView *resultsOutline = [searchTab outlineView];
+    [resultsOutline selectRowIndexes:[NSIndexSet indexSetWithIndex:[resultsOutline rowForItem:match]]
+                byExtendingSelection:NO];
+    Check([editorManager activeEditor] == codeEditor
+          && NSEqualRanges([firstText selectedRange], [[match->info objectForKey:@"Range"] rangeValue]),
+          @"opening a result selects its exact text in the source editor");
+
+    /* Replacements use the real editors, so other unsaved changes survive
+     * and Replace All is one undoable edit in each affected file. */
+    NSPopUpButton *operation = [searchTab valueForKey:@"operationMode"];
+    NSTextField *replacement = [searchTab valueForKey:@"replacementField"];
+    NSButton *replaceButton = [searchTab valueForKey:@"replaceButton"];
+    NSButton *replaceAllButton = [searchTab valueForKey:@"replaceAllButton"];
+    Check([replacement isHidden], @"Find hides replacement controls");
+    [operation selectItemAtIndex:1];
+    [searchTab performSelector:@selector(operationModeChanged:) withObject:operation];
+    Check(![replacement isHidden] && [replaceButton isEnabled] && [replaceAllButton isEnabled],
+          @"Replace shows the replacement controls for search results");
+    [replacement setStringValue:@"PCSearchReplacement"];
+    [replaceButton performClick:nil];
+    WaitForProjectSearch(searchTab);
+    Check([[firstText string] hasSuffix:@"\nPCSearchRegressionNeedle PCSearchReplacement\n"]
+          && [[secondText string] hasSuffix:secondAddition], @"Replace changes just the selected match");
+    [replacement setStringValue:@"PCSearchBulk"];
+    [replaceAllButton performClick:nil];
+    WaitForProjectSearch(searchTab);
+    Check([[firstText string] hasSuffix:@"\nPCSearchBulk PCSearchReplacement\n"]
+          && [[secondText string] hasSuffix:@"\nPCSearchBulk\n"]
+          && [[searchTab rootItems] count] == 0, @"Replace All edits every remaining match");
+    [[firstText undoManager] undo];
+    [[secondText undoManager] undo];
+    Check([[firstText string] hasSuffix:@"\nPCSearchRegressionNeedle PCSearchReplacement\n"]
+          && [[secondText string] hasSuffix:secondAddition], @"each file can undo Replace All");
+    [[firstText undoManager] undo];
+    Check([[firstText string] hasSuffix:firstAddition], @"undo restores the selected replacement too");
+
+    NSPopUpButton *textMode = [searchTab valueForKey:@"searchMode"];
+    [textMode selectItemAtIndex:2];
+    [searchField setStringValue:@"(?<=PCSearch)(Regression)(Needle)"];
+    [searchTab search:nil];
+    WaitForProjectSearch(searchTab);
+    [replacement setStringValue:@"$2-$1"];
+    [replaceAllButton performClick:nil];
+    WaitForProjectSearch(searchTab);
+    Check([[firstText string] hasSuffix:@"\nPCSearchNeedle-Regression pcsearchneedle-regression\n"]
+          && [[secondText string] hasSuffix:@"\nPCSearchNeedle-Regression\n"], @"regex replacements expand captured text");
+    [[firstText undoManager] undo];
+    [[secondText undoManager] undo];
+    Check([[firstText string] hasSuffix:firstAddition] && [[secondText string] hasSuffix:secondAddition],
+          @"regex replacements undo as ordinary edits");
+    [textMode selectItemAtIndex:0];
+    [searchField setStringValue:needle];
+    [searchTab search:nil];
+    WaitForProjectSearch(searchTab);
+    NSUInteger changedOffset = [[firstText string] length];
+    NSString *changedAfterSearch = @"// Edited after searching\n";
+    [[firstText textStorage] replaceCharactersInRange:NSMakeRange(changedOffset, 0) withString:changedAfterSearch];
+    [replacement setStringValue:@"PCSearchBulk"];
+    [replaceAllButton performClick:nil];
+    WaitForProjectSearch(searchTab);
+    Check([[firstText string] hasSuffix:[firstAddition stringByAppendingString:changedAfterSearch]]
+          && [[secondText string] hasSuffix:@"\nPCSearchBulk\n"], @"Replace All skips a changed source snapshot");
+    [[secondText undoManager] undo];
+    [[firstText textStorage] replaceCharactersInRange:NSMakeRange(changedOffset, [changedAfterSearch length]) withString:@""];
+    Check([[firstText string] hasSuffix:firstAddition] && [[secondText string] hasSuffix:secondAddition],
+          @"restore the unsaved source fixtures");
+    [operation selectItemAtIndex:0];
+    [searchTab performSelector:@selector(operationModeChanged:) withObject:operation];
+    [searchField setStringValue:@""];
+    [searchTab search:nil];
+    Check([[searchTab rootItems] count] == 0, @"clearing search removes previous results");
+    [[firstText textStorage] replaceCharactersInRange:NSMakeRange(firstLength, [firstAddition length]) withString:@""];
+    [[secondText textStorage] replaceCharactersInRange:NSMakeRange(secondLength, [secondAddition length]) withString:@""];
+    [codeEditor setIsEdited:NO];
+    [secondEditor setIsEdited:NO];
+    [projectWindow selectNavigatorAtIndex:0];
+
     PCProjectBuilder *builder = [project projectBuilder];
     [builder startBuild:nil];
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:20];
@@ -740,8 +873,8 @@ int main(int argc, char **argv)
                                  line:[[bp objectForKey:@"Line"] unsignedIntegerValue] enabled:NO];
 
       Check([projectWindow selectedNavigatorIndex] == 0 && [[[project projectBrowser] view] window] == window, @"navigator tabs start on the project");
-      [projectWindow selectNavigatorAtIndex:1];
-      Check([projectWindow selectedNavigatorIndex] == 1 && [[breakpointsTab view] window] == window, @"breakpoints tab shows in the sidebar");
+      [projectWindow selectNavigatorAtIndex:2];
+      Check([projectWindow selectedNavigatorIndex] == 2 && [[breakpointsTab view] window] == window, @"breakpoints tab shows in the sidebar");
       [project setBreakpointForFile:delegateFile line:20 enabled:YES];
       [[NSNotificationCenter defaultCenter] postNotificationName:PCProjectBreakpointNotification
                                                           object:[NSDictionary dictionaryWithObjectsAndKeys:delegateFile, @"File", [NSNumber numberWithInt:20], @"Line", [NSNumber numberWithBool:YES], @"Enabled", nil]];
@@ -771,7 +904,7 @@ int main(int argc, char **argv)
       while ([[debugTab frames] count] == 0 && [until timeIntervalSinceNow] > 0) PumpEvents(0.1);
       NSArray *frames = [debugTab frames];
       Check([frames count] > 0, @"stopped at the line breakpoint");
-      Check([projectWindow selectedNavigatorIndex] == 2, @"debug tab opens when the program pauses");
+      Check([projectWindow selectedNavigatorIndex] == 3, @"debug tab opens when the program pauses");
       NSDictionary *top = [frames objectAtIndex:[debugTab selectedFrameIndex]];
       Check([[top objectForKey:@"Function"] isEqual:@"main"] && [[top objectForKey:@"Line"] unsignedIntegerValue] == logLine, @"line breakpoint frame selected");
       Check([[[[project projectEditor] activeEditor] path] isEqual:targetSource], @"editor shows the paused line");

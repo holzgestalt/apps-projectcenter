@@ -88,6 +88,7 @@
 - (void)fileNewUntitled:(id)sender;
 
 // Edit
+- (void)findInProject:(id)sender;
 /* Adds Edit → Convert, which the interface files don't hold, so that the
  * GNUstep (.gorm) and the macOS (.xib) menus both have it. */
 - (void)addConvertMenu;

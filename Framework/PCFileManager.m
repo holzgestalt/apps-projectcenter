@@ -37,6 +37,62 @@
 
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+/* Source files are read in the encoding their project gives them (Xcode's
+ * fileEncoding; 0 when there is none), else as UTF-8. A UTF-16 file (with
+ * its byte order mark) stays UTF-16, and a UTF-8 byte order mark is kept.
+ * A file that doesn't decode is read in the default C string encoding, as
+ * before, else as Latin-1. The encoding is returned so that saving keeps
+ * it. */
+NSString *PCReadSourceText(NSString *path,
+                           NSStringEncoding projectEncoding,
+                           NSStringEncoding *encoding,
+                           BOOL *hasUTF8BOM)
+{
+  NSData              *data = [NSData dataWithContentsOfFile:path];
+  const unsigned char *bytes = [data bytes];
+  NSUInteger          length = [data length];
+  NSString            *text = nil;
+
+  *encoding = NSUTF8StringEncoding;
+  *hasUTF8BOM = NO;
+  if (data == nil)
+  {
+    return nil;
+  }
+  if (length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE)
+                      || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
+  {
+    *encoding = NSUnicodeStringEncoding;
+  }
+  else if (length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+  {
+    *hasUTF8BOM = YES;
+    data = [data subdataWithRange:NSMakeRange(3, length - 3)];
+  }
+  if (projectEncoding != 0 && *encoding == NSUTF8StringEncoding
+      && (*hasUTF8BOM == NO || projectEncoding == NSUTF8StringEncoding))
+  {
+    text = [[NSString alloc] initWithData:data encoding:projectEncoding];
+    if (text != nil)
+    {
+      *encoding = projectEncoding;
+      return AUTORELEASE(text);
+    }
+  }
+  text = [[NSString alloc] initWithData:data encoding:*encoding];
+  if (text == nil && *encoding == NSUTF8StringEncoding && *hasUTF8BOM == NO)
+  {
+    *encoding = [NSString defaultCStringEncoding];
+    text = [[NSString alloc] initWithData:data encoding:*encoding];
+    if (text == nil)
+    {
+      *encoding = NSISOLatin1StringEncoding;
+      text = [[NSString alloc] initWithData:data encoding:*encoding];
+    }
+  }
+  return AUTORELEASE(text);
+}
+
 @implementation PCFileManager
 
 // ===========================================================================

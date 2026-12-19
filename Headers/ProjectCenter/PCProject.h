@@ -168,6 +168,7 @@ extern NSString *PCBreakpointKindSymbol;
 
 - (BOOL)isEditableCategory:(NSString *)category;
 - (BOOL)isEditableFile:(NSString *)filePath;
+- (BOOL)isEditableFile:(NSString *)filePath inCategory:(NSString *)category;
 - (NSArray *)fileTypesForCategoryKey:(NSString *)key;
 - (NSString *)categoryKeyForFileType:(NSString *)type;
 - (NSString *)dirForCategoryKey:(NSString *)key;

@@ -71,6 +71,13 @@ extern NSString *PCBrowserDidSetPathNotification;
  * dictionaries {Title, Path, Icon, File (absolute, for a file), Group (YES
  * for a row with rows inside)}; nil when there is no row at path. */
 - (NSArray *)navigatorChildrenOfPath:(NSString *)path;
+/* Absolute paths of the project's files, including its subprojects, in
+ * navigator order and independent of the file-name filter. */
+- (NSArray *)projectFilePaths;
+/* Collect editable file paths along with the same project file list. */
+- (NSArray *)projectFilePathsWithEditableFiles:(NSMutableSet *)editableFiles;
+/* Whether a file is editable in its own project and category. */
+- (BOOL)isEditableFileAtPath:(NSString *)filePath;
 - (NSString *)pathToSelectedFile;
 - (NSString *)selectedAbsoluteFilePath;
 - (NSString *)xcodeProjectPathForFilePath:(NSString *)filePath;

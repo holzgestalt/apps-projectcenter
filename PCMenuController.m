@@ -124,6 +124,13 @@
 
 // Edit
 
+- (void)findInProject:(id)sender
+{
+  PCProjectWindow *window = [[projectManager rootActiveProject] projectWindow];
+  [window makeKeyAndOrderFront:self];
+  [window showSearchNavigator];
+}
+
 - (void)addConvertMenu
 {
   NSMenu     *edit = [[[NSApp mainMenu] itemWithTitle:@"Edit"] submenu];
@@ -444,7 +451,7 @@
 			&& (action != @selector(startArchive:) || [[rootProject projectDict] objectForKey:@"XCODE_PROJECT_PATH"] != nil);
 	}
 
-  if ([menuItem action] == @selector(convertToXIB:))
+  if (action == @selector(convertToXIB:) || action == @selector(findInProject:))
   {
     return [projectManager rootActiveProject] != nil;
   }

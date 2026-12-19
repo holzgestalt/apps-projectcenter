@@ -34,6 +34,11 @@
 @class PCProjectManager;
 @class UTType;
 
+/* Read source text in its project encoding, preserving byte-order mark and
+ * encoding information for the editor when it saves. */
+NSString *PCReadSourceText(NSString *path, NSStringEncoding projectEncoding,
+                           NSStringEncoding *encoding, BOOL *hasUTF8BOM);
+
 enum {
   PCOpenFileOperation,
   PCSaveFileOperation,

@@ -1,7 +1,7 @@
 /*
  PCNavigators.h
 
- Breakpoint and debug navigators for the project window's sidebar.
+ Search, breakpoint, debug and issue navigators for the project window's sidebar.
 
  This file is part of GNUstep ProjectCenter.
 
@@ -67,6 +67,30 @@ void PCConfigureNavigatorFilterField(NSTextField *field);
  * (the default) when they can't be copied. */
 - (NSString *)textForCopyingItems:(NSArray *)items;
 - (void)_reloadOutlineExpandingAll;
+@end
+
+/* Search the project's source files and show matching locations by file. */
+@interface PCSearchNavigator : PCNavigator
+{
+  NSView        *searchBar;
+  NSPopUpButton *operationMode;
+  NSSearchField *searchField;
+  NSPopUpButton *searchMode;
+  NSButton      *matchCase;
+  NSTextField   *replacementField;
+  NSButton      *replaceButton;
+  NSButton      *replaceAllButton;
+  NSTextField   *searchStatus;
+  NSThread      *searchThread;
+  NSDictionary  *searchParameters;
+  NSString      *replacementSummary;
+  NSDictionary  *nextMatch;
+}
+- (void)focusSearchField;
+- (void)search:(id)sender;
+- (void)cancelSearch;
+- (void)replaceSelected:(id)sender;
+- (void)replaceAll:(id)sender;
 @end
 
 /* Exception, symbolic and file breakpoints. */

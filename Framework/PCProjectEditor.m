@@ -386,6 +386,8 @@
 {
   PCProject      *activeProject = [[_project projectManager] activeProject];
   NSString       *fileName = [filePath lastPathComponent];
+  PCProjectBrowser *browser = [_project projectBrowser];
+  NSString       *categoryPath = [[[browser categoryPathForFilePath:filePath] copy] autorelease];
   BOOL           editable = YES;
   id<CodeEditor> editor = nil;
   NSFileManager  *mgr = [NSFileManager defaultManager];
@@ -399,7 +401,7 @@
   }
 
   // Determine if file should be opened for read only
-  if (![_project isEditableFile:fileName])
+  if (!(categoryPath ? [browser isEditableFileAtPath:filePath] : [_project isEditableFile:fileName]))
   {
     editable = NO;
   }
@@ -418,8 +420,7 @@
 
   // Category path was changed by user's clicking inside browser.
   // That's why new category path must be transfered to editor.
-  NSString *categoryPath = [[_project projectBrowser] categoryPathForFilePath:filePath] ?: @"/";
-  [editor setCategoryPath:categoryPath];
+  [editor setCategoryPath:categoryPath ?: @"/"];
   [self orderFrontEditorForFile:filePath];
 
   // Reload last column because editor has just been loaded

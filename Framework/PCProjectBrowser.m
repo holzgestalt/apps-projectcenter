@@ -582,13 +582,25 @@ static NSMenu *FileFilterRecentsMenu(void)
   return item ? item->file : nil;
 }
 
-- (NSString *)categoryPathForFilePath:(NSString *)filePath
+- (PCSourceItem *)_sourceItemForFilePath:(NSString *)filePath
 {
   NSString *absolute = [filePath stringByStandardizingPath];
   for (PCSourceItem *item in [sourceItems allValues])
     if (item->file && [[[item->owner pathForFile:item->file forKey:[item->owner keyForCategory:item->category]] stringByStandardizingPath] isEqual:absolute])
-      return item->path;
+      return item;
   return nil;
+}
+
+- (NSString *)categoryPathForFilePath:(NSString *)filePath
+{
+  PCSourceItem *item = [self _sourceItemForFilePath:filePath];
+  return item ? item->path : nil;
+}
+
+- (BOOL)isEditableFileAtPath:(NSString *)filePath
+{
+  PCSourceItem *item = [self _sourceItemForFilePath:filePath];
+  return item && [item->owner isEditableFile:filePath inCategory:item->category];
 }
 
 - (NSArray *)navigatorItemsForFilePath:(NSString *)filePath
@@ -633,6 +645,44 @@ static NSMenu *FileFilterRecentsMenu(void)
     [items addObject:entry];
   }
   return items;
+}
+
+- (void)_collectFilePathsFromItems:(NSArray *)items
+                            paths:(NSMutableOrderedSet *)paths
+                    editableFiles:(NSMutableSet *)editableFiles
+{
+  for (PCSourceItem *item in items)
+  {
+    if (item->file)
+    {
+      NSString *file = [item->owner pathForFile:item->file
+                                         forKey:[item->owner keyForCategory:item->category]];
+      if (file)
+      {
+        file = [file stringByStandardizingPath];
+        if (editableFiles && ![paths containsObject:file] &&
+            [item->owner isEditableFile:file inCategory:item->category])
+          [editableFiles addObject:file];
+        [paths addObject:file];
+      }
+    }
+    [self loadChildrenOfItem:item];
+    if ([item->children count])
+      [self _collectFilePathsFromItems:item->children paths:paths editableFiles:editableFiles];
+  }
+}
+
+- (NSArray *)projectFilePaths
+{
+  return [self projectFilePathsWithEditableFiles:nil];
+}
+
+- (NSArray *)projectFilePathsWithEditableFiles:(NSMutableSet *)editableFiles
+{
+  NSMutableOrderedSet *paths = [NSMutableOrderedSet orderedSet];
+
+  [self _collectFilePathsFromItems:sourceRoots paths:paths editableFiles:editableFiles];
+  return [paths array];
 }
 
 - (NSString *)nameOfSelectedFile { PCSourceItem *item = [self selectedItem]; return item ? item->file : nil; }

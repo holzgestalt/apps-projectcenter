@@ -185,6 +185,12 @@
                                                 <action selector="performFindPanelAction:" target="-1" id="x59"/>
                                             </connections>
                                         </menuItem>
+                                        <menuItem title="Find in Project…" keyEquivalent="F" id="pc-find-project-menu">
+                                            <modifierMask key="keyEquivalentModifierMask" shift="YES" command="YES"/>
+                                            <connections>
+                                                <action selector="findInProject:" target="g227" id="pc-find-project-action"/>
+                                            </connections>
+                                        </menuItem>
                                         <menuItem title="Find Next" tag="2" keyEquivalent="g" id="g123">
                                             <connections>
                                                 <action selector="performFindPanelAction:" target="-1" id="x60"/>

@@ -86,6 +86,9 @@
 
 @optional
 
+// The current source, including unsaved edits, for project-wide search.
+- (NSString *)sourceText;
+
 // Installs the project editor's history buttons beside the file's path bar.
 - (void)setFileHistoryView:(NSView *)view;
 

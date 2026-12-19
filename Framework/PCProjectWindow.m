@@ -207,9 +207,10 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 {
   NSRect frame = NSMakeRect(0, 0, 240, 400);
   NSArray *images = [NSArray arrayWithObjects:@"GSNavigatorProjectTemplate",
+                     @"NSTouchBarSearchTemplate",
                      @"GSNavigatorBreakpointsTemplate", @"GSNavigatorDebugTemplate",
                      @"GSNavigatorIssuesTemplate", nil];
-  NSArray *labels = [NSArray arrayWithObjects:@"Project", @"Breakpoints", @"Debug",
+  NSArray *labels = [NSArray arrayWithObjects:@"Project", @"Search", @"Breakpoints", @"Debug",
                      @"Issues", nil];
   NSArray *views;
   NSInteger i;
@@ -223,7 +224,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   [navigatorArea setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
 
   navigatorSelector = [[[NSSegmentedControl alloc] initWithFrame:
-                        NSMakeRect(8, NSHeight(frame) - 30, 160, 24)] autorelease];
+                        NSMakeRect(5, NSHeight(frame) - 30, 150, 24)] autorelease];
   [navigatorSelector setSegmentCount:[images count]];
   for (i = 0; i < [images count]; i++)
   {
@@ -237,7 +238,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
     [image setTemplate:YES];
 #endif
     [navigatorSelector setImage:image forSegment:i];
-    [navigatorSelector setWidth:36 forSegment:i];
+    [navigatorSelector setWidth:28 forSegment:i];
     [[navigatorSelector cell] setToolTip:[labels objectAtIndex:i] forSegment:i];
   }
   [[navigatorSelector cell] setTrackingMode:NSSegmentSwitchTrackingSelectOne];
@@ -252,11 +253,12 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   [navigatorTabs setTabViewType:NSNoTabsNoBorder];
   [navigatorTabs setDrawsBackground:NO];
   [navigatorTabs setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+  searchNavigator = [[PCSearchNavigator alloc] initWithProject:project];
   breakpointNavigator = [[PCBreakpointNavigator alloc] initWithProject:project];
   debugNavigator = [[PCDebugNavigator alloc] initWithProject:project];
   issueNavigator = [[PCIssueNavigator alloc] initWithProject:project];
   views = [NSArray arrayWithObjects:[[project projectBrowser] view],
-           [breakpointNavigator view], [debugNavigator view],
+           [searchNavigator view], [breakpointNavigator view], [debugNavigator view],
            [issueNavigator view], nil];
   for (i = 0; i < [views count]; i++)
   {
@@ -280,7 +282,11 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 
 - (void)navigatorSelectorChanged:(id)sender
 {
-  [self selectNavigatorAtIndex:[navigatorSelector selectedSegment]];
+  NSInteger index = [navigatorSelector selectedSegment];
+  if (index == [navigatorTabs indexOfTabViewItemWithIdentifier:@"Search"])
+    [self showSearchNavigator];
+  else
+    [self selectNavigatorAtIndex:index];
 }
 
 - (void)selectNavigatorAtIndex:(NSInteger)index
@@ -296,9 +302,20 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   return [navigatorTabs indexOfTabViewItem:[navigatorTabs selectedTabViewItem]];
 }
 
+- (id)searchNavigator { return searchNavigator; }
 - (id)breakpointNavigator { return breakpointNavigator; }
 - (id)debugNavigator { return debugNavigator; }
 - (id)issueNavigator { return issueNavigator; }
+
+- (void)showSearchNavigator
+{
+  if (![self isNavigatorVisible])
+  {
+    [self toggleNavigator:self];
+  }
+  [self selectNavigatorAtIndex:[navigatorTabs indexOfTabViewItemWithIdentifier:@"Search"]];
+  [searchNavigator focusSearchField];
+}
 
 - (void)showIssueNavigator
 {
@@ -336,7 +353,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   /* Like Xcode: show the call stack whenever the program pauses. */
   if ([[[aNotif userInfo] objectForKey:@"State"] isEqual:PCDebuggerStateStopped])
   {
-    [self selectNavigatorAtIndex:2];
+    [self selectNavigatorAtIndex:[navigatorTabs indexOfTabViewItemWithIdentifier:@"Debug"]];
   }
 }
 
@@ -818,7 +835,7 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
   [v_split setDelegate:self];
 
   /*
-   * Navigators: project files, breakpoints and the debugger's call stack
+   * Navigators: project files, search, breakpoints, call stack and issues.
    */
   [self _createNavigatorArea];
   browserView = navigatorArea;
@@ -984,6 +1001,8 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
   [projectWindow close];
   RELEASE(bottomView);
   RELEASE(navigatorArea);
+  [searchNavigator cancelSearch];
+  RELEASE(searchNavigator);
   RELEASE(breakpointNavigator);
   RELEASE(debugNavigator);
   RELEASE(issueNavigator);

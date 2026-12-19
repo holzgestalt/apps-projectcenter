@@ -39,6 +39,7 @@
 #import <ProjectCenter/PCProjectBuilder.h>
 #import <ProjectCenter/PCProjectEditor.h>
 #import <ProjectCenter/PCDefinitionFinder.h>
+#import <ProjectCenter/PCFileManager.h>
 #import <ProjectCenter/PCProjectWindow.h>
 #import <ProjectCenter/PCLogController.h>
 
@@ -643,62 +644,6 @@
 
 @end
 
-/* Source files are read in the encoding their project gives them (Xcode's
- * fileEncoding; 0 when there is none), else as UTF-8. A UTF-16 file (with
- * its byte order mark) stays UTF-16, and a UTF-8 byte order mark is kept.
- * A file that doesn't decode is read in the default C string encoding, as
- * before, else as Latin-1. The encoding is returned so that saving keeps
- * it. */
-static NSString *PCEditorReadText(NSString *path,
-                                  NSStringEncoding projectEncoding,
-                                  NSStringEncoding *encoding,
-                                  BOOL *hasUTF8BOM)
-{
-  NSData              *data = [NSData dataWithContentsOfFile:path];
-  const unsigned char *bytes = [data bytes];
-  NSUInteger          length = [data length];
-  NSString            *text = nil;
-
-  *encoding = NSUTF8StringEncoding;
-  *hasUTF8BOM = NO;
-  if (data == nil)
-  {
-    return nil;
-  }
-  if (length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE)
-                      || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
-  {
-    *encoding = NSUnicodeStringEncoding;
-  }
-  else if (length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-  {
-    *hasUTF8BOM = YES;
-    data = [data subdataWithRange:NSMakeRange(3, length - 3)];
-  }
-  if (projectEncoding != 0 && *encoding == NSUTF8StringEncoding
-      && (*hasUTF8BOM == NO || projectEncoding == NSUTF8StringEncoding))
-  {
-    text = [[NSString alloc] initWithData:data encoding:projectEncoding];
-    if (text != nil)
-    {
-      *encoding = projectEncoding;
-      return AUTORELEASE(text);
-    }
-  }
-  text = [[NSString alloc] initWithData:data encoding:*encoding];
-  if (text == nil && *encoding == NSUTF8StringEncoding && *hasUTF8BOM == NO)
-  {
-    *encoding = [NSString defaultCStringEncoding];
-    text = [[NSString alloc] initWithData:data encoding:*encoding];
-    if (text == nil)
-    {
-      *encoding = NSISOLatin1StringEncoding;
-      text = [[NSString alloc] initWithData:data encoding:*encoding];
-    }
-  }
-  return AUTORELEASE(text);
-}
-
 /* The bytes to save text in the encoding it was read in. Text that the
  * encoding can't hold is saved as UTF-8, which then becomes the encoding. */
 static NSData *PCEditorTextData(NSString *text,
@@ -1055,7 +1000,7 @@ static NSData *PCEditorTextData(NSString *text,
   [attributes setObject:[NSNumber numberWithInt: 0] // disable ligatures
                  forKey:NSLigatureAttributeName];
 
-  text  = PCEditorReadText(_path, [self _projectEncoding], &_encoding, &_hasUTF8BOM);
+  text  = PCReadSourceText(_path, [self _projectEncoding], &_encoding, &_hasUTF8BOM);
   attributedString = [attributedString initWithString:text attributes:attributes];
   [attributes release];
 
@@ -1180,6 +1125,11 @@ static NSData *PCEditorTextData(NSString *text,
 - (NSWindow *)editorWindow
 {
   return _window;
+}
+
+- (NSString *)sourceText
+{
+  return [_storage string];
 }
 
 - (NSView *)editorView
@@ -1519,7 +1469,7 @@ static NSData *PCEditorTextData(NSString *text,
    postNotificationName:PCEditorWillRevertNotification
    object:self];
 
-  text = PCEditorReadText(_path, [self _projectEncoding], &_encoding, &_hasUTF8BOM);
+  text = PCReadSourceText(_path, [self _projectEncoding], &_encoding, &_hasUTF8BOM);
   if (text == nil)
   {
     return NO;
@@ -1642,7 +1592,7 @@ static NSData *PCEditorTextData(NSString *text,
   {
     return;
   }
-  text = PCEditorReadText(_path, [self _projectEncoding], &encoding, &hasUTF8BOM);
+  text = PCReadSourceText(_path, [self _projectEncoding], &encoding, &hasUTF8BOM);
   if (text == nil)
   {
     return;

@@ -1204,7 +1204,12 @@ PCResourceArrayFromProjectValue(id value)
 // May file will be edited in PC editor?
 - (BOOL)isEditableFile:(NSString *)filePath
 {
-  NSString *key = [self keyForCategory:[projectBrowser nameOfSelectedCategory]];
+  return [self isEditableFile:filePath inCategory:[projectBrowser nameOfSelectedCategory]];
+}
+
+- (BOOL)isEditableFile:(NSString *)filePath inCategory:(NSString *)category
+{
+  NSString *key = [self keyForCategory:category];
   NSString *fileName = [filePath lastPathComponent];
   NSString *extension = [filePath pathExtension];
 
