@@ -232,6 +232,7 @@ static NSMenu *FileFilterRecentsMenu(void)
 
 - (void)dealloc
 {
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_focusRevealedRow) object:nil];
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   [outline setDelegate:nil]; [outline setDataSource:nil];
   [filterField setDelegate:nil]; [filterField setTarget:nil];
@@ -705,18 +706,25 @@ static NSMenu *FileFilterRecentsMenu(void)
   return [[(item ? item->owner : project) projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
 }
 
-- (void)selectXcodeProjectAtPath:(NSString *)path
+- (NSString *)categoryPathForXcodeProjectAtPath:(NSString *)path
 {
+  path = [path stringByStandardizingPath];
   for (PCSourceItem *item in [sourceItems objectEnumerator])
   {
     NSString *itemPath = item->xcodeProject;
     if (item->projectRoot) itemPath = [[item->owner projectDict] objectForKey:@"XCODE_PROJECT_PATH"];
     if ([[itemPath stringByStandardizingPath] isEqual:path])
     {
-      [self setPath:item->path];
-      return;
+      return item->path;
     }
   }
+  return nil;
+}
+
+- (void)selectXcodeProjectAtPath:(NSString *)path
+{
+  NSString *categoryPath = [self categoryPathForXcodeProjectAtPath:path];
+  if (categoryPath) [self setPath:categoryPath];
 }
 
 - (NSString *)nameOfSelectedCategory
@@ -799,6 +807,44 @@ static NSMenu *FileFilterRecentsMenu(void)
   ASSIGN(sourcePath,path);
   updatingSelection = NO;
   [[NSNotificationCenter defaultCenter] postNotificationName:PCBrowserDidSetPathNotification object:self];
+  return YES;
+}
+
+- (void)_focusRevealedRow
+{
+  NSWindow *window = [outline window];
+  if (!window) return;
+  [window displayIfNeeded];
+  NSInteger row = [outline selectedRow];
+  if (row >= 0)
+  {
+    [outline scrollRowToVisible:row];
+    [window makeFirstResponder:outline];
+  }
+}
+
+- (BOOL)revealPath:(NSString *)path
+{
+  PCSourceItem *item = [self itemForCategoryPath:path];
+  if (!item) return NO;
+  if (filteredChildren && ![filteredChildren objectForKey:item->path])
+  {
+    [filterField setStringValue:@""];
+    [self setFileFilterText:@""];
+  }
+  if (![self setPath:item->path]) return NO;
+  NSInteger row = [outline rowForItem:item];
+  if (row < 0) return NO;
+  /* setPath: leaves an already selected row alone. An explicit Reveal
+   * must scroll it into view even when its selection has not changed. */
+  [outline scrollRowToVisible:row];
+#ifdef GNUSTEP
+  /* A native theme may need to show the newly selected tab first. */
+  [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_focusRevealedRow) object:nil];
+  [self performSelector:@selector(_focusRevealedRow) withObject:nil afterDelay:0];
+#else
+  [self _focusRevealedRow];
+#endif
   return YES;
 }
 - (void)reloadLastColumnAndNotify:(BOOL)notify

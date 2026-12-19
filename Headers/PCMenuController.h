@@ -94,6 +94,9 @@
 - (void)addConvertMenu;
 - (void)convertToXIB:(id)sender;
 
+// Navigation
+- (void)revealInProjectNavigator:(id)sender;
+
 // Tools
 - (void)showInspector:(id)sender;
 - (void)showEditorPanel:(id)sender;

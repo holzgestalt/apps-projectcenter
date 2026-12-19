@@ -121,6 +121,8 @@
 - (id)debugNavigator;
 - (id)issueNavigator;
 - (void)showSearchNavigator;
+- (BOOL)canRevealInProjectNavigator;
+- (void)revealInProjectNavigator;
 /* Show the navigator with the issue tab, as Xcode does for a build. */
 - (void)showIssueNavigator;
 - (void)toggleBottomArea:(id)sender;

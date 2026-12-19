@@ -349,6 +349,22 @@ int main(int argc, char **argv)
     gtk_editable_set_text(GTK_EDITABLE(filterEntry), "");
     Check([outline numberOfRows] == unfilteredCount, @"clearing restores the previous outline expansion");
     Check([[sourceTree nameOfSelectedFile] isEqual:@"EditGlyphData/GSWindowController.m"], @"clearing restores the file selection");
+    /* Reveal the open editor from another navigator, even when the file
+     * navigator is hidden and its filename filter excludes that editor. */
+    PCProjectWindow *revealWindow = [project projectWindow];
+    id<CodeEditor> revealedEditor = [[project projectEditor] activeEditor];
+    NSString *revealedPath = [revealedEditor path];
+    gtk_editable_set_text(GTK_EDITABLE(filterEntry), "no matching file 123");
+    [revealWindow selectNavigatorAtIndex:1];
+    [revealWindow toggleNavigator:nil];
+    Check([revealWindow canRevealInProjectNavigator], @"the currently open editor can be revealed");
+    [revealWindow revealInProjectNavigator];
+    PumpEvents(0.1);
+    Check([revealWindow isNavigatorVisible] && [revealWindow selectedNavigatorIndex] == 0,
+          @"Reveal in Project Navigator shows the file navigator");
+    Check([[sourceTree selectedAbsoluteFilePath] isEqual:revealedPath] && [[fileFilter stringValue] length] == 0
+          && [[project projectEditor] activeEditor] == revealedEditor,
+          @"revealing selects the open file and clears a filter hiding it");
     NSRect enlarged = [window frame]; enlarged.size.width += 120; enlarged.size.height += 80;
     [window setFrame:enlarged display:YES];
     Check(fabs([sidebar frame].size.width - sidebarWidth) < 1, @"window resize preserves sidebar width");
@@ -361,6 +377,11 @@ int main(int argc, char **argv)
     [sourceTree click:outline];
     PCXcodeProjectEditor *overviewEditor = [[project projectWindow] xcodeProjectEditor];
     Check(overviewEditor != nil && [[overviewEditor view] window] == [[project projectWindow] valueForKey:@"projectWindow"], @"project row shows the project editor");
+    [revealWindow selectNavigatorAtIndex:1];
+    [revealWindow revealInProjectNavigator];
+    PumpEvents(0.1);
+    Check([revealWindow selectedNavigatorIndex] == 0 && [[sourceTree path] isEqual:@"/@EditGlyphData"]
+          && [revealWindow xcodeProjectEditor] == overviewEditor, @"reveal selects the project row from project settings");
     Check([tabs numberOfItems] == sourceTabCount + 1 && [tabs indexOfSelectedItem] != sourceTab, @"project settings open in their own selected tab");
     NSInteger settingsTab = [tabs indexOfSelectedItem];
     [tabs performSelectItemAtIndex:sourceTab];

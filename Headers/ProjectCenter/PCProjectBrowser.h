@@ -81,6 +81,7 @@ extern NSString *PCBrowserDidSetPathNotification;
 - (NSString *)pathToSelectedFile;
 - (NSString *)selectedAbsoluteFilePath;
 - (NSString *)xcodeProjectPathForFilePath:(NSString *)filePath;
+- (NSString *)categoryPathForXcodeProjectAtPath:(NSString *)path;
 - (void)selectXcodeProjectAtPath:(NSString *)path;
 
 // Returns nil if multiple categories selected
@@ -95,6 +96,8 @@ extern NSString *PCBrowserDidSetPathNotification;
 
 - (NSString *)path;
 - (BOOL)setPath:(NSString *)path;
+/* Explicitly reveal and focus a row, clearing a filename filter if needed. */
+- (BOOL)revealPath:(NSString *)path;
 - (void)reloadLastColumnAndNotify:(BOOL)yn;
 - (void)reloadLastColumnAndSelectFile:(NSString *)file;
 

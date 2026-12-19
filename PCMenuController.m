@@ -131,6 +131,11 @@
   [window showSearchNavigator];
 }
 
+- (void)revealInProjectNavigator:(id)sender
+{
+  [[[projectManager rootActiveProject] projectWindow] revealInProjectNavigator];
+}
+
 - (void)addConvertMenu
 {
   NSMenu     *edit = [[[NSApp mainMenu] itemWithTitle:@"Edit"] submenu];
@@ -455,6 +460,9 @@
   {
     return [projectManager rootActiveProject] != nil;
   }
+
+  if (action == @selector(revealInProjectNavigator:))
+    return [[[projectManager rootActiveProject] projectWindow] canRevealInProjectNavigator];
 
   if ([[aProject projectDict] objectForKey:@"XCODE_PROJECT_PATH"])
   {

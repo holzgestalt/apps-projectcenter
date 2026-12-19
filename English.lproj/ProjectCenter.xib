@@ -234,6 +234,18 @@
                         </items>
                     </menu>
                 </menuItem>
+                <menuItem title="Navigation" id="pc-navigation-menu">
+                    <menu key="submenu" title="Navigation" id="pc-navigation-submenu">
+                        <items>
+                            <menuItem title="Reveal in Project Navigator" keyEquivalent="J" id="pc-reveal-project-menu">
+                                <modifierMask key="keyEquivalentModifierMask" shift="YES" command="YES"/>
+                                <connections>
+                                    <action selector="revealInProjectNavigator:" target="g227" id="pc-reveal-project-action"/>
+                                </connections>
+                            </menuItem>
+                        </items>
+                    </menu>
+                </menuItem>
                 <menuItem title="Tools" id="g138" userLabel="MenuItem284">
                     <menu key="submenu" title="Tools" id="g141" userLabel="GormNSMenu47">
                         <items>

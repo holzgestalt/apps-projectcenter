@@ -41,6 +41,7 @@
 #import "PCFileInspector.h"
 #import "PCInterfaceEditor.h"
 #import "PCXcodeProject.h"
+#import "PCXcodeProjectEditor.h"
 
 #import <Protocols/Preferences.h>
 #import <Protocols/CodeEditorView.h>
@@ -90,6 +91,7 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
 @interface PCProjectWindow (Layout)
 - (void)_createToolbar;
 - (void)_createNavigatorArea;
+- (id<CodeEditor>)_editorInProjectPane;
 - (void)_updateFileInspector;
 - (void)_setBottomAreaVisible:(BOOL)visible;
 - (void)_showInBottomArea:(NSView *)view;
@@ -315,6 +317,43 @@ static NSString * const PCRestorableWindowedFilesKey = @"PCWindowedFiles";
   }
   [self selectNavigatorAtIndex:[navigatorTabs indexOfTabViewItemWithIdentifier:@"Search"]];
   [searchNavigator focusSearchField];
+}
+
+- (NSString *)_navigatorPathForCurrentEditor
+{
+  PCProjectBrowser *browser = [project projectBrowser];
+  id<CodeEditor> active = [[project projectEditor] activeEditor];
+  id<CodeEditor> editor = ([active isWindowed] && [[active editorWindow] isKeyWindow])
+    ? active : [self _editorInProjectPane];
+  if (editor)
+  {
+    NSString *path = [browser categoryPathForFilePath:[editor path]];
+    if (!path && [editor categoryPath])
+    {
+      /* Resolving the editor's saved category may load a previously
+       * collapsed subproject after the navigator has been rebuilt. */
+      [browser projectFileForCategoryPath:[editor categoryPath]];
+      path = [browser categoryPathForFilePath:[editor path]];
+    }
+    return path;
+  }
+  PCXcodeProjectEditor *settings = [self xcodeProjectEditor];
+  return settings ? [browser categoryPathForXcodeProjectAtPath:[settings projectPath]] : nil;
+}
+
+- (BOOL)canRevealInProjectNavigator
+{
+  return [self _navigatorPathForCurrentEditor] != nil;
+}
+
+- (void)revealInProjectNavigator
+{
+  NSString *path = [[[self _navigatorPathForCurrentEditor] copy] autorelease];
+  if (!path) return;
+  [self makeKeyAndOrderFront:self];
+  if (![self isNavigatorVisible]) [self toggleNavigator:self];
+  [self selectNavigatorAtIndex:[navigatorTabs indexOfTabViewItemWithIdentifier:@"Project"]];
+  [[project projectBrowser] revealPath:path];
 }
 
 - (void)showIssueNavigator
