@@ -635,26 +635,12 @@ class Build:
     def __init__(self, args):
         self.args = args
         self.swift_objects = set()
-        # The theme the platform chose (ProjectCenter's Deployment); none
-        # links no theme, so the application's own default applies.
+        # The theme the platform chose (ProjectCenter's Deployment); the
+        # application's default is used unless a framework needs a provider.
         self.theme = args.theme or os.environ.get('GNUSTEP_APPLICATION_THEME') or None
-        self.sdk = None
-        # A theme that is not installed (as in a plain GNUstep, or Archive's
-        # container) leaves the application with GNUstep's own look.
-        self.theme_package = 'gnustep-theme-' + self.theme if self.theme else None
-        if self.theme_package:
-            try:
-                installed = subprocess.run(['pkg-config', '--exists', self.theme_package]).returncode == 0
-            except FileNotFoundError:
-                installed = False
-            if not installed:
-                print(f'warning: the theme {self.theme} is not installed; building without it', file=sys.stderr)
-                self.theme_package = None
-        module = output(['pkg-config', '--variable=xcode_sdk', self.theme_package]) if self.theme_package else ''
-        if module:
-            spec = importlib.util.spec_from_file_location('theme_sdk', path_in_build_environment(module))
-            self.sdk = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(self.sdk)
+        self.theme_package, self.sdk = self.load_theme(self.theme)
+        if self.theme and not self.theme_package:
+            print(f'warning: the theme {self.theme} is not installed; building without it', file=sys.stderr)
         self.replacements = getattr(self.sdk, 'REPLACED_FRAMEWORKS', {})
         self.projects = {}
         self.ordered = []
@@ -681,6 +667,8 @@ class Build:
         for project, ref in self.selected_targets:
             self.visit(project, ref)
         self.selected = self.selected_targets[0]
+        self.target_frameworks = {}
+        self.select_webkit_sdk()
         selected_settings = self.selected[0].settings(self.selected[1])
         self.option_flags = [flag for key, flags in GNUSTEP_OPTIONS.items()
                              if str(selected_settings.get(key, '')).upper() == 'YES' for flag in flags]
@@ -692,6 +680,90 @@ class Build:
         self.generated_headers = {}
         self.sdk_library = None
         self.separate_sdk = self.sdk is not None and any(self.is_dynamic_library(*target) for target in self.ordered)
+
+    def load_theme(self, theme):
+        if not theme:
+            return None, None
+        package = 'gnustep-theme-' + theme
+        try:
+            installed = subprocess.run(['pkg-config', '--exists', package]).returncode == 0
+        except FileNotFoundError:
+            installed = False
+        if not installed:
+            return None, None
+        module = output(['pkg-config', '--variable=xcode_sdk', package])
+        path = path_in_build_environment(module) if module else None
+        if path is None or not path.is_file():
+            # Older theme metadata may omit the SDK path.
+            libdir = output(['pkg-config', '--variable=libdir', package])
+            if not libdir:
+                return package, None
+            path = path_in_build_environment(libdir) / 'GNUstep' / 'ThemeSDK' / theme / 'Compatibility' / 'xcode-sdk.py'
+            if not path.is_file():
+                return package, None
+        spec = importlib.util.spec_from_file_location('theme_sdk', path)
+        sdk = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sdk)
+        return package, sdk
+
+    def frameworks_for_targets(self, targets):
+        frameworks = set()
+        for project, ref in targets:
+            target = (project, ref)
+            if target not in self.target_frameworks:
+                names = {Path(project.objects[fileid].get('path', '')).stem
+                         for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase')}
+                if 'WebKit' not in names:
+                    # Xcode autolinks frameworks when their headers are imported.
+                    sources = {project.paths[fileid] for fileid, _ in project.files(ref, 'PBXSourcesBuildPhase')
+                               if fileid in project.paths}
+                    files = sources | {source.with_suffix('.h') for source in sources}
+                    files.update(project.paths[fileid] for fileid, _ in project.files(ref, 'PBXHeadersBuildPhase')
+                                 if fileid in project.paths)
+                    settings = project.settings(ref)
+                    for key in ('GCC_PREFIX_HEADER', 'SWIFT_OBJC_BRIDGING_HEADER'):
+                        if settings.get(key):
+                            files.add(project.root / project.expand(settings[key], ref, settings))
+                    if any(path.is_file() and re.search(
+                            rb'^\s*#\s*(?:import|include)\s*[<"]WebKit/WebKit\.h[>"]',
+                            path.read_bytes(), re.MULTILINE) for path in files):
+                        names.add('WebKit')
+                self.target_frameworks[target] = names
+            frameworks.update(self.target_frameworks[target])
+        return frameworks
+
+    def select_webkit_sdk(self):
+        if 'WebKit' not in self.frameworks_for_targets(self.ordered):
+            return
+        if 'WebKit' in self.replacements:
+            return
+        # A WebKit view needs a theme that can host GTK widgets. When the
+        # deployment uses Application Default, select an installed GTK SDK.
+        if not self.theme_package or self.theme == 'Default':
+            for theme in ('GTK4Native', 'GTK4Adwaita'):
+                package, sdk = self.load_theme(theme)
+                replacements = getattr(sdk, 'REPLACED_FRAMEWORKS', {})
+                if 'WebKit' in replacements:
+                    self.theme, self.theme_package, self.sdk = theme, package, sdk
+                    self.replacements = replacements
+                    print(f'note: using the installed {theme} theme for WebKit', file=sys.stderr)
+                    # The SDK may also replace products such as Sparkle.
+                    self.ordered.clear()
+                    self.requirements.clear()
+                    self.link_requirements.clear()
+                    for project, ref in self.selected_targets:
+                        self.visit(project, ref)
+                    return
+        if self.args.action == 'build' and not self.args.describe:
+            message = ('WebKit requires a GTK4Native or GTK4Adwaita theme SDK. '
+                       'Choose an installed GTK theme in the target\'s Deployment settings '
+                       'or rebuild its GNUstep toolchain with that theme.')
+            if any(Path(project.objects[fileid].get('path', '')).stem == 'WebKit'
+                   for project, ref in self.ordered
+                   for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase')):
+                raise ValueError(message)
+            # An import may be guarded by an Apple-only conditional.
+            print(f'warning: {message}', file=sys.stderr)
 
     def load(self, path):
         path = path.resolve()
@@ -1169,10 +1241,7 @@ class Build:
         flags = getattr(self.sdk, 'framework_flags', None)
         if flags is None:
             return [], []
-        frameworks = {Path(project.objects[fileid].get('path', '')).stem
-                      for project, ref in self.closure(target)
-                      for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase')}
-        return flags(frameworks)
+        return flags(self.frameworks_for_targets(self.closure(target)))
 
     def compile_target(self, project, ref, include, sdk_only=False):
         settings = self.build_settings(project, ref)

@@ -391,9 +391,11 @@ its platforms here, not its `SDKROOT`.
   ProjectCenter's image is built with (Default, Classic, GTK4Native and the
   other themes below), and none for another image, whose themes ProjectCenter
   doesn't know. A chosen theme that isn't there is shown as "not installed";
-  the build then warns and links none. **Application Default** links none,
-  so the application's own default applies (ProjectCenter's compiler no
-  longer falls back to GTK4Native). There is no Native: a Mac target, which
+  the build then warns and uses the application's default. **Application
+  Default** normally uses the application's own default. A target that uses
+  WebKit needs a GTK host for its web view. ProjectCenter selects an installed
+  GTK4Native or GTK4Adwaita SDK when the theme is Application Default, Default,
+  or unavailable. There is no Native: a Mac target, which
   Xcode builds, has the native UI and no theme.
 - **Other themes**: toolchains and ProjectCenter's image have GTK4Native and
   libs-gui's Default and Classic. Others are built into them from the
