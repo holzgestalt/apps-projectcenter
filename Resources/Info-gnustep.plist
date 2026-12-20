@@ -39,7 +39,6 @@
       NSUnixExtensions = ( pcproj, xcodeproj, pbxproj );
     },
     {
-      NSDocumentClass = PCClassDocument;
       NSHumanReadableName = "Objective C class file";
       NSIcon = ProjectCenter.editor/Resources/FileM.tiff;
       NSName = GSClassType;
@@ -47,7 +46,6 @@
       NSUnixExtensions = ( m );
     },
     {
-      NSDocumentClass = PCClassDocument;
       NSHumanReadableName = "Objective C++ class file";
       NSIcon = ProjectCenter.editor/Resources/FileMM.tiff;
       NSName = GSClassType;
@@ -55,7 +53,6 @@
       NSUnixExtensions = ( mm );
     },    
     {
-      NSDocumentClass = PCHeaderDocument;
       NSHumanReadableName = "C or Objective C header file";
       NSIcon = ProjectCenter.editor/Resources/FileH.tiff;
       NSName = GSPCHeaderType;
@@ -63,7 +60,6 @@
       NSUnixExtensions = ( h );
     },
     {
-      NSDocumentClass = PCCDocument;
       NSHumanReadableName = "C file";
       NSIcon = ProjectCenter.editor/Resources/FileC.tiff;
       NSName = GSPCCType;
