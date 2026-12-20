@@ -175,6 +175,13 @@ enum {
   NSLog (@"PCProjectLauncher: dealloc");
 #endif
   [[NSNotificationCenter defaultCenter] removeObserver:self];
+  if (launchTask)
+  {
+    if ([launchTask isRunning]) [launchTask terminate];
+    RELEASE(launchTask);
+  }
+  RELEASE(readHandle);
+  RELEASE(errorReadHandle);
   if ([debugger isDebugging])
   {
     [debugger stopDebugging];
@@ -198,7 +205,7 @@ enum {
 
 - (BOOL)isRunning
 {
-  return _isRunning;
+  return launchTask != nil;
 }
 
 - (BOOL)isDebugging
@@ -319,7 +326,7 @@ enum {
 
 - (void)performRun
 {
-  if (!_isRunning && !_isDebugging)
+  if (![self isRunning] && !_isDebugging)
   {
     [runButton performClick:self];
   }
@@ -327,9 +334,9 @@ enum {
 
 - (void)performStop
 {
-  if (_isRunning)
+  if (launchTask)
   {
-    [runButton performClick:self];
+    [launchTask terminate];
   }
   else if (_isDebugging)
   {
@@ -339,7 +346,7 @@ enum {
 
 - (void)performDebug
 {
-  if (!_isRunning && !_isDebugging)
+  if (![self isRunning] && !_isDebugging)
   {
     [self debug:self];
   }
@@ -525,11 +532,16 @@ enum {
   {
     PCLogStatus(self, @"task will terminate");
     [launchTask terminate];
+    RELEASE(args);
     return;
   }
 
   // Setting I/O
   logPipe = [NSPipe pipe];
+  if (readHandle)
+    [NOTIFICATION_CENTER removeObserver:self
+                                  name:NSFileHandleDataAvailableNotification
+                                object:readHandle];
   RELEASE(readHandle);
   readHandle = [[logPipe fileHandleForReading] retain];
   [stdOut setString:@""];
@@ -541,6 +553,10 @@ enum {
                             object:readHandle];
 
   errorPipe = [NSPipe pipe];
+  if (errorReadHandle)
+    [NOTIFICATION_CENTER removeObserver:self
+                                  name:NSFileHandleDataAvailableNotification
+                                object:errorReadHandle];
   RELEASE(errorReadHandle);
   errorReadHandle = [[errorPipe fileHandleForReading] retain];
   [stdOut setString:@""];
@@ -582,12 +598,27 @@ enum {
   [launchTask setLaunchPath:executablePath];
   [launchTask setStandardOutput:logPipe];
   [launchTask setStandardError:errorPipe];
-  [launchTask launch];
+  NSError *launchError = nil;
+  if ([launchTask launchAndReturnError:&launchError])
+  {
+    [debugButton setEnabled:NO];
+  }
+  else
+  {
+    [NOTIFICATION_CENTER removeObserver:self name:NSTaskDidTerminateNotification object:launchTask];
+    [NOTIFICATION_CENTER removeObserver:self name:NSFileHandleDataAvailableNotification object:readHandle];
+    [NOTIFICATION_CENTER removeObserver:self name:NSFileHandleDataAvailableNotification object:errorReadHandle];
+    RELEASE(launchTask);
+    launchTask = nil;
+    RELEASE(readHandle);
+    readHandle = nil;
+    RELEASE(errorReadHandle);
+    errorReadHandle = nil;
+    [runButton setState:NSControlStateValueOff];
+    PCRunAlert(@"Run", @"Could not launch the executable:\n%@",
+                @"Close", nil, nil, [launchError localizedDescription]);
+  }
 
-  [debugButton setEnabled:NO];
-
-  _isRunning = YES;
-  _isErrorRunning = YES;
   RELEASE(args);
 }
 
@@ -602,13 +633,8 @@ enum {
                                  name: NSTaskDidTerminateNotification
                                object: launchTask];
 
-  // Wait if there are data available.
-  if (_isRunning || _isErrorRunning)
-  {
-    [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
-                             beforeDate: [NSDate distantFuture]];
-  }
-
+  // The pipe notifications drain any remaining output independently of the
+  // task lifetime. A subprocess may keep a pipe open after the task exits.
   [runButton setState:NSControlStateValueOff];
   [debugButton setState:NSControlStateValueOff];
   [runButton setEnabled:YES];
@@ -625,6 +651,8 @@ enum {
 {
   NSData *data;
 
+  if ([aNotif object] != readHandle) return;
+
   if ((data = [readHandle availableData]) && [data length] > 0)
   {
     [self logData:data error:NO];
@@ -636,13 +664,14 @@ enum {
                                    name: NSFileHandleDataAvailableNotification
                                  object: readHandle];
 
-    _isRunning = NO;
   }
 }
 
 - (void)logErrOut:(NSNotification *)aNotif
 {
   NSData *data;
+
+  if ([aNotif object] != errorReadHandle) return;
 
   if ((data = [errorReadHandle availableData]) && [data length] > 0)
   {
@@ -655,7 +684,6 @@ enum {
                                    name: NSFileHandleDataAvailableNotification
                                  object: errorReadHandle];
 
-    _isErrorRunning = NO;
   }
 }
 
