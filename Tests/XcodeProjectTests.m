@@ -691,6 +691,16 @@ static void TestDeployment(void)
   linuxTarget = [PCXcodeTarget GNUstepTargetOfOverview:overview];
   Check([[macTarget SDK] isEqual:PCTargetSDKMacOS]
         && [[linuxTarget name] isEqual:@"Sample Linux"], @"a Mac and a Linux target");
+  for (NSDictionary *scheme in [PCXcodeProject schemesOfProjectAtPath:bundle])
+    Check([[scheme objectForKey:@"AllowsCrossToolchain"] boolValue],
+          [NSString stringWithFormat:@"Mac and Linux schemes can be cross compiled: %@", scheme]);
+  /* The scheme cache compares file dates to the second. */
+  [NSThread sleepForTimeInterval:1.1];
+  Check([macTarget setBuildSetting:@"SDKROOT" to:@"iphoneos" ofProjectAtPath:bundle error:&error], error);
+  for (NSDictionary *scheme in [PCXcodeProject schemesOfProjectAtPath:bundle])
+    if ([[scheme objectForKey:@"Targets"] containsObject:[macTarget name]])
+      Check(![[scheme objectForKey:@"AllowsCrossToolchain"] boolValue], @"an iOS scheme is not cross compiled");
+  Check([macTarget setBuildSetting:@"SDKROOT" to:nil ofProjectAtPath:bundle error:&error], error);
   list = [PCDeployment deploymentsOfProjectAtPath:bundle];
   Check([list count] == 1 && [[[list objectAtIndex:0] format] isEqual:PCPackageFormatMacApp]
         && [[[list objectAtIndex:0] name] isEqual:@"macOS"],

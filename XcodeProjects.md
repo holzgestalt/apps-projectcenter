@@ -297,8 +297,10 @@ As in Xcode, the toolbar of an Xcode project chooses what Build and Run do:
   destination's architecture and Release builds both. **My Mac (GNUstep)**,
   shown where GNUstep is installed, builds and runs with GNUstep instead (see
   below).
-- **Cross toolchains** appear in the Destination menu for GNUstep schemes
-  and library schemes added in ProjectCenter. The entries include the
+- **Cross toolchains** appear in the Destination menu for every desktop
+  scheme (macOS or GNUstep targets, not iOS and the other mobile systems) and
+  for library schemes added in ProjectCenter. A macOS target needs no
+  `SDKROOT = gnustep` for that; its default destination stays this Mac. The entries include the
   distribution, release and CPU architecture. Cross destinations support
   Build and Clean. Run and Debug are disabled. Use **Manage Toolchains…**
   to make or register an installation. The chosen destination is remembered

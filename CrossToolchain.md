@@ -132,8 +132,8 @@ the Mac (a subproject's, such as Sparkle, which the setting doesn't reach) are n
 linked: `xcode-clang` warns about each, and packaging leaves them out of the bundle.
 The code that uses them has to be left out too (step 3).
 
-EditGlyphData is set up this way: its `common.xcconfig` includes `GNUstep.xcconfig`,
-and the EditGlyphData target lists its Mac-only sources and runs the packaging phase.
+EditGlyphData isn't set up this way: it has a target of its own for Linux, which
+ProjectCenter builds without these settings.
 
 ### Archive
 

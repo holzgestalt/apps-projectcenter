@@ -35,6 +35,51 @@ static BOOL SupportsGNUstep(NSDictionary *target, NSDictionary *objects)
   return [SDKOfRawTarget(target, objects) isEqual:PCTargetSDKGNUstep];
 }
 
+/* Whether a target builds for a desktop system, so it can be cross compiled
+ * for GNUstep too: any target but one only for Apple's mobile systems, in
+ * any configuration. The target's settings override the project's. */
+static BOOL DesktopTarget(NSDictionary *target, NSDictionary *objects, NSDictionary *project)
+{
+  NSArray *mobile = @[@"iphone", @"appletv", @"watch", @"xr"];
+  NSArray *desktop = @[@"macosx", @"gnustep", @"linux"];
+  NSDictionary *targetList = [objects objectForKey:[target objectForKey:@"buildConfigurationList"]];
+  NSDictionary *projectList = [objects objectForKey:[project objectForKey:@"buildConfigurationList"]];
+
+  if (target == nil) return NO;
+  for (NSString *identifier in [targetList objectForKey:@"buildConfigurations"])
+  {
+    NSDictionary *config = [objects objectForKey:identifier];
+    NSMutableDictionary *settings = [NSMutableDictionary dictionary];
+
+    for (NSString *other in [projectList objectForKey:@"buildConfigurations"])
+    {
+      NSDictionary *base = [objects objectForKey:other];
+      if ([[base objectForKey:@"name"] isEqual:[config objectForKey:@"name"]])
+        [settings addEntriesFromDictionary:[base objectForKey:@"buildSettings"]];
+    }
+    [settings addEntriesFromDictionary:[config objectForKey:@"buildSettings"]];
+
+    id platforms = [settings objectForKey:@"SUPPORTED_PLATFORMS"];
+    if ([platforms isKindOfClass:[NSArray class]]) platforms = [platforms componentsJoinedByString:@" "];
+    BOOL listsDesktop = NO, listsMobile = NO;
+    for (NSString *platform in [[platforms lowercaseString] componentsSeparatedByString:@" "])
+    {
+      if ([desktop containsObject:platform]) listsDesktop = YES;
+      for (NSString *prefix in mobile)
+        if ([platform hasPrefix:prefix]) listsMobile = YES;
+    }
+    if (listsDesktop) return YES;
+    if (listsMobile) continue;
+
+    NSString *sdk = [[[settings objectForKey:@"SDKROOT"] lastPathComponent] lowercaseString];
+    BOOL mobileSDK = NO;
+    for (NSString *prefix in mobile)
+      if ([sdk hasPrefix:prefix]) mobileSDK = YES;
+    if (!mobileSDK) return YES;
+  }
+  return NO;
+}
+
 static NSMutableDictionary *Group(NSString *name)
 {
   return [NSMutableDictionary dictionaryWithObjectsAndKeys:
@@ -1897,11 +1942,13 @@ static NSArray *ReadSchemes(NSString *path)
     [schemes addObject:scheme];
   }
 
-  /* Build-only schemes can also be explicitly GNUstep targets. */
+  /* Desktop schemes can be cross compiled; build-only schemes can also be
+   * explicitly GNUstep targets. */
   for (NSMutableDictionary *scheme in schemes)
   {
     NSArray *references = [scheme objectForKey:@"BuildReferences"];
     BOOL buildsWithGNUstep = [references count] > 0;
+    BOOL desktop = [references count] > 0;
     for (NSDictionary *reference in references)
     {
       NSString *container = [reference objectForKey:@"Project"];
@@ -1914,7 +1961,9 @@ static NSArray *ReadSchemes(NSString *path)
           if ([[[entries objectForKey:identifier] objectForKey:@"name"] isEqual:[reference objectForKey:@"Name"]])
           { target = [entries objectForKey:identifier]; break; }
       if (!SupportsGNUstep(target, entries)) buildsWithGNUstep = NO;
+      if (!DesktopTarget(target, entries, owner ?: project)) desktop = NO;
     }
+    if (desktop) [scheme setObject:@YES forKey:@"AllowsCrossToolchain"];
     if (buildsWithGNUstep) [scheme setObject:@YES forKey:@"SupportsGNUstep"];
   }
 
@@ -2072,7 +2121,8 @@ static void SaveManagedSchemeState(NSString *path, NSDictionary *state)
       [scheme setObject:name forKey:@"RunTarget"];
     [scheme setObject:([type isEqual:@"com.apple.product-type.application"] && [projectPath isEqual:path]
                        ? @[name] : @[]) forKey:@"ArchiveTargets"];
-    if ([type hasPrefix:@"com.apple.product-type.framework"] || [type hasPrefix:@"com.apple.product-type.library"])
+    if ([type hasPrefix:@"com.apple.product-type.framework"] || [type hasPrefix:@"com.apple.product-type.library"]
+        || DesktopTarget(target, objects, project))
       [scheme setObject:@YES forKey:@"AllowsCrossToolchain"];
     if (SupportsGNUstep(target, objects)) [scheme setObject:@YES forKey:@"SupportsGNUstep"];
     NSArray *configurations = [self buildConfigurationsForScheme:scheme atPath:path];
