@@ -2064,6 +2064,14 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared, NSString *pr
       [configurations setObject:configuration forKey:[actions objectForKey:action]];
     }
   }
+  /* Every target the scheme uses, its test targets too: Xcode makes no
+   * scheme of its own for them. */
+  NSMutableArray *covered = [NSMutableArray arrayWithArray:allTargets];
+  for (NSXMLElement *testable in Elements(root, @"TestAction/Testables/TestableReference/BuildableReference"))
+  {
+    NSString *name = Attribute(testable, @"BlueprintName");
+    if (name && ![covered containsObject:name]) [covered addObject:name];
+  }
   NSDictionary *runReference = ReadBuildReference(
     [Elements(root, @"LaunchAction/BuildableProductRunnable/BuildableReference") lastObject], project);
   runTarget = [runReference objectForKey:@"Name"];
@@ -2080,6 +2088,7 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared, NSString *pr
     [scheme setObject:runReference forKey:@"RunReference"];
   }
 	if (archiveTargets) [scheme setObject:archiveTargets forKey:@"ArchiveTargets"];
+  [scheme setObject:covered forKey:@"CoveredTargets"];
   return scheme;
 }
 
@@ -2111,7 +2120,8 @@ static NSArray *ConfigurationNames(NSDictionary *objects, NSDictionary *project)
           valueForKey:@"Name"];
 }
 
-static NSArray *ReadSchemes(NSString *path)
+/* The schemes of one project, as Xcode lists them for it. */
+static NSArray *ProjectSchemes(NSString *path)
 {
   NSDictionary   *project = nil;
   NSDictionary   *objects = ProjectObjects(path, &project);
@@ -2140,7 +2150,7 @@ static NSArray *ReadSchemes(NSString *path)
   }
   for (NSDictionary *scheme in schemes)
   {
-    [built addObjectsFromArray:[scheme objectForKey:@"Targets"]];
+    [built addObjectsFromArray:[scheme objectForKey:@"CoveredTargets"] ?: [scheme objectForKey:@"Targets"]];
   }
 
   /* Xcode creates a scheme for each target that none builds, with the
@@ -2159,7 +2169,9 @@ static NSArray *ReadSchemes(NSString *path)
     NSString            *type = [target objectForKey:@"productType"];
     NSMutableDictionary *scheme;
 
-    if (![name isKindOfClass:[NSString class]] || [built containsObject:name])
+    /* Nor one for a target whose name a scheme has already. */
+    if (![name isKindOfClass:[NSString class]] || [built containsObject:name]
+        || [[schemes valueForKey:@"Name"] containsObject:name])
     {
       continue;
     }
@@ -2245,6 +2257,90 @@ static NSArray *ReadSchemes(NSString *path)
   return schemes;
 }
 
+/* The projects a project references (Sparkle.xcodeproj in a Frameworks
+ * group, say), and theirs, in the order of their paths. */
+static void CollectSubprojects(NSString *path, NSMutableSet *visited, NSMutableArray *result)
+{
+  NSDictionary        *project = nil;
+  NSDictionary        *objects;
+  NSMutableDictionary *paths = [NSMutableDictionary dictionary];
+  NSString            *folder = [path stringByDeletingLastPathComponent];
+
+  if ([visited containsObject:[path stringByResolvingSymlinksInPath]]) return;
+  [visited addObject:[path stringByResolvingSymlinksInPath]];
+  objects = ProjectObjects(path, &project);
+  if (objects == nil) return;
+  ReadGroup([project objectForKey:@"mainGroup"], folder, folder, folder, objects,
+            paths, nil, nil, nil, [NSMutableSet set], nil);
+  for (NSString *file in [[paths allValues] sortedArrayUsingSelector:@selector(localizedStandardCompare:)])
+  {
+    if (![[file pathExtension] isEqual:@"xcodeproj"]) continue;
+    if ([visited containsObject:[file stringByResolvingSymlinksInPath]]) continue;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:[file stringByAppendingPathComponent:@"project.pbxproj"]])
+      continue;
+    [result addObject:file];
+    CollectSubprojects(file, visited, result);
+  }
+}
+
+/* A container of a subproject's scheme, relative to the main project's
+ * folder where it is inside it. */
+static NSString *MainContainer(NSString *container, NSString *subFolder, NSString *mainFolder)
+{
+  NSString *full = [container isAbsolutePath] ? container : [subFolder stringByAppendingPathComponent:container];
+  NSString *prefix = [mainFolder stringByAppendingString:@"/"];
+
+  full = [full stringByStandardizingPath];
+  return [full hasPrefix:prefix] ? [full substringFromIndex:[prefix length]] : full;
+}
+
+static NSDictionary *MainReference(NSDictionary *reference, NSString *subFolder, NSString *mainFolder)
+{
+  NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:reference];
+
+  [result setObject:MainContainer([reference objectForKey:@"Project"] ?: @"", subFolder, mainFolder)
+             forKey:@"Project"];
+  return result;
+}
+
+/* As Xcode's scheme menu: the project's schemes, then those of the
+ * projects it references, each in the order and visibility Xcode keeps for
+ * that project. A subproject's scheme named like one before it is left
+ * out. */
+static NSArray *ReadSchemes(NSString *path, NSArray *subprojects)
+{
+  NSMutableArray *schemes = [NSMutableArray arrayWithArray:ProjectSchemes(path)];
+  NSMutableSet   *names = [NSMutableSet setWithArray:[schemes valueForKey:@"Name"]];
+  NSString       *mainFolder = [[path stringByDeletingLastPathComponent] stringByStandardizingPath];
+
+  for (NSString *subproject in subprojects)
+  {
+    NSString *subFolder = [[subproject stringByDeletingLastPathComponent] stringByStandardizingPath];
+    NSString *container = MainContainer([subproject lastPathComponent], subFolder, mainFolder);
+
+    for (NSMutableDictionary *scheme in ProjectSchemes(subproject))
+    {
+      NSMutableArray *references = [NSMutableArray array];
+
+      if ([names containsObject:[scheme objectForKey:@"Name"]]) continue;
+      [names addObject:[scheme objectForKey:@"Name"]];
+      for (NSDictionary *reference in [scheme objectForKey:@"BuildReferences"])
+      {
+        [references addObject:MainReference(reference, subFolder, mainFolder)];
+      }
+      [scheme setObject:references forKey:@"BuildReferences"];
+      if ([scheme objectForKey:@"RunReference"])
+      {
+        [scheme setObject:MainReference([scheme objectForKey:@"RunReference"], subFolder, mainFolder)
+                   forKey:@"RunReference"];
+      }
+      [scheme setObject:container forKey:@"Container"];
+      [schemes addObject:scheme];
+    }
+  }
+  return schemes;
+}
+
 /* The architecture of this computer, also when running under Rosetta. */
 static NSString *NativeArchitecture(void)
 {
@@ -2264,23 +2360,41 @@ static NSString *NativeArchitecture(void)
 #endif
 }
 
+/* The signature of a project and the subprojects whose schemes it lists. */
+static NSString *SchemesSignature(NSString *path, NSArray *subprojects)
+{
+  NSMutableString *signature = [NSMutableString stringWithString:ProjectSignature(path)];
+
+  for (NSString *subproject in subprojects)
+  {
+    [signature appendFormat:@"||%@", ProjectSignature(subproject)];
+  }
+  return signature;
+}
+
 + (NSArray *)schemesOfProjectAtPath:(NSString *)path
 {
   static NSMutableDictionary *cache = nil;
-  NSString *signature;
-  NSArray  *schemes;
+  NSDictionary *entry;
+  NSArray      *subprojects;
+  NSArray      *schemes;
 
   path = ProjectBundlePath(path);
-  signature = ProjectSignature(path);
   if (cache == nil)
   {
     cache = [NSMutableDictionary new];
   }
-  schemes = [[cache objectForKey:path] objectForKey:@"Schemes"];
-  if (schemes == nil || ![[[cache objectForKey:path] objectForKey:@"Signature"] isEqual:signature])
+  entry = [cache objectForKey:path];
+  schemes = [entry objectForKey:@"Schemes"];
+  subprojects = [entry objectForKey:@"Subprojects"];
+  if (schemes == nil || ![[entry objectForKey:@"Signature"] isEqual:SchemesSignature(path, subprojects)])
   {
-    schemes = ReadSchemes(path);
-    [cache setObject:@{@"Schemes": schemes, @"Signature": signature} forKey:path];
+    NSMutableArray *found = [NSMutableArray array];
+
+    CollectSubprojects(path, [NSMutableSet set], found);
+    schemes = ReadSchemes(path, found);
+    [cache setObject:@{@"Schemes": schemes, @"Subprojects": found,
+                       @"Signature": SchemesSignature(path, found)} forKey:path];
   }
   return schemes;
 }

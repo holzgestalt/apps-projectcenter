@@ -1648,6 +1648,75 @@ static NSString *SchemeXML(NSString *target, NSString *run, NSString *archive, B
           archive];
 }
 
+/* A referenced project's schemes are listed after the project's own, as in
+ * Xcode's scheme menu, and a target only tested by a scheme gets none. */
+static void TestSubprojectSchemes(void)
+{
+  NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString *bundle = [root stringByAppendingPathComponent:@"Main.xcodeproj"];
+  NSString *subUser = [NSString stringWithFormat:@"Sub/Sub.xcodeproj/xcuserdata/%@.xcuserdatad/xcschemes", NSUserName()];
+  NSArray  *schemes;
+  NSDictionary *kit = nil, *helper = nil;
+
+  Write(root, @"Main.xcodeproj/project.pbxproj", @"// !$*UTF8*$!\n{objectVersion=77; rootObject=PROJ; objects={"
+        "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(APP,TESTS);buildConfigurationList=PLIST;};"
+        "PLIST={isa=XCConfigurationList;buildConfigurations=(PDEBUG);};"
+        "PDEBUG={isa=XCBuildConfiguration;name=Debug;buildSettings={};};"
+        "APP={isa=PBXNativeTarget;name=App;productType=\"com.apple.product-type.application\";};"
+        "TESTS={isa=PBXNativeTarget;name=AppTests;productType=\"com.apple.product-type.bundle.unit-test\";};"
+        "ROOT={isa=PBXGroup;children=(SUBREF);sourceTree=\"<group>\";};"
+        "SUBREF={isa=PBXFileReference;lastKnownFileType=\"wrapper.pb-project\";path=Sub/Sub.xcodeproj;sourceTree=\"<group>\";};};}");
+  Write(root, @"Main.xcodeproj/xcshareddata/xcschemes/App.xcscheme",
+        @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Scheme version=\"1.7\"><BuildAction><BuildActionEntries>"
+        "<BuildActionEntry buildForRunning=\"YES\"><BuildableReference BlueprintIdentifier=\"APP\" BlueprintName=\"App\" "
+        "ReferencedContainer=\"container:Main.xcodeproj\"/></BuildActionEntry></BuildActionEntries></BuildAction>"
+        "<TestAction buildConfiguration=\"Debug\"><Testables><TestableReference><BuildableReference BlueprintIdentifier=\"TESTS\" "
+        "BlueprintName=\"AppTests\" ReferencedContainer=\"container:Main.xcodeproj\"/></TestableReference></Testables></TestAction>"
+        "<LaunchAction buildConfiguration=\"Debug\"/></Scheme>");
+  Write(root, @"Sub/Sub.xcodeproj/project.pbxproj", @"// !$*UTF8*$!\n{objectVersion=77; rootObject=SPROJ; objects={"
+        "SPROJ={isa=PBXProject;mainGroup=SROOT;targets=(KIT,HELPER,SAPP);buildConfigurationList=SLIST;};"
+        "SLIST={isa=XCConfigurationList;buildConfigurations=(SDEBUG);};"
+        "SDEBUG={isa=XCBuildConfiguration;name=Debug;buildSettings={};};"
+        "KIT={isa=PBXNativeTarget;name=Kit;productType=\"com.apple.product-type.framework\";};"
+        "HELPER={isa=PBXNativeTarget;name=Helper;productType=\"com.apple.product-type.tool\";};"
+        "SAPP={isa=PBXNativeTarget;name=App;productType=\"com.apple.product-type.application\";};"
+        "SROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}");
+  Write(root, @"Sub/Sub.xcodeproj/xcshareddata/xcschemes/Kit.xcscheme",
+        @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Scheme version=\"1.7\"><BuildAction><BuildActionEntries>"
+        "<BuildActionEntry buildForRunning=\"YES\"><BuildableReference BlueprintIdentifier=\"KIT\" BlueprintName=\"Kit\" "
+        "ReferencedContainer=\"container:Sub.xcodeproj\"/></BuildActionEntry></BuildActionEntries></BuildAction>"
+        "<LaunchAction buildConfiguration=\"Debug\"/></Scheme>");
+  Write(root, [subUser stringByAppendingPathComponent:@"xcschememanagement.plist"],
+        @"{SchemeUserState={\"Helper.xcscheme_^#shared#^_\"={orderHint=0;};\"Kit.xcscheme_^#shared#^_\"={orderHint=1;};};}");
+
+  schemes = [PCXcodeProject schemesOfProjectAtPath:bundle];
+  Check([[schemes valueForKey:@"Name"] isEqual:(@[@"App", @"Helper", @"Kit"])],
+        [NSString stringWithFormat:@"the project's schemes, then the subproject's in its own order, without a "
+         "second App and without one for the test target: %@", [schemes valueForKey:@"Name"]]);
+  for (NSDictionary *scheme in schemes)
+  {
+    if ([[scheme objectForKey:@"Name"] isEqual:@"Kit"]) kit = scheme;
+    if ([[scheme objectForKey:@"Name"] isEqual:@"Helper"]) helper = scheme;
+  }
+  Check([[[[kit objectForKey:@"BuildReferences"] lastObject] objectForKey:@"Project"] isEqual:@"Sub/Sub.xcodeproj"]
+        && [[kit objectForKey:@"Container"] isEqual:@"Sub/Sub.xcodeproj"]
+        && [[[helper objectForKey:@"RunReference"] objectForKey:@"Project"] isEqual:@"Sub/Sub.xcodeproj"]
+        && [[helper objectForKey:@"Implicit"] boolValue],
+        [NSString stringWithFormat:@"a subproject's targets are found relative to the project: %@ %@", kit, helper]);
+
+  /* A scheme added to the subproject appears. */
+  Write(root, @"Sub/Sub.xcodeproj/xcshareddata/xcschemes/Extra.xcscheme",
+        @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Scheme version=\"1.7\"><BuildAction><BuildActionEntries>"
+        "<BuildActionEntry buildForRunning=\"YES\"><BuildableReference BlueprintIdentifier=\"KIT\" BlueprintName=\"Kit\" "
+        "ReferencedContainer=\"container:Sub.xcodeproj\"/></BuildActionEntry></BuildActionEntries></BuildAction></Scheme>");
+  [[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSinceNow:5]}
+                                   ofItemAtPath:[root stringByAppendingPathComponent:@"Sub/Sub.xcodeproj/xcshareddata/xcschemes"]
+                                          error:NULL];
+  Check([[[PCXcodeProject schemesOfProjectAtPath:bundle] valueForKey:@"Name"] containsObject:@"Extra"],
+        @"a scheme added to the subproject is read again");
+  [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+}
+
 /* Schemes as Xcode lists them, and the scheme, configuration and destination
  * that the toolbar chooses for xcodebuild. */
 static void TestBuildSelection(void)
@@ -1829,8 +1898,9 @@ static void TestManagedSchemesAndDestinations(void)
   [PCToolchain endSetupAtPath:fedora];
 
   NSArray *groups = [PCXcodeProject schemeTargetGroupsAtPath:project];
-  Check([groups count] == 2 && [[PCXcodeProject toolbarSchemesAtPath:project] count] == 1,
-        @"subproject targets appear in the picker before they appear in the toolbar");
+  Check([groups count] == 2 && [[[PCXcodeProject toolbarSchemesAtPath:project] valueForKey:@"Name"]
+                                 isEqual:(@[@"App", @"Core"])],
+        @"a subproject's targets are in the picker, and in the toolbar with a scheme of their own, as in Xcode");
   NSDictionary *target = [[[groups lastObject] objectForKey:@"Targets"] firstObject];
   NSString *identifier = [PCXcodeProject saveSchemeNamed:@"Core Framework" target:target identifier:nil atPath:project];
   NSDictionary *metadata = @{@"XCODE_PROJECT_PATH":project, @"XCODE_TARGET":@"App"};
@@ -1871,9 +1941,11 @@ static void TestManagedSchemesAndDestinations(void)
   Check([[PCXcodeProject saveSchemeNamed:@"Core Library" target:target identifier:identifier atPath:project]
          isEqual:identifier], @"renaming preserves the scheme identifier and its selections");
   [PCXcodeProject setScheme:renamed visible:NO atPath:project];
-  Check([[PCXcodeProject toolbarSchemesAtPath:project] count] == 1, @"hiding a pinned scheme removes it from the toolbar");
+  Check([[[PCXcodeProject toolbarSchemesAtPath:project] valueForKey:@"Name"] isEqual:(@[@"App", @"Core"])],
+        @"hiding a pinned scheme removes it from the toolbar");
   [PCXcodeProject removeManagedScheme:renamed atPath:project];
-  Check([[PCXcodeProject managedSchemesAtPath:project] count] == 1, @"remove only the custom scheme");
+  Check([[[PCXcodeProject managedSchemesAtPath:project] valueForKey:@"Name"] isEqual:(@[@"App", @"Core"])],
+        @"remove only the custom scheme");
 
   for (NSString *key in keys)
   {
@@ -2209,6 +2281,7 @@ int main(int argc, char **argv)
       NSLog(@"EditGlyphData: %lu source files, %lu headers, %lu interfaces", (unsigned long)[[dict objectForKey:@"CLASS_FILES"] count], (unsigned long)[[dict objectForKey:@"HEADER_FILES"] count], (unsigned long)[[dict objectForKey:@"INTERFACES"] count]);
     }
     TestBuildSelection();
+    TestSubprojectSchemes();
     TestManagedSchemesAndDestinations();
     TestSeveralApplicationTargets();
     TestTargetSDK();

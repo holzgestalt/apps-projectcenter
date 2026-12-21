@@ -277,9 +277,14 @@ As in Xcode, the toolbar of an Xcode project chooses what Build and Run do:
 - **Scheme**: the targets to build, and the target that Run starts. The menu
   lists the schemes as Xcode does: the shared ones (`xcshareddata/xcschemes`),
   your own (`xcuserdata/<user>.xcuserdatad/xcschemes`), and one for each
-  target that no scheme builds, which Xcode (and `xcodebuild`) create by
-  themselves. They are in the order of Xcode's Manage Schemes, which also
-  hides schemes. A scheme without a run target (a framework, say) only
+  target that no scheme uses (to build or to test) and whose name no scheme
+  has, which Xcode (and `xcodebuild`) create by themselves. They are in the
+  order of Xcode's Manage Schemes, which also hides schemes. After them come
+  the schemes of the projects the project references (such as a framework's
+  `.xcodeproj` in a group), made the same way and in the order Xcode keeps
+  for each of them, as Xcode's scheme menu and `xcodebuild -list` show them.
+  A referenced project's scheme with the name of one listed before is left
+  out; `xcodebuild` would find both under that name. A scheme without a run target (a framework, say) only
   builds. Schemes added or changed in Xcode appear the next time the menu
   opens.
 - **Manage Schemes…** at the bottom of the Scheme menu lets you show or hide
