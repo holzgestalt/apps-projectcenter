@@ -6,12 +6,17 @@
 {
   NSScrollView *scrollView;
   NSView *form;
-  NSString *filePath;
+  NSArray *filePaths;
   NSString *projectPath;
+  /* One row per target for all of filePaths: {Name, Identifier, State
+   * (NSControlStateValue), Editable, Detail}. */
   NSArray *targets;
   CGFloat top;
 }
 - (NSView *)view;
 - (void)setFilePath:(NSString *)file projectPath:(NSString *)project;
+/* Several files: their membership is changed together, and a target that
+ * has only some of them shows the mixed state. */
+- (void)setFilePaths:(NSArray *)files projectPath:(NSString *)project;
 - (void)reload;
 @end

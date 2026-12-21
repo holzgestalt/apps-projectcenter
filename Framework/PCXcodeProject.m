@@ -1345,10 +1345,9 @@ static BOOL RemoveMembershipObject(NSMutableString *text, NSString *identifier)
   return YES;
 }
 
-+ (NSArray *)targetMembershipOfFile:(NSString *)file inProjectAtPath:(NSString *)path
+/* The membership rows of a file for every native target, from a parsed project. */
+static NSArray *MembershipOfFile(NSDictionary *plist, NSString *path, NSString *file)
 {
-  if (![path length] || ![file length]) return nil;
-  NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:PBXProjectFile(path)];
   NSDictionary *reference = MembershipFile(plist, path, file);
   if (!reference) return nil;
   NSDictionary *objects = plist[@"objects"];
@@ -1362,60 +1361,97 @@ static BOOL RemoveMembershipObject(NSMutableString *text, NSString *identifier)
   return rows;
 }
 
+/* Makes file a member of target or not, in the text of project.pbxproj. */
+static BOOL SetMembership(NSMutableString *text, NSString *path, NSString *file,
+                          BOOL member, NSString *target)
+{
+  NSDictionary *plist = [text propertyList];
+  NSDictionary *reference = MembershipFile(plist, path, file);
+  NSDictionary *objects = plist[@"objects"];
+  NSArray *targets = objects[plist[@"rootObject"] ?: @""][@"targets"];
+  if (!reference || ![targets containsObject:target]) return NO;
+  NSDictionary *row = MembershipOfTarget(reference, objects, targets, target);
+  if (!row || ![row[@"Editable"] boolValue]) return NO;
+  if ([row[@"Member"] boolValue] == member) return YES;
+
+  NSString *group = reference[@"Group"];
+  if (group)
+  {
+    NSString *exception = row[@"Exception"];
+    if (!exception)
+    {
+      exception = InsertMembershipObject(text, objects, @"PBXFileSystemSynchronizedBuildFileExceptionSet",
+                                         [NSString stringWithFormat:@"target = %@; ", PBXValue(target)]);
+      if (!exception || !ChangeArrayMember(text, group, @"exceptions", exception, YES)) return NO;
+    }
+    BOOL exceptionNeeded = member != [row[@"DefaultMember"] boolValue];
+    return ChangeArrayMember(text, exception, @"membershipExceptions", reference[@"RelativePath"], exceptionNeeded);
+  }
+  if (member)
+  {
+    NSString *phase = row[@"Phase"];
+    if (!phase)
+    {
+      phase = InsertMembershipObject(text, objects, reference[@"PhaseType"],
+                                     @"buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; ");
+      if (!phase || !ChangeArrayMember(text, target, @"buildPhases", phase, YES)) return NO;
+    }
+    NSString *entry = InsertMembershipObject(text, objects, @"PBXBuildFile",
+                                            [NSString stringWithFormat:@"fileRef = %@; ", PBXValue(reference[@"Reference"])]);
+    return entry && ChangeArrayMember(text, phase, @"files", entry, YES);
+  }
+
+  NSDictionary *matches = row[@"Entries"];
+  NSMutableSet *removed = [NSMutableSet set];
+  for (NSString *phase in matches)
+    for (NSString *entry in matches[phase])
+    {
+      if (!ChangeArrayMember(text, phase, @"files", entry, NO)) return NO;
+      [removed addObject:entry];
+    }
+  for (NSString *object in objects)
+    if (!matches[object] && [objects[object][@"files"] isKindOfClass:[NSArray class]])
+      [removed minusSet:[NSSet setWithArray:objects[object][@"files"]]];
+  for (NSString *entry in removed)
+    if (!RemoveMembershipObject(text, entry)) return NO;
+  return YES;
+}
+
++ (NSArray *)targetMembershipOfFile:(NSString *)file inProjectAtPath:(NSString *)path
+{
+  if (![path length] || ![file length]) return nil;
+  return MembershipOfFile([NSDictionary dictionaryWithContentsOfFile:PBXProjectFile(path)], path, file);
+}
+
++ (NSArray *)targetMembershipOfFiles:(NSArray *)files inProjectAtPath:(NSString *)path
+{
+  if (![path length] || ![files count]) return nil;
+  NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:PBXProjectFile(path)];
+  NSMutableArray *result = [NSMutableArray array];
+  for (NSString *file in files)
+  {
+    NSArray *rows = [file length] ? MembershipOfFile(plist, path, file) : nil;
+    [result addObject:rows ?: (id)[NSNull null]];
+  }
+  return result;
+}
+
 + (BOOL)setFile:(NSString *)file member:(BOOL)member ofTarget:(NSString *)target
   inProjectAtPath:(NSString *)path error:(NSString **)error
 {
   if (![file length] || ![path length] || ![target length]) return NO;
   return EditProject(path, error, ^BOOL(NSMutableString *text) {
-    NSDictionary *plist = [text propertyList];
-    NSDictionary *reference = MembershipFile(plist, path, file);
-    NSDictionary *objects = plist[@"objects"];
-    NSArray *targets = objects[plist[@"rootObject"] ?: @""][@"targets"];
-    if (!reference || ![targets containsObject:target]) return NO;
-    NSDictionary *row = MembershipOfTarget(reference, objects, targets, target);
-    if (!row || ![row[@"Editable"] boolValue]) return NO;
-    if ([row[@"Member"] boolValue] == member) return YES;
+    return SetMembership(text, path, file, member, target);
+  });
+}
 
-    NSString *group = reference[@"Group"];
-    if (group)
-    {
-      NSString *exception = row[@"Exception"];
-      if (!exception)
-      {
-        exception = InsertMembershipObject(text, objects, @"PBXFileSystemSynchronizedBuildFileExceptionSet",
-                                           [NSString stringWithFormat:@"target = %@; ", PBXValue(target)]);
-        if (!exception || !ChangeArrayMember(text, group, @"exceptions", exception, YES)) return NO;
-      }
-      BOOL exceptionNeeded = member != [row[@"DefaultMember"] boolValue];
-      return ChangeArrayMember(text, exception, @"membershipExceptions", reference[@"RelativePath"], exceptionNeeded);
-    }
-    if (member)
-    {
-      NSString *phase = row[@"Phase"];
-      if (!phase)
-      {
-        phase = InsertMembershipObject(text, objects, reference[@"PhaseType"],
-                                       @"buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; ");
-        if (!phase || !ChangeArrayMember(text, target, @"buildPhases", phase, YES)) return NO;
-      }
-      NSString *entry = InsertMembershipObject(text, objects, @"PBXBuildFile",
-                                              [NSString stringWithFormat:@"fileRef = %@; ", PBXValue(reference[@"Reference"])]);
-      return entry && ChangeArrayMember(text, phase, @"files", entry, YES);
-    }
-
-    NSDictionary *matches = row[@"Entries"];
-    NSMutableSet *removed = [NSMutableSet set];
-    for (NSString *phase in matches)
-      for (NSString *entry in matches[phase])
-      {
-        if (!ChangeArrayMember(text, phase, @"files", entry, NO)) return NO;
-        [removed addObject:entry];
-      }
-    for (NSString *object in objects)
-      if (!matches[object] && [objects[object][@"files"] isKindOfClass:[NSArray class]])
-        [removed minusSet:[NSSet setWithArray:objects[object][@"files"]]];
-    for (NSString *entry in removed)
-      if (!RemoveMembershipObject(text, entry)) return NO;
++ (BOOL)setFiles:(NSArray *)files member:(BOOL)member ofTarget:(NSString *)target
+  inProjectAtPath:(NSString *)path error:(NSString **)error
+{
+  if (![files count] || ![path length] || ![target length]) return NO;
+  return EditProject(path, error, ^BOOL(NSMutableString *text) {
+    for (NSString *file in files)
+      if (![file length] || !SetMembership(text, path, file, member, target)) return NO;
     return YES;
   });
 }

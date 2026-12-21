@@ -1110,9 +1110,11 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
 {
   PCProjectBrowser *browser = [project projectBrowser];
   id<CodeEditor> editor = [self _editorInProjectPane];
-  NSString *path = [browser selectedAbsoluteFilePath] ?: [editor path];
+  NSArray *paths = [browser selectedAbsoluteFilePaths];
+  NSString *path = [paths count] > 1 ? [paths firstObject] : ([browser selectedAbsoluteFilePath] ?: [editor path]);
   PCInterfaceEditor *interface = [(id)editor isKindOfClass:[PCInterfaceEditor class]] ? (id)editor : nil;
-  BOOL useInterfaceInspector = interface && [[path stringByStandardizingPath] isEqual:[[interface path] stringByStandardizingPath]];
+  BOOL useInterfaceInspector = [paths count] <= 1 && interface
+    && [[path stringByStandardizingPath] isEqual:[[interface path] stringByStandardizingPath]];
   BOOL present = showsFileInspector && [path length] && !useInterfaceInspector;
   BOOL wasPresent = fileInspectorArea && [fileInspectorArea superview] == h_split;
 
@@ -1120,7 +1122,9 @@ static void FillDestinations(NSPopUpButton *popUp, NSArray *destinations, NSDict
   if (present)
   {
     if (!fileInspector) [self _createFileInspector];
-    [fileInspector setFilePath:path projectPath:[browser xcodeProjectPathForFilePath:path]];
+    /* Files of another project than the first one's show no membership. */
+    [fileInspector setFilePaths:[paths count] > 1 ? paths : @[path]
+                    projectPath:[browser xcodeProjectPathForFilePath:path]];
   }
   if (present != wasPresent)
   {

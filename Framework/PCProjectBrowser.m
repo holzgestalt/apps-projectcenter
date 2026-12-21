@@ -696,6 +696,20 @@ static NSMenu *FileFilterRecentsMenu(void)
   return [item->owner pathForFile:item->file forKey:[item->owner keyForCategory:item->category]];
 }
 
+- (NSArray *)selectedAbsoluteFilePaths
+{
+  NSMutableOrderedSet *paths = [NSMutableOrderedSet orderedSet];
+  NSIndexSet *selection = [outline selectedRowIndexes];
+  for (NSUInteger row = [selection firstIndex]; row != NSNotFound; row = [selection indexGreaterThanIndex:row])
+  {
+    PCSourceItem *item = [outline itemAtRow:row];
+    NSString *file = item->file ? [item->owner pathForFile:item->file
+                                                    forKey:[item->owner keyForCategory:item->category]] : nil;
+    if (file) [paths addObject:file];
+  }
+  return [paths array];
+}
+
 - (NSString *)xcodeProjectPathForFilePath:(NSString *)filePath
 {
   if (![filePath length]) return nil;

@@ -12,6 +12,52 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
+/* One row per target for all the files: State is on when every file is a
+ * member, off when none is, and mixed otherwise. A target can be changed
+ * only when it can for every file. nil when a file is outside the project. */
+static NSArray *MergedMembership(NSArray *files, NSString *project)
+{
+  NSArray *membership = [PCXcodeProject targetMembershipOfFiles:files inProjectAtPath:project];
+  NSMutableArray *rows = [NSMutableArray array];
+  NSMutableDictionary *rowsByTarget = [NSMutableDictionary dictionary];
+
+  if (![membership count]) return nil;
+  for (id targets in membership)
+  {
+    if (![targets isKindOfClass:[NSArray class]]) return nil;
+    for (NSDictionary *target in targets)
+    {
+      NSMutableDictionary *row = rowsByTarget[target[@"Identifier"]];
+      id detail = target[@"Detail"] ?: [NSNull null];
+      if (!row)
+      {
+        row = [NSMutableDictionary dictionaryWithDictionary:@{@"Name": target[@"Name"],
+                                                              @"Identifier": target[@"Identifier"],
+                                                              @"Members": @0, @"Count": @0,
+                                                              @"Editable": @YES, @"Detail": detail}];
+        rowsByTarget[target[@"Identifier"]] = row;
+        [rows addObject:row];
+      }
+      row[@"Count"] = @([row[@"Count"] unsignedIntegerValue] + 1);
+      if ([target[@"Member"] boolValue]) row[@"Members"] = @([row[@"Members"] unsignedIntegerValue] + 1);
+      if (![target[@"Editable"] boolValue]) row[@"Editable"] = @NO;
+      if (![row[@"Detail"] isEqual:detail]) row[@"DetailsDiffer"] = @YES;
+    }
+  }
+  for (NSMutableDictionary *row in rows)
+  {
+    NSUInteger members = [row[@"Members"] unsignedIntegerValue];
+    if ([row[@"Count"] unsignedIntegerValue] != [files count]) row[@"Editable"] = @NO;
+    row[@"State"] = @(members == 0 ? NSControlStateValueOff
+                      : (members == [files count] ? NSControlStateValueOn : NSControlStateValueMixed));
+    if ([row[@"DetailsDiffer"] boolValue])
+      row[@"Detail"] = [row[@"Editable"] boolValue] ? [NSNull null] : @"Not every selected file can change";
+    if (row[@"Detail"] == [NSNull null]) [row removeObjectForKey:@"Detail"];
+    [row removeObjectsForKeys:@[@"Members", @"Count", @"DetailsDiffer"]];
+  }
+  return rows;
+}
+
 @implementation PCFileInspector
 
 - (id)init
@@ -33,7 +79,7 @@
 
 - (void)dealloc
 {
-  [filePath release]; [projectPath release]; [targets release];
+  [filePaths release]; [projectPath release]; [targets release];
   [form release]; [scrollView release];
   [super dealloc];
 }
@@ -67,9 +113,15 @@
 
 - (void)setFilePath:(NSString *)file projectPath:(NSString *)project
 {
-  if ((filePath == file || [filePath isEqual:file]) &&
+  [self setFilePaths:[file length] ? @[file] : nil projectPath:project];
+}
+
+- (void)setFilePaths:(NSArray *)files projectPath:(NSString *)project
+{
+  if (![files count]) files = nil;
+  if ((filePaths == files || [filePaths isEqual:files]) &&
       (projectPath == project || [projectPath isEqual:project])) return;
-  ASSIGNCOPY(filePath, file);
+  ASSIGNCOPY(filePaths, files);
   ASSIGNCOPY(projectPath, project);
   [[scrollView contentView] scrollToPoint:NSZeroPoint];
   [self reload];
@@ -78,21 +130,40 @@
 - (void)reload
 {
   while ([[form subviews] count]) [[[form subviews] lastObject] removeFromSuperview];
-  ASSIGN(targets, [PCXcodeProject targetMembershipOfFile:filePath inProjectAtPath:projectPath]);
+  ASSIGN(targets, [projectPath length] ? MergedMembership(filePaths, projectPath) : nil);
   top = 10;
 
-  if (![filePath length])
+  if (![filePaths count])
   {
     [self addLabel:@"Select a file" heading:NO detail:YES];
   }
   else
   {
-    NSString *extension = [filePath pathExtension];
-    NSString *type = [extension length] ? [[UTType typeWithFilenameExtension:extension] localizedDescription] : nil;
+    NSUInteger count = [filePaths count];
+    NSMutableSet *types = [NSMutableSet set];
+    for (NSString *file in filePaths)
+    {
+      NSString *extension = [file pathExtension];
+      NSString *type = [extension length] ? [[UTType typeWithFilenameExtension:extension] localizedDescription] : nil;
+      [types addObject:type ?: ([extension length] ? [extension uppercaseString] : @"File")];
+    }
     [self addLabel:@"Identity and Type" heading:YES detail:NO];
-    [self addLabel:[filePath lastPathComponent] heading:NO detail:NO];
-    [self addLabel:type ?: ([extension length] ? [extension uppercaseString] : @"File") heading:NO detail:YES];
-    [self addLabel:filePath heading:NO detail:YES];
+    if (count == 1)
+    {
+      [self addLabel:[filePaths[0] lastPathComponent] heading:NO detail:NO];
+      [self addLabel:[types anyObject] heading:NO detail:YES];
+      [self addLabel:filePaths[0] heading:NO detail:YES];
+    }
+    else
+    {
+      NSUInteger shown = count > 8 ? 7 : count;
+      [self addLabel:[NSString stringWithFormat:@"%lu Files", (unsigned long)count] heading:NO detail:NO];
+      [self addLabel:[types count] == 1 ? [types anyObject] : @"Multiple Types" heading:NO detail:YES];
+      for (NSUInteger i = 0; i < shown; i++)
+        [self addLabel:[filePaths[i] lastPathComponent] heading:NO detail:YES];
+      if (shown < count)
+        [self addLabel:[NSString stringWithFormat:@"and %lu more", (unsigned long)(count - shown)] heading:NO detail:YES];
+    }
     NSButton *reveal = [[[NSButton alloc] initWithFrame:NSZeroRect] autorelease];
     [reveal setTitle:@"Reveal in File Manager"];
     [reveal setBezelStyle:NSBezelStyleRounded];
@@ -106,7 +177,8 @@
       top += 12;
       [self addLabel:@"Target Membership" heading:YES detail:NO];
       if (![targets count])
-        [self addLabel:@"Membership is unavailable for this file" heading:NO detail:YES];
+        [self addLabel:count == 1 ? @"Membership is unavailable for this file"
+                                  : @"Membership is unavailable for these files" heading:NO detail:YES];
       for (NSUInteger i = 0; i < [targets count]; i++)
       {
         NSDictionary *target = targets[i];
@@ -115,7 +187,9 @@
         [check setTitle:target[@"Name"]];
         [[check cell] setControlSize:NSControlSizeSmall];
         [check setFont:[NSFont systemFontOfSize:11]];
-        [check setState:[target[@"Member"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff];
+        NSControlStateValue state = [target[@"State"] integerValue];
+        [check setAllowsMixedState:state == NSControlStateValueMixed];
+        [check setState:state];
         [check setEnabled:[target[@"Editable"] boolValue]];
         [check setTarget:self];
         [check setAction:@selector(changeMembership:)];
@@ -132,16 +206,27 @@
 
 - (void)revealFile:(id)sender
 {
-  [[NSWorkspace sharedWorkspace] selectFile:filePath inFileViewerRootedAtPath:[filePath stringByDeletingLastPathComponent]];
+  if ([filePaths count] == 1)
+  {
+    NSString *file = filePaths[0];
+    [[NSWorkspace sharedWorkspace] selectFile:file inFileViewerRootedAtPath:[file stringByDeletingLastPathComponent]];
+    return;
+  }
+  NSMutableArray *urls = [NSMutableArray array];
+  for (NSString *file in filePaths) [urls addObject:[NSURL fileURLWithPath:file]];
+  [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:urls];
 }
 
 - (void)changeMembership:(NSButton *)sender
 {
   NSInteger index = [sender tag];
   if (index < 0 || (NSUInteger)index >= [targets count]) return;
+  /* A click on a mixed or unchecked box adds every file, as in Xcode; the
+   * box's own next state is not used, as it cycles through mixed. */
+  BOOL member = [targets[index][@"State"] integerValue] != NSControlStateValueOn;
   NSString *error = nil;
-  BOOL saved = [PCXcodeProject setFile:filePath member:[sender state] == NSControlStateValueOn
-                             ofTarget:targets[index][@"Identifier"] inProjectAtPath:projectPath error:&error];
+  BOOL saved = [PCXcodeProject setFiles:filePaths member:member
+                              ofTarget:targets[index][@"Identifier"] inProjectAtPath:projectPath error:&error];
   if (!saved) PCRunAlert(@"Target Membership", @"%@", @"OK", nil, nil, error ?: @"The project could not be updated.");
   [self reload];
 }

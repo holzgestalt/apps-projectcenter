@@ -1416,6 +1416,23 @@ static void TestFileTargetMembership(void)
         && [membership(synchronized) isEqual:@[@YES, @NO]], @"removing exceptions restores the folder defaults");
   Check([PCXcodeProject targetMembershipOfFile:[root stringByAppendingPathComponent:@"outside.m"] inProjectAtPath:bundle] == nil,
         @"files without a project reference have no target membership");
+
+  /* Several files at once, as the inspector changes a multiple selection. */
+  NSString *helper = [root stringByAppendingPathComponent:@"Helper.swift"];
+  NSString *outside = [root stringByAppendingPathComponent:@"outside.m"];
+  NSArray *several = [PCXcodeProject targetMembershipOfFiles:@[source, helper, outside] inProjectAtPath:bundle];
+  Check([several count] == 3 && [[several[0] valueForKey:@"Member"] isEqual:@[@YES, @NO]]
+        && [[several[1] valueForKey:@"Member"] isEqual:@[@NO, @YES]] && several[2] == [NSNull null],
+        @"membership of several files reads each one, NSNull for a file outside the project");
+  Check([PCXcodeProject setFiles:@[source, helper] member:YES ofTarget:@"APP" inProjectAtPath:bundle error:&error]
+        && [membership(source) isEqual:@[@YES, @NO]] && [membership(helper) isEqual:@[@YES, @YES]], error);
+  NSString *beforeFailure = [NSString stringWithContentsOfFile:pbx encoding:NSUTF8StringEncoding error:NULL];
+  Check(![PCXcodeProject setFiles:@[source, outside] member:NO ofTarget:@"APP" inProjectAtPath:bundle error:&error]
+        && [[NSString stringWithContentsOfFile:pbx encoding:NSUTF8StringEncoding error:NULL] isEqual:beforeFailure],
+        @"a file that can't change leaves the others unchanged too");
+  Check([PCXcodeProject setFiles:@[source, helper] member:NO ofTarget:@"APP" inProjectAtPath:bundle error:&error]
+        && [membership(source) isEqual:@[@NO, @NO]] && [membership(helper) isEqual:@[@NO, @YES]]
+        && objects()[@"EXISTING"] == nil, error ?: @"removing several files removes their build entries");
   [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
 }
 

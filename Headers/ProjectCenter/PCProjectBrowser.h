@@ -80,6 +80,9 @@ extern NSString *PCBrowserDidSetPathNotification;
 - (BOOL)isEditableFileAtPath:(NSString *)filePath;
 - (NSString *)pathToSelectedFile;
 - (NSString *)selectedAbsoluteFilePath;
+/* Absolute paths of the selected file rows, in navigator order; rows that
+ * are not files are left out. */
+- (NSArray *)selectedAbsoluteFilePaths;
 - (NSString *)xcodeProjectPathForFilePath:(NSString *)filePath;
 - (NSString *)categoryPathForXcodeProjectAtPath:(NSString *)path;
 - (void)selectXcodeProjectAtPath:(NSString *)path;

@@ -27,6 +27,12 @@ extern NSString *const PCConditionalCompilationSettingsDidChangeNotification;
 + (NSArray *)targetMembershipOfFile:(NSString *)file inProjectAtPath:(NSString *)path;
 + (BOOL)setFile:(NSString *)file member:(BOOL)member ofTarget:(NSString *)target
   inProjectAtPath:(NSString *)path error:(NSString **)error;
+/* The same for several files, reading the project once: one membership
+ * array per file, NSNull for a file outside the project. */
++ (NSArray *)targetMembershipOfFiles:(NSArray *)files inProjectAtPath:(NSString *)path;
+/* Changes all the files in one write, or none of them if any can't change. */
++ (BOOL)setFiles:(NSArray *)files member:(BOOL)member ofTarget:(NSString *)target
+  inProjectAtPath:(NSString *)path error:(NSString **)error;
 
 /* Editing the project, for the General pane. project.pbxproj is changed as
  * text, one entry at a time, so the rest of the file stays as Xcode wrote it;
