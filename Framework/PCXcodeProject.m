@@ -602,6 +602,46 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
   return [targets objectAtIndex:0];
 }
 
+static BOOL IsTestTarget(NSDictionary *target)
+{
+  NSString *type = [target objectForKey:@"productType"];
+
+  return [type isKindOfClass:[NSString class]]
+    && ([type hasPrefix:@"com.apple.product-type.bundle.unit-test"]
+        || [type hasPrefix:@"com.apple.product-type.bundle.ui-testing"]);
+}
+
+/* For a project without an application target (a framework with its
+ * command-line tool, say): the run target of the scheme chosen last, else
+ * its first target, else the first tool, framework, library, else any
+ * target that isn't a test bundle. */
+static NSDictionary *PreferredOtherTarget(NSArray *targets, NSArray *schemes, NSString *savedScheme)
+{
+  NSArray *ranked = @[@"com.apple.product-type.tool", @"com.apple.product-type.framework",
+                      @"com.apple.product-type.library.static", @"com.apple.product-type.library.dynamic"];
+
+  for (NSDictionary *scheme in schemes)
+  {
+    if (![[scheme objectForKey:@"Name"] isEqual:savedScheme]) continue;
+    for (NSString *name in [@[[scheme objectForKey:@"RunTarget"] ?: @""]
+                            arrayByAddingObjectsFromArray:[scheme objectForKey:@"Targets"] ?: @[]])
+    {
+      for (NSDictionary *target in targets)
+      {
+        if ([[target objectForKey:@"name"] isEqual:name]) return target;
+      }
+    }
+  }
+  for (NSString *type in ranked)
+  {
+    for (NSDictionary *target in targets)
+    {
+      if ([[target objectForKey:@"productType"] isEqual:type]) return target;
+    }
+  }
+  return [targets firstObject];
+}
+
 + (NSDictionary *)projectAtPath:(NSString *)path error:(NSString **)error
 {
   if (error) *error = nil;
@@ -637,21 +677,41 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
           (![settings objectForKey:@"TargetName"] || [[target objectForKey:@"name"] isEqual:[settings objectForKey:@"TargetName"]]))
         [targets addObject:target];
     }
+    NSDictionary *target = nil;
     if ([targets count] == 0)
     {
-      if ([settings objectForKey:@"TargetName"])
-        [NSException raise:@"XcodeImport" format:@"The project has no application target named %@ (TargetName in %@).",
-                     [settings objectForKey:@"TargetName"], settingsPath];
-      [NSException raise:@"XcodeImport" format:@"The project has no application target."];
+      /* No application: a framework, library or tool project opens with
+       * one of those; Run follows the scheme. */
+      NSMutableArray *others = [NSMutableArray array];
+      for (NSString *identifier in [project objectForKey:@"targets"])
+      {
+        NSDictionary *other = [objects objectForKey:identifier];
+        if (![other isKindOfClass:[NSDictionary class]] || IsTestTarget(other)) continue;
+        if ([settings objectForKey:@"TargetName"]
+            && ![[other objectForKey:@"name"] isEqual:[settings objectForKey:@"TargetName"]]) continue;
+        [others addObject:other];
+      }
+      if ([others count] == 0)
+      {
+        if ([settings objectForKey:@"TargetName"])
+          [NSException raise:@"XcodeImport" format:@"The project has no target named %@ (TargetName in %@).",
+                       [settings objectForKey:@"TargetName"], settingsPath];
+        [NSException raise:@"XcodeImport" format:@"The project has no target to build, only tests."];
+      }
+      target = PreferredOtherTarget(others, [self schemesOfProjectAtPath:path],
+                                    [SavedSelection(path) objectForKey:@"Scheme"]);
     }
-    NSDictionary *target = [targets count] == 1 ? [targets objectAtIndex:0]
-      : PreferredApplicationTarget(targets, objects, project, root, [self schemesOfProjectAtPath:path],
-                                   [SavedSelection(path) objectForKey:@"Scheme"]);
+    else
+    {
+      target = [targets count] == 1 ? [targets objectAtIndex:0]
+        : PreferredApplicationTarget(targets, objects, project, root, [self schemesOfProjectAtPath:path],
+                                     [SavedSelection(path) objectForKey:@"Scheme"]);
+    }
     /* BuildScript and Executable may be build settings of the Linux target
      * by now. */
     settings = [self GNUstepSettingsOfProjectAtPath:path];
     if (![[target objectForKey:@"name"] isKindOfClass:[NSString class]] || ![[target objectForKey:@"name"] length])
-      [NSException raise:@"XcodeImport" format:@"The application target has no name."];
+      [NSException raise:@"XcodeImport" format:@"The target has no name."];
     NSMutableDictionary *paths = [NSMutableDictionary dictionary];
     NSMutableDictionary *encodings = [NSMutableDictionary dictionary];
     NSMutableDictionary *indentations = [NSMutableDictionary dictionary];

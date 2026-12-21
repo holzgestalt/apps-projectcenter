@@ -136,15 +136,19 @@ interpret target membership exclusions as a filter. Hidden files and symlinks
 inside synchronized folders are skipped. Asset catalogs remain single entries.
 SDK/build-product references and unresolved build-setting paths are omitted.
 
-A project needs at least one application target (test and aggregate targets
-do not count). With several, such as a target duplicated in Xcode, the project
-opens with the run target of the scheme last chosen in the toolbar; without one,
-with the first target for this computer (a Linux target on GNUstep, a Mac
-target on macOS), else the first application target. Choose another with the
-toolbar's scheme menu; the choice is kept in the user defaults, not in the
-project. A `TargetName` in an older `GNUstep/ProjectCenter.plist` still limits
-the project to that target. Framework/tool-only projects, `.xcworkspace`,
-build-setting expansion and Swift packages are not implemented.
+A project opens with one of its application targets. With several, such as a
+target duplicated in Xcode, it opens with the run target of the scheme last
+chosen in the toolbar; without one, with the first target for this computer (a
+Linux target on GNUstep, a Mac target on macOS), else the first application
+target. A project without an application target (a framework with its
+command-line tool, say) opens with the target of the scheme last chosen, else
+its first tool, framework or library, else any target but a test bundle; only
+a project with nothing but tests can't be opened. Run follows the scheme: a
+tool's scheme runs it, a framework's or library's only builds. Choose another
+with the toolbar's scheme menu; the choice is kept in the user defaults, not in
+the project. A `TargetName` in an older `GNUstep/ProjectCenter.plist` still
+limits the project to that target. `.xcworkspace`, build-setting expansion and
+Swift packages are not implemented.
 
 ## Project and targets
 

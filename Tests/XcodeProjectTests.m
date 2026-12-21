@@ -1648,6 +1648,39 @@ static NSString *SchemeXML(NSString *target, NSString *run, NSString *archive, B
           archive];
 }
 
+/* A project without an application target opens with its tool, else its
+ * framework or library; one with only tests doesn't open. */
+static void TestProjectWithoutApplication(void)
+{
+  NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString *bundle = [root stringByAppendingPathComponent:@"Kit.xcodeproj"];
+  NSString *error = nil;
+  NSDictionary *dict;
+  NSString *(^project)(NSString *) = ^NSString *(NSString *targets) {
+    return [NSString stringWithFormat:@"{objectVersion=77; rootObject=P; objects={"
+            "P={isa=PBXProject;mainGroup=ROOT;targets=(%@);buildConfigurationList=L;};"
+            "L={isa=XCConfigurationList;buildConfigurations=(D);};D={isa=XCBuildConfiguration;name=Debug;buildSettings={};};"
+            "TESTS={isa=PBXNativeTarget;name=KitTests;productType=\"com.apple.product-type.bundle.unit-test\";};"
+            "FW={isa=PBXNativeTarget;name=Kit;productType=\"com.apple.product-type.framework\";};"
+            "LIB={isa=PBXNativeTarget;name=libKit;productType=\"com.apple.product-type.library.static\";};"
+            "TOOL={isa=PBXNativeTarget;name=kitutil;productType=\"com.apple.product-type.tool\";};"
+            "ROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}", targets];
+  };
+
+  Write(root, @"Kit.xcodeproj/project.pbxproj", project(@"TESTS,FW,LIB,TOOL"));
+  dict = [PCXcodeProject projectAtPath:bundle error:&error];
+  Check([[dict objectForKey:@"XCODE_TARGET"] isEqual:@"kitutil"],
+        [NSString stringWithFormat:@"a framework project opens with its tool: %@ %@", [dict objectForKey:@"XCODE_TARGET"], error]);
+  Write(root, @"Kit.xcodeproj/project.pbxproj", project(@"TESTS,LIB,FW"));
+  dict = [PCXcodeProject projectAtPath:bundle error:&error];
+  Check([[dict objectForKey:@"XCODE_TARGET"] isEqual:@"Kit"],
+        [NSString stringWithFormat:@"else with its framework: %@ %@", [dict objectForKey:@"XCODE_TARGET"], error]);
+  Write(root, @"Kit.xcodeproj/project.pbxproj", project(@"TESTS"));
+  Check([PCXcodeProject projectAtPath:bundle error:&error] == nil && [error rangeOfString:@"only tests"].location != NSNotFound,
+        [NSString stringWithFormat:@"a project with only tests doesn't open: %@", error]);
+  [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+}
+
 /* A referenced project's schemes are listed after the project's own, as in
  * Xcode's scheme menu, and a target only tested by a scheme gets none. */
 static void TestSubprojectSchemes(void)
@@ -2014,8 +2047,8 @@ static void TestSeveralApplicationTargets(void)
         "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(TOOL);};"
         "TOOL={isa=PBXNativeTarget;name=Tool;productType=\"com.apple.product-type.tool\";};"
         "ROOT={isa=PBXGroup;children=();sourceTree=\"<group>\";};};}");
-  Check([PCXcodeProject projectAtPath:bundle error:&problem] == nil && [problem length],
-        @"a project without an application target is refused");
+  Check([[[PCXcodeProject projectAtPath:bundle error:&problem] objectForKey:@"XCODE_TARGET"] isEqual:@"Tool"],
+        [NSString stringWithFormat:@"a project without an application target opens with its tool: %@", problem]);
 
   if (savedDefault) [defaults setObject:savedDefault forKey:@"PCXcodeBuildSelections"];
   else [defaults removeObjectForKey:@"PCXcodeBuildSelections"];
@@ -2282,6 +2315,7 @@ int main(int argc, char **argv)
     }
     TestBuildSelection();
     TestSubprojectSchemes();
+    TestProjectWithoutApplication();
     TestManagedSchemesAndDestinations();
     TestSeveralApplicationTargets();
     TestTargetSDK();
