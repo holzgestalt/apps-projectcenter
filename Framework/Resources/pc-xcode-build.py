@@ -1271,6 +1271,30 @@ class Build:
             result += [os.path.join(parent, name) for name in names]
         return result
 
+    # As Xcode's lex rule: the scanner a lex file makes, in the language
+    # its extension names.
+    LEX_OUTPUTS = {'.l': '.c', '.lm': '.m', '.lmm': '.mm', '.lpp': '.cpp', '.lxx': '.cpp'}
+
+    def lex(self, source, settings, project, ref):
+        """The source to compile for source: for a lex file, the scanner flex
+        makes of it in DerivedSources, made again when the lex file is newer."""
+        suffix = self.LEX_OUTPUTS.get(source.suffix)
+        if suffix is None:
+            return source
+        if not source.is_file():
+            raise FileNotFoundError(source)
+        generated = self.derived_directory(project, ref) / (source.stem + '.yy' + suffix)
+        if generated.exists() and generated.stat().st_mtime_ns >= source.stat().st_mtime_ns:
+            return generated
+        lex = os.environ.get('LEX') or shutil.which('flex') or shutil.which('lex')
+        if not lex:
+            raise ValueError(f'{source.name} needs flex: install it to build lex files.')
+        generated.parent.mkdir(parents=True, exist_ok=True)
+        flags = project.flags(settings.get('LEXFLAGS'), ref, settings)
+        print(f'Lex {source}', flush=True)
+        subprocess.run([lex, *flags, '-o', str(generated), str(source)], check=True)
+        return generated
+
     def compile_target(self, project, ref, include, sdk_only=False):
         settings = self.build_settings(project, ref)
         directory = self.directory(project, ref)
@@ -1337,6 +1361,7 @@ class Build:
                 if header_name in ('.', '..') or '/' in header_name or '\\' in header_name:
                     raise ValueError(f'Invalid Swift Objective-C interface header name: {header_name}')
                 swift_header = directory / 'SwiftHeader' / header_name
+        entries = [(self.lex(source, settings, project, ref), file_settings) for source, file_settings in entries]
         objects = []
         swift_sources = []
         for source, file_settings in entries:

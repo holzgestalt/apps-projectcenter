@@ -1,4 +1,5 @@
-"""Compile a static library whose sources need Xcode's prefix header and header search path rules.
+"""Compile a static library whose sources need Xcode's prefix header and header search path rules,
+and a scanner made from a lex file.
 
 Nothing that is built is run, so this also works with a cross toolchain:
 python3 Tests/NativeXcodeBuildSettings.py Framework/Resources/pc-xcode-build.py
@@ -41,6 +42,9 @@ with tempfile.TemporaryDirectory(prefix='pc native settings ') as temporary:
     sources = {'C.c': check + headers + 'int c(void) { return TEXT_FORMAT + PLAIN + VENDOR; }\n',
                'ObjC.m': check + headers + 'NSString *objc(void) { return @"objc"; }\n',
                'ObjCpp.mm': check + headers + 'NSString *objcpp() { return @"objcpp"; }\n'}
+    # A lex file is made into a scanner in its language (.lm: Objective-C), with LEXFLAGS.
+    sources['Scanner.lm'] = ('%{\n' + check + '%}\n%option reentrant noyywrap nounput noinput\n%%\n'
+                             '[a-z]+ { return 1; }\n.|\\n { }\n%%\n')
     for index, suffix in enumerate(('cc', 'cpp', 'cxx', 'c++')):
         sources['Cpp%d.%s' % (index, suffix)] = cpp.format('cpp%d' % index)
     for name, text in sources.items():
@@ -52,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='pc native settings ') as temporary:
                 'OTHER_CFLAGS': ['$(inherited)', '-DNAME=$(TARGET_NAME)', '$(COMMON_FLAGS)', '$(MISSING_FLAGS)',
                                  '-include', '$(SRCROOT)/Flags.h'],
                 'HEADER_SEARCH_PATHS': ['"$(SRCROOT)/Frameworks/**"', '$(SRCROOT)/Plain', '$(SRCROOT)/Missing/**'],
-                'SYSTEM_HEADER_SEARCH_PATHS': '"$(DEPENDENCIES)"'}
+                'SYSTEM_HEADER_SEARCH_PATHS': '"$(DEPENDENCIES)"', 'LEXFLAGS': '-Pfixture_'}
     objects = {
         'PROJECT': {'isa': 'PBXProject', 'mainGroup': 'GROUP', 'targets': ['LIB'], 'buildConfigurationList': 'CONFIGS'},
         'GROUP': {'isa': 'PBXGroup', 'children': list(sources)},
@@ -73,4 +77,6 @@ with tempfile.TemporaryDirectory(prefix='pc native settings ') as temporary:
     assert result.returncode == 0, result.stdout
     assert len(list(root.glob('build/**/*.o'))) == len(sources), result.stdout
     assert 'unused_in_vendor' not in result.stdout, result.stdout
-print('PASS built-in PBX compiler: prefix header in C and C++ sources, recursive and system header search paths, C++ file suffixes, settings in compiler flags')
+    scanners = list(root.glob('build/**/DerivedSources/Scanner.yy.m'))
+    assert len(scanners) == 1 and 'fixture_lex_init' in scanners[0].read_text(), result.stdout
+print('PASS built-in PBX compiler: prefix header in C and C++ sources, recursive and system header search paths, C++ file suffixes, settings in compiler flags, lex files')

@@ -589,6 +589,8 @@ subproject dependencies, project/target settings and xcconfig includes, prefix
 headers, header search paths (recursive `/**` and system ones, too) and per-file
 ARC overrides. As in Xcode, the prefix header is included in C and C++ sources as
 well. It builds C, C++ and Objective-C sources against the installed GNUstep SDK.
+Lex files (`.l`, `.lm`, `.lmm`, `.lpp`) are made into scanners with flex and
+`LEXFLAGS` in the target's `DerivedSources`, as in Xcode, and then compiled.
 Products and compiler caches live under `build/ProjectCenter/<configuration>`
 beside the `.xcodeproj`. Clean removes only the chosen configuration's products. Source project metadata is never rewritten.
 
