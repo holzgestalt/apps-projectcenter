@@ -107,6 +107,13 @@ PCTargetSDK PCTargetSDKOfBuildSettings(NSArray *settingsList)
 - (NSString *)productName { return [entry objectForKey:@"ProductName"]; }
 - (NSArray *)configurations { return [entry objectForKey:@"Configurations"]; }
 
+/* A configuration's settings as Xcode resolves them, with the project's and
+ * the xcconfig files' (see +[PCXcodeProject overviewOfProjectAtPath:error:]). */
+static NSDictionary *Resolved(NSDictionary *configuration)
+{
+  return [configuration objectForKey:@"ResolvedSettings"] ?: [configuration objectForKey:@"Settings"];
+}
+
 - (BOOL)isApplication
 {
   return [[self productType] hasPrefix:@"com.apple.product-type.application"];
@@ -114,7 +121,13 @@ PCTargetSDK PCTargetSDKOfBuildSettings(NSArray *settingsList)
 
 - (PCTargetSDK)SDK
 {
-  return PCTargetSDKOfBuildSettings([[self configurations] valueForKey:@"Settings"]);
+  NSMutableArray *settings = [NSMutableArray array];
+
+  for (NSDictionary *configuration in [self configurations])
+  {
+    if (Resolved(configuration)) [settings addObject:Resolved(configuration)];
+  }
+  return PCTargetSDKOfBuildSettings(settings);
 }
 
 - (BOOL)buildsWithGNUstep
@@ -202,7 +215,7 @@ ofProjectAtPath:(NSString *)path
     sdkroot = PCTargetSDKMacOS;
     for (NSDictionary *configuration in [overview objectForKey:@"Configurations"])
     {
-      id projectSDK = [[configuration objectForKey:@"Settings"] objectForKey:@"SDKROOT"];
+      id projectSDK = [Resolved(configuration) objectForKey:@"SDKROOT"];
 
       if ([projectSDK isKindOfClass:[NSString class]] && [[projectSDK lowercaseString] isEqual:PCTargetSDKMacOS])
       {

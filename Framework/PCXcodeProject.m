@@ -15,52 +15,237 @@ static NSData *RunTool(NSString *tool, NSArray *arguments);
 static NSString * const PCXcodeProjectMarker = @"XCODE_PROJECT_PATH";
 NSString *const PCConditionalCompilationSettingsDidChangeNotification = @"PCConditionalCompilationSettingsDidChangeNotification";
 
-/* How a target of project.pbxproj is built (see -[PCXcodeTarget SDK]). */
-static PCTargetSDK SDKOfRawTarget(NSDictionary *target, NSDictionary *objects)
+// --- Build settings, with the xcconfig files they are based on
+
+/* A setting's value as text, as Xcode reads a list in a setting. */
+static NSString *SettingText(id value)
 {
-  NSDictionary   *list = [objects objectForKey:[target objectForKey:@"buildConfigurationList"]];
-  NSMutableArray *settings = [NSMutableArray array];
-
-  for (NSString *config in [list objectForKey:@"buildConfigurations"])
-  {
-    NSDictionary *found = [[objects objectForKey:config] objectForKey:@"buildSettings"];
-
-    if (found) [settings addObject:found];
-  }
-  return PCTargetSDKOfBuildSettings(settings);
+  if ([value isKindOfClass:[NSArray class]]) return [value componentsJoinedByString:@" "];
+  return [value isKindOfClass:[NSString class]] ? value : @"";
 }
 
-static BOOL SupportsGNUstep(NSDictionary *target, NSDictionary *objects)
+/* The value with $(inherited) replaced by the value below it. A list stays a
+ * list. */
+static id InheritedValue(id value, id inherited)
 {
-  return [SDKOfRawTarget(target, objects) isEqual:PCTargetSDKGNUstep];
+  if ([value isKindOfClass:[NSArray class]])
+  {
+    NSMutableArray *result = [NSMutableArray array];
+    for (id item in value)
+    {
+      if ([item isEqual:@"$(inherited)"] || [item isEqual:@"${inherited}"])
+      {
+        if ([inherited isKindOfClass:[NSArray class]]) [result addObjectsFromArray:inherited];
+        else if ([SettingText(inherited) length]) [result addObject:SettingText(inherited)];
+      }
+      else [result addObject:item];
+    }
+    return result;
+  }
+  if (![value isKindOfClass:[NSString class]]) return value;
+  if ([value rangeOfString:@"inherited"].location == NSNotFound) return value;
+  value = [value stringByReplacingOccurrencesOfString:@"$(inherited)" withString:SettingText(inherited)];
+  value = [value stringByReplacingOccurrencesOfString:@"${inherited}" withString:SettingText(inherited)];
+  return [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+}
+
+/* Puts the settings of a level over those below it. */
+static void ApplySettings(NSMutableDictionary *settings, NSDictionary *level)
+{
+  if (![level isKindOfClass:[NSDictionary class]]) return;
+  for (NSString *key in level)
+    [settings setObject:InheritedValue([level objectForKey:key], [settings objectForKey:key]) forKey:key];
+}
+
+/* Reads an xcconfig file into settings, as its text would be read with each
+ * #include in its place. $(inherited) and += with no value before them in the
+ * file are kept for the level below. *complete becomes NO for a file that
+ * can't be read. */
+static void ReadXCConfig(NSString *path, NSMutableDictionary *settings, NSMutableSet *active, BOOL *complete)
+{
+  static NSRegularExpression *include = nil, *assignment = nil;
+  NSString *text;
+
+  if (include == nil)
+  {
+    include = [[NSRegularExpression alloc] initWithPattern:@"^#include(\\?)?\\s*[\"<](.*?)[\">]" options:0 error:NULL];
+    assignment = [[NSRegularExpression alloc] initWithPattern:@"^([A-Za-z_][A-Za-z0-9_]*(?:\\[[^\\]]*\\])*)\\s*(\\+?=)\\s*(.*?)\\s*;?$"
+                                                      options:0 error:NULL];
+  }
+  path = [path stringByStandardizingPath];
+  text = [active containsObject:path] ? nil : [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+  if (text == nil)
+  {
+    if (complete) *complete = NO;
+    return;
+  }
+  [active addObject:path];
+  text = [text stringByReplacingOccurrencesOfString:@"\\\n" withString:@""];
+  for (NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]])
+  {
+    NSRange comment = [line rangeOfString:@"//"];
+    NSTextCheckingResult *match;
+
+    if (comment.location != NSNotFound) line = [line substringToIndex:comment.location];
+    line = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    if ((match = [include firstMatchInString:line options:0 range:NSMakeRange(0, [line length])]))
+    {
+      NSString *name = [line substringWithRange:[match rangeAtIndex:2]];
+      NSString *child = [name isAbsolutePath] ? name
+        : [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:name];
+      BOOL optional = [match rangeAtIndex:1].location != NSNotFound;
+
+      if (optional && ![[NSFileManager defaultManager] fileExistsAtPath:child]) continue;
+      ReadXCConfig(child, settings, active, complete);
+    }
+    else if ((match = [assignment firstMatchInString:line options:0 range:NSMakeRange(0, [line length])]))
+    {
+      NSString *key = [line substringWithRange:[match rangeAtIndex:1]];
+      NSString *value = [line substringWithRange:[match rangeAtIndex:3]];
+      id previous = [settings objectForKey:key];
+
+      if ([[line substringWithRange:[match rangeAtIndex:2]] isEqual:@"+="])
+        value = [NSString stringWithFormat:@"%@ %@", previous ? SettingText(previous) : @"$(inherited)", value];
+      else if (previous)
+        value = InheritedValue(value, previous);
+      [settings setObject:value forKey:key];
+    }
+  }
+  [active removeObject:path];
+}
+
+/* The path of a file reference of the project in root, such as a
+ * configuration's xcconfig file, or nil. */
+static NSString *FileReferencePath(NSDictionary *objects, NSString *identifier, NSString *root, NSDictionary *parents)
+{
+  NSDictionary *object = [objects objectForKey:identifier];
+  NSString *tree, *component, *base;
+
+  if (![object isKindOfClass:[NSDictionary class]]) return nil;
+  tree = [object objectForKey:@"sourceTree"];
+  component = [object objectForKey:@"path"];
+  if (component && (![component isKindOfClass:[NSString class]] || [component rangeOfString:@"$"].location != NSNotFound))
+    return nil;
+  if ([tree isEqual:@"<absolute>"]) return [component stringByStandardizingPath];
+  if ([tree isEqual:@"SOURCE_ROOT"] || [tree isEqual:@"PROJECT_DIR"]) base = root;
+  else if (tree == nil || [tree isEqual:@"<group>"])
+  {
+    NSString *parent = [parents objectForKey:identifier];
+    base = parent ? FileReferencePath(objects, parent, root, parents) : root;
+  }
+  else return nil;
+  if (base == nil) return nil;
+  return [(component ? [base stringByAppendingPathComponent:component] : base) stringByStandardizingPath];
+}
+
+/* The settings a configuration's xcconfig file sets, or nil without one. */
+static NSDictionary *XCConfigOfConfiguration(NSDictionary *objects, NSDictionary *configuration, NSString *root,
+                                             BOOL *complete)
+{
+  NSString *reference = [configuration objectForKey:@"baseConfigurationReference"];
+  NSMutableDictionary *parents, *settings;
+  NSString *path;
+
+  if (![reference isKindOfClass:[NSString class]]) return nil;
+  parents = [NSMutableDictionary dictionary];
+  for (NSString *identifier in objects)
+  {
+    id children = [[objects objectForKey:identifier] objectForKey:@"children"];
+    if ([children isKindOfClass:[NSArray class]])
+      for (NSString *child in children) [parents setObject:identifier forKey:child];
+  }
+  path = FileReferencePath(objects, reference, root, parents);
+  settings = [NSMutableDictionary dictionary];
+  if (path) ReadXCConfig(path, settings, [NSMutableSet set], complete);
+  else if (complete) *complete = NO;
+  return settings;
+}
+
+static NSDictionary *ConfigurationNamed(NSDictionary *objects, NSDictionary *list, NSString *name)
+{
+  for (NSString *identifier in [list objectForKey:@"buildConfigurations"])
+  {
+    NSDictionary *configuration = [objects objectForKey:identifier];
+    if ([configuration isKindOfClass:[NSDictionary class]] && [[configuration objectForKey:@"name"] isEqual:name])
+      return configuration;
+  }
+  return nil;
+}
+
+/* The build settings of a configuration as Xcode resolves them: the
+ * project's xcconfig file, the project's settings, the target's xcconfig file
+ * and the target's settings, each over the one before, with $(inherited) put
+ * in. Without target, the project's. root is the folder of the .xcodeproj.
+ * *complete becomes NO when an xcconfig file can't be read. *inherited gets
+ * what the levels below the last one's own settings make of them. */
+static NSDictionary *ResolvedSettings(NSDictionary *objects, NSDictionary *project, NSDictionary *target,
+                                      NSString *name, NSString *root, BOOL *complete, NSDictionary **inherited)
+{
+  NSMutableDictionary *settings = [NSMutableDictionary dictionary];
+  NSDictionary *levels[2] = {
+    ConfigurationNamed(objects, [objects objectForKey:[project objectForKey:@"buildConfigurationList"]], name),
+    target ? ConfigurationNamed(objects, [objects objectForKey:[target objectForKey:@"buildConfigurationList"]], name) : nil
+  };
+
+  if (complete) *complete = YES;
+  for (int i = 0; i < 2; i++)
+  {
+    if (levels[i] == nil) continue;
+    ApplySettings(settings, XCConfigOfConfiguration(objects, levels[i], root, complete));
+    if (inherited && (i == 1 || target == nil))
+    {
+      NSMutableDictionary *below = [[settings mutableCopy] autorelease];
+      for (NSString *key in [below allKeys])
+        [below setObject:InheritedValue([below objectForKey:key], nil) forKey:key];
+      *inherited = below;
+    }
+    ApplySettings(settings, [levels[i] objectForKey:@"buildSettings"]);
+  }
+  /* What nothing below defines is empty. */
+  for (NSString *key in [settings allKeys])
+    [settings setObject:InheritedValue([settings objectForKey:key], nil) forKey:key];
+  return settings;
+}
+
+/* Each of a target's configurations, resolved (see ResolvedSettings). */
+static NSArray *ResolvedSettingsOfTarget(NSDictionary *objects, NSDictionary *project, NSDictionary *target,
+                                         NSString *root)
+{
+  NSMutableArray *result = [NSMutableArray array];
+  NSDictionary *list = [objects objectForKey:[target objectForKey:@"buildConfigurationList"]];
+
+  for (NSString *identifier in [list objectForKey:@"buildConfigurations"])
+  {
+    NSString *name = [[objects objectForKey:identifier] objectForKey:@"name"];
+    if ([name isKindOfClass:[NSString class]])
+      [result addObject:ResolvedSettings(objects, project, target, name, root, NULL, NULL)];
+  }
+  return result;
+}
+
+/* How a target of project.pbxproj is built (see -[PCXcodeTarget SDK]). */
+static PCTargetSDK SDKOfRawTarget(NSDictionary *target, NSDictionary *objects, NSDictionary *project, NSString *root)
+{
+  return PCTargetSDKOfBuildSettings(ResolvedSettingsOfTarget(objects, project, target, root));
+}
+
+static BOOL SupportsGNUstep(NSDictionary *target, NSDictionary *objects, NSDictionary *project, NSString *root)
+{
+  return [SDKOfRawTarget(target, objects, project, root) isEqual:PCTargetSDKGNUstep];
 }
 
 /* Whether a target builds for a desktop system, so it can be cross compiled
  * for GNUstep too: any target but one only for Apple's mobile systems, in
- * any configuration. The target's settings override the project's. */
-static BOOL DesktopTarget(NSDictionary *target, NSDictionary *objects, NSDictionary *project)
+ * any configuration. */
+static BOOL DesktopTarget(NSDictionary *target, NSDictionary *objects, NSDictionary *project, NSString *root)
 {
   NSArray *mobile = @[@"iphone", @"appletv", @"watch", @"xr"];
   NSArray *desktop = @[@"macosx", @"gnustep", @"linux"];
-  NSDictionary *targetList = [objects objectForKey:[target objectForKey:@"buildConfigurationList"]];
-  NSDictionary *projectList = [objects objectForKey:[project objectForKey:@"buildConfigurationList"]];
 
   if (target == nil) return NO;
-  for (NSString *identifier in [targetList objectForKey:@"buildConfigurations"])
+  for (NSDictionary *settings in ResolvedSettingsOfTarget(objects, project, target, root))
   {
-    NSDictionary *config = [objects objectForKey:identifier];
-    NSMutableDictionary *settings = [NSMutableDictionary dictionary];
-
-    for (NSString *other in [projectList objectForKey:@"buildConfigurations"])
-    {
-      NSDictionary *base = [objects objectForKey:other];
-      if ([[base objectForKey:@"name"] isEqual:[config objectForKey:@"name"]])
-        [settings addEntriesFromDictionary:[base objectForKey:@"buildSettings"]];
-    }
-    [settings addEntriesFromDictionary:[config objectForKey:@"buildSettings"]];
-
-    id platforms = [settings objectForKey:@"SUPPORTED_PLATFORMS"];
-    if ([platforms isKindOfClass:[NSArray class]]) platforms = [platforms componentsJoinedByString:@" "];
+    NSString *platforms = SettingText([settings objectForKey:@"SUPPORTED_PLATFORMS"]);
     BOOL listsDesktop = NO, listsMobile = NO;
     for (NSString *platform in [[platforms lowercaseString] componentsSeparatedByString:@" "])
     {
@@ -71,7 +256,7 @@ static BOOL DesktopTarget(NSDictionary *target, NSDictionary *objects, NSDiction
     if (listsDesktop) return YES;
     if (listsMobile) continue;
 
-    NSString *sdk = [[[settings objectForKey:@"SDKROOT"] lastPathComponent] lowercaseString];
+    NSString *sdk = [[SettingText([settings objectForKey:@"SDKROOT"]) lastPathComponent] lowercaseString];
     BOOL mobileSDK = NO;
     for (NSString *prefix in mobile)
       if ([sdk hasPrefix:prefix]) mobileSDK = YES;
@@ -307,6 +492,28 @@ static NSArray *Configurations(NSDictionary *objects, NSString *listIdentifier)
   return result;
 }
 
+/* Configurations() with each one's ResolvedSettings (see ResolvedSettings)
+ * and InheritedSettings, what the settings below its own are (the project's
+ * and the xcconfig files'), and, when an xcconfig file it is based on can't be
+ * read, ResolvedIncomplete. Without target, the project's. */
+static NSArray *ResolvedConfigurations(NSDictionary *objects, NSDictionary *project, NSDictionary *target,
+                                       NSString *root)
+{
+  NSDictionary *owner = target ?: project;
+  NSArray *configurations = Configurations(objects, [owner objectForKey:@"buildConfigurationList"]);
+
+  for (NSMutableDictionary *entry in configurations)
+  {
+    BOOL complete = YES;
+    NSDictionary *inherited = nil;
+    [entry setObject:ResolvedSettings(objects, project, target, [entry objectForKey:@"Name"], root, &complete, &inherited)
+              forKey:@"ResolvedSettings"];
+    if (inherited) [entry setObject:inherited forKey:@"InheritedSettings"];
+    if (!complete) [entry setObject:@YES forKey:@"ResolvedIncomplete"];
+  }
+  return configurations;
+}
+
 static NSString *PhaseKind(NSString *isa)
 {
   static NSDictionary *names = nil;
@@ -360,6 +567,7 @@ static NSDictionary *SavedSelection(NSString *path);
  * computer (a Linux target on GNUstep, a Mac target on macOS), else the
  * first. The others stay available through their schemes. */
 static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *objects,
+                                                NSDictionary *project, NSString *root,
                                                 NSArray *schemes, NSString *savedScheme)
 {
   NSString *runTarget = nil;
@@ -386,7 +594,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
   }
   for (NSDictionary *target in targets)
   {
-    if ([SDKOfRawTarget(target, objects) isEqual:sdk])
+    if ([SDKOfRawTarget(target, objects, project, root) isEqual:sdk])
     {
       return target;
     }
@@ -437,7 +645,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
       [NSException raise:@"XcodeImport" format:@"The project has no application target."];
     }
     NSDictionary *target = [targets count] == 1 ? [targets objectAtIndex:0]
-      : PreferredApplicationTarget(targets, objects, [self schemesOfProjectAtPath:path],
+      : PreferredApplicationTarget(targets, objects, project, root, [self schemesOfProjectAtPath:path],
                                    [SavedSelection(path) objectForKey:@"Scheme"]);
     /* BuildScript and Executable may be build settings of the Linux target
      * by now. */
@@ -451,7 +659,7 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
                                         encodings, indentations, nil, [NSMutableSet set], [NSMutableSet setWithObject:path]);
     NSMutableDictionary *result = [NSMutableDictionary dictionaryWithObjectsAndKeys:
                                    path, PCXcodeProjectMarker, @"Application", @"PROJECT_TYPE",
-                                   (SupportsGNUstep(target, objects) ? [target objectForKey:@"productName"] ?: [target objectForKey:@"name"] : [target objectForKey:@"name"]), @"PROJECT_NAME",
+                                   (SupportsGNUstep(target, objects, project, root) ? [target objectForKey:@"productName"] ?: [target objectForKey:@"name"] : [target objectForKey:@"name"]), @"PROJECT_NAME",
                                    [target objectForKey:@"name"], @"XCODE_TARGET", nil];
     /* The navigator shows Xcode's own group hierarchy. */
     NSArray *groups = [mainGroup objectForKey:@"Children"];
@@ -527,7 +735,8 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
     [overview setObject:[project objectForKey:@"developmentRegion"] forKey:@"DevelopmentRegion"];
   if ([[project objectForKey:@"knownRegions"] isKindOfClass:[NSArray class]])
     [overview setObject:[project objectForKey:@"knownRegions"] forKey:@"KnownRegions"];
-  [overview setObject:Configurations(objects, [project objectForKey:@"buildConfigurationList"]) forKey:@"Configurations"];
+  [overview setObject:ResolvedConfigurations(objects, project, nil, [path stringByDeletingLastPathComponent])
+              forKey:@"Configurations"];
 
   for (NSString *identifier in [project objectForKey:@"targets"])
   {
@@ -548,7 +757,8 @@ static NSDictionary *PreferredApplicationTarget(NSArray *targets, NSDictionary *
       [entry setObject:[target objectForKey:@"productType"] forKey:@"ProductType"];
     if ([target objectForKey:@"productName"])
       [entry setObject:[target objectForKey:@"productName"] forKey:@"ProductName"];
-    [entry setObject:Configurations(objects, [target objectForKey:@"buildConfigurationList"]) forKey:@"Configurations"];
+    [entry setObject:ResolvedConfigurations(objects, project, target, [path stringByDeletingLastPathComponent])
+              forKey:@"Configurations"];
     for (NSString *phase in [target objectForKey:@"buildPhases"])
     {
       NSDictionary *description = Phase(objects, phase, paths);
@@ -1960,8 +2170,9 @@ static NSArray *ReadSchemes(NSString *path)
         for (NSString *identifier in [(owner ?: project) objectForKey:@"targets"])
           if ([[[entries objectForKey:identifier] objectForKey:@"name"] isEqual:[reference objectForKey:@"Name"]])
           { target = [entries objectForKey:identifier]; break; }
-      if (!SupportsGNUstep(target, entries)) buildsWithGNUstep = NO;
-      if (!DesktopTarget(target, entries, owner ?: project)) desktop = NO;
+      NSString *root = [container stringByDeletingLastPathComponent];
+      if (!SupportsGNUstep(target, entries, owner ?: project, root)) buildsWithGNUstep = NO;
+      if (!DesktopTarget(target, entries, owner ?: project, root)) desktop = NO;
     }
     if (desktop) [scheme setObject:@YES forKey:@"AllowsCrossToolchain"];
     if (buildsWithGNUstep) [scheme setObject:@YES forKey:@"SupportsGNUstep"];
@@ -2122,9 +2333,10 @@ static void SaveManagedSchemeState(NSString *path, NSDictionary *state)
     [scheme setObject:([type isEqual:@"com.apple.product-type.application"] && [projectPath isEqual:path]
                        ? @[name] : @[]) forKey:@"ArchiveTargets"];
     if ([type hasPrefix:@"com.apple.product-type.framework"] || [type hasPrefix:@"com.apple.product-type.library"]
-        || DesktopTarget(target, objects, project))
+        || DesktopTarget(target, objects, project, [projectPath stringByDeletingLastPathComponent]))
       [scheme setObject:@YES forKey:@"AllowsCrossToolchain"];
-    if (SupportsGNUstep(target, objects)) [scheme setObject:@YES forKey:@"SupportsGNUstep"];
+    if (SupportsGNUstep(target, objects, project, [projectPath stringByDeletingLastPathComponent]))
+      [scheme setObject:@YES forKey:@"SupportsGNUstep"];
     NSArray *configurations = [self buildConfigurationsForScheme:scheme atPath:path];
     NSString *configuration = [configurations containsObject:@"Debug"] ? @"Debug" : [configurations firstObject];
     [scheme setObject:configuration ? @{@"Run":configuration} : @{} forKey:@"Configurations"];
@@ -2451,20 +2663,6 @@ static NSString *ConditionSettingText(id value)
   return [value isKindOfClass:[NSString class]] ? value : @"";
 }
 
-static NSDictionary *ConditionSettings(NSDictionary *project, NSDictionary *target)
-{
-  NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:project ?: @{}];
-  for (NSString *key in target)
-  {
-    NSString *value = ConditionSettingText(target[key]);
-    NSString *inherited = ConditionSettingText(settings[key]);
-    value = [value stringByReplacingOccurrencesOfString:@"$(inherited)" withString:inherited];
-    value = [value stringByReplacingOccurrencesOfString:@"${inherited}" withString:inherited];
-    settings[key] = value;
-  }
-  return settings;
-}
-
 /* Expand settings referred to by a compiler flag, including the usual
  * shared definitions setting. Keep unresolved substitutions out of the
  * known definitions. */
@@ -2637,12 +2835,13 @@ static NSDictionary *ConditionDefinitions(NSDictionary *settings, NSString *exte
         if ([row[@"Member"] boolValue]) { target = objects[row[@"Identifier"]]; break; }
     }
     NSString *configuration = selection[@"Configuration"];
-    NSArray *projectConfigs = Configurations(objects, project[@"buildConfigurationList"]);
-    NSArray *targetConfigs = Configurations(objects, target[@"buildConfigurationList"]);
+    NSString *root = [ProjectBundlePath(path) stringByDeletingLastPathComponent];
+    NSArray *projectConfigs = ResolvedConfigurations(objects, project, nil, root);
+    NSArray *targetConfigs = target ? ResolvedConfigurations(objects, project, target, root) : @[];
     NSDictionary *projectConfig = Named(projectConfigs, configuration);
     NSDictionary *targetConfig = Named(targetConfigs, configuration);
-    NSDictionary *settings = ConditionSettings(projectConfig[@"Settings"], targetConfig[@"Settings"]);
-    BOOL externalSettings = projectConfig[@"Base"] != nil || targetConfig[@"Base"] != nil
+    NSDictionary *settings = (targetConfig ?: projectConfig)[@"ResolvedSettings"] ?: @{};
+    BOOL externalSettings = [projectConfig[@"ResolvedIncomplete"] boolValue] || [targetConfig[@"ResolvedIncomplete"] boolValue]
       || (!swift && [ConditionSettingText(settings[@"GCC_PREFIX_HEADER"]) length] > 0) || !target;
     NSDictionary *chosen = ConditionDefinitions(settings, extension, gnuStep);
 
@@ -2650,7 +2849,7 @@ static NSDictionary *ConditionDefinitions(NSDictionary *settings, NSString *exte
      * this one, unless an external settings file might define it. */
     if (!externalSettings)
       for (NSDictionary *config in [projectConfigs arrayByAddingObjectsFromArray:targetConfigs])
-        for (NSString *name in ConditionDefinitions(config[@"Settings"], extension, gnuStep))
+        for (NSString *name in ConditionDefinitions(config[@"ResolvedSettings"], extension, gnuStep))
           if (!chosen[name] && !definitions[name]) definitions[name] = [NSNull null];
     [definitions addEntriesFromDictionary:chosen];
     external |= externalSettings;

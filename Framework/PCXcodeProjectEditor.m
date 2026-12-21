@@ -376,14 +376,11 @@ static NSString *ProductTypeName(NSString *type, NSString *kind)
 {
   NSMutableDictionary *settings = [NSMutableDictionary dictionary];
 
-  /* Target settings override the project's, as in Xcode. */
-  for (NSDictionary *c in [overview objectForKey:@"Configurations"])
+  /* As Xcode resolves them: a target's include the project's, and both
+   * their xcconfig files'. */
+  for (NSDictionary *c in [(selection ?: overview) objectForKey:@"Configurations"])
     if ([[c objectForKey:@"Name"] isEqual:configuration])
-      [settings addEntriesFromDictionary:[c objectForKey:@"Settings"]];
-  if (selection != overview)
-    for (NSDictionary *c in [selection objectForKey:@"Configurations"])
-      if ([[c objectForKey:@"Name"] isEqual:configuration])
-        [settings addEntriesFromDictionary:[c objectForKey:@"Settings"]];
+      [settings addEntriesFromDictionary:[c objectForKey:@"ResolvedSettings"] ?: [c objectForKey:@"Settings"]];
   return settings;
 }
 
@@ -1261,13 +1258,14 @@ static NSArray *NamesWithExtensions(NSArray *files, NSArray *extensions)
   NSString *error = nil;
 
   if (path == nil || ![identifier isKindOfClass:[NSString class]]) return NO;
-  /* Off: removed, unless the project's own value would turn it on again. */
-  if (!on && selection != overview)
+  /* Off: removed, unless a value below the target's own (the project's, an
+   * xcconfig file's) would turn it on again. */
+  if (!on)
   {
-    for (NSDictionary *c in [overview objectForKey:@"Configurations"])
+    for (NSDictionary *c in [(selection ?: overview) objectForKey:@"Configurations"])
     {
       if ([[c objectForKey:@"Name"] isEqual:[configurationNames objectAtIndex:index]]
-          && [[DisplayValue([[c objectForKey:@"Settings"] objectForKey:key]) uppercaseString] isEqual:@"YES"])
+          && [[DisplayValue([[c objectForKey:@"InheritedSettings"] objectForKey:key]) uppercaseString] isEqual:@"YES"])
       {
         value = @"NO";
       }

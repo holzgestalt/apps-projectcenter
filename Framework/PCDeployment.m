@@ -237,7 +237,7 @@ static NSDictionary *Sources(NSArray *files)
     {
       if ([[configuration objectForKey:@"Name"] isEqual:@"Release"]) chosen = configuration;
     }
-    [settings addEntriesFromDictionary:[chosen objectForKey:@"Settings"]];
+    [settings addEntriesFromDictionary:[chosen objectForKey:@"ResolvedSettings"] ?: [chosen objectForKey:@"Settings"]];
   }
   if (name == nil) name = @"Application";
   [settings setObject:name forKey:@"TARGET_NAME"];

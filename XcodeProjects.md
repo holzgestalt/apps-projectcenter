@@ -300,7 +300,9 @@ As in Xcode, the toolbar of an Xcode project chooses what Build and Run do:
 - **Cross toolchains** appear in the Destination menu for every desktop
   scheme (macOS or GNUstep targets, not iOS and the other mobile systems) and
   for library schemes added in ProjectCenter. A macOS target needs no
-  `SDKROOT = gnustep` for that; its default destination stays this Mac. The entries include the
+  `SDKROOT = gnustep` for that; its default destination stays this Mac.
+  `SDKROOT` and `SUPPORTED_PLATFORMS` are read as Xcode resolves them,
+  including the project's and the target's xcconfig files. The entries include the
   distribution, release and CPU architecture. Cross destinations support
   Build and Clean. Run and Debug are disabled. Use **Manage Toolchains…**
   to make or register an installation. The chosen destination is remembered

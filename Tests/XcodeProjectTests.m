@@ -1936,6 +1936,88 @@ static void TestSeveralApplicationTargets(void)
 
 /* The General pane's Supported Destinations: a target made a GNUstep
  * (Linux) target and back into a Mac target. */
+/* Settings as Xcode resolves them: xcconfig files (with #include,
+ * #include?, += and $(inherited)) under the project's and the target's own. */
+static void TestResolvedSettings(void)
+{
+  NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
+  NSString *bundle = [root stringByAppendingPathComponent:@"Sample.xcodeproj"];
+  NSString *problem = nil;
+
+  Write(root, @"Sample.xcodeproj/project.pbxproj", @"// !$*UTF8*$!\n{objectVersion=77; rootObject=PROJ; objects={"
+        "PROJ={isa=PBXProject;mainGroup=ROOT;targets=(PHONE,MAC,CYCLE,MISSING);buildConfigurationList=PLIST;};"
+        "PLIST={isa=XCConfigurationList;buildConfigurations=(PDEBUG);};"
+        "PDEBUG={isa=XCBuildConfiguration;name=Debug;baseConfigurationReference=PXC;"
+        "buildSettings={OTHER_CFLAGS=\"$(inherited) -DPROJECT\";};};"
+        "PHONE={isa=PBXNativeTarget;name=Phone;productType=\"com.apple.product-type.application\";buildConfigurationList=PHONE_LIST;};"
+        "PHONE_LIST={isa=XCConfigurationList;buildConfigurations=(PHONE_DEBUG);};"
+        "PHONE_DEBUG={isa=XCBuildConfiguration;name=Debug;baseConfigurationReference=TXC;"
+        "buildSettings={OTHER_CFLAGS=(\"$(inherited)\",\"-DTARGET\");};};"
+        "MAC={isa=PBXNativeTarget;name=Mac;productType=\"com.apple.product-type.tool\";buildConfigurationList=MAC_LIST;};"
+        "MAC_LIST={isa=XCConfigurationList;buildConfigurations=(MAC_DEBUG);};"
+        "MAC_DEBUG={isa=XCBuildConfiguration;name=Debug;buildSettings={SDKROOT=macosx;};};"
+        "CYCLE={isa=PBXNativeTarget;name=Cycle;productType=\"com.apple.product-type.tool\";buildConfigurationList=CYCLE_LIST;};"
+        "CYCLE_LIST={isa=XCConfigurationList;buildConfigurations=(CYCLE_DEBUG);};"
+        "CYCLE_DEBUG={isa=XCBuildConfiguration;name=Debug;baseConfigurationReference=CXC;buildSettings={};};"
+        "MISSING={isa=PBXNativeTarget;name=Missing;productType=\"com.apple.product-type.tool\";buildConfigurationList=MISSING_LIST;};"
+        "MISSING_LIST={isa=XCConfigurationList;buildConfigurations=(MISSING_DEBUG);};"
+        "MISSING_DEBUG={isa=XCBuildConfiguration;name=Debug;baseConfigurationReference=MXC;buildSettings={};};"
+        "ROOT={isa=PBXGroup;children=(CONFIG);sourceTree=\"<group>\";};"
+        "CONFIG={isa=PBXGroup;path=Config;children=(PXC,TXC,CXC,MXC);sourceTree=\"<group>\";};"
+        "PXC={isa=PBXFileReference;path=Project.xcconfig;sourceTree=\"<group>\";};"
+        "TXC={isa=PBXFileReference;path=Target.xcconfig;sourceTree=\"<group>\";};"
+        "CXC={isa=PBXFileReference;path=Cycle.xcconfig;sourceTree=\"<group>\";};"
+        "MXC={isa=PBXFileReference;path=Missing.xcconfig;sourceTree=\"<group>\";};};}");
+  Write(root, @"Config/Shared.xcconfig", @"SDKROOT = iphoneos\nOTHER_CFLAGS = -DSHARED\n");
+  Write(root, @"Config/Project.xcconfig",
+        @"// The project's settings\n#include \"Shared.xcconfig\"\n#include? \"Local.xcconfig\"\n"
+        "OTHER_CFLAGS = $(inherited) -DPROJECT_XC // a comment\n"
+        "GCC_PREPROCESSOR_DEFINITIONS += FROM_XCCONFIG=5 \\\nCONTINUED=6\n");
+  Write(root, @"Config/Target.xcconfig", @"OTHER_CFLAGS = $(inherited) -DTARGET_XC\nENABLE_OPTION = YES\n");
+  Write(root, @"Config/Cycle.xcconfig", @"#include \"Cycle.xcconfig\"\nCYCLE = 1\n");
+
+  NSDictionary *overview = [PCXcodeProject overviewOfProjectAtPath:bundle error:&problem];
+  Check(overview != nil, problem);
+  NSDictionary *project = [[overview objectForKey:@"Configurations"] firstObject];
+  NSDictionary *phone = [[[[overview objectForKey:@"Targets"] objectAtIndex:0] objectForKey:@"Configurations"] firstObject];
+  NSDictionary *resolved = [phone objectForKey:@"ResolvedSettings"];
+  Check([[[resolved objectForKey:@"OTHER_CFLAGS"] componentsJoinedByString:@" "]
+         isEqual:@"-DSHARED -DPROJECT_XC -DPROJECT -DTARGET_XC -DTARGET"],
+        [NSString stringWithFormat:@"each level over the one below, $(inherited) put in: %@", [resolved objectForKey:@"OTHER_CFLAGS"]]);
+  Check([[resolved objectForKey:@"GCC_PREPROCESSOR_DEFINITIONS"] isEqual:@"FROM_XCCONFIG=5 CONTINUED=6"]
+        && [[resolved objectForKey:@"SDKROOT"] isEqual:@"iphoneos"]
+        && [[resolved objectForKey:@"ENABLE_OPTION"] isEqual:@"YES"],
+        [NSString stringWithFormat:@"includes, += and continued lines: %@", resolved]);
+  Check([[[phone objectForKey:@"InheritedSettings"] objectForKey:@"OTHER_CFLAGS"] isEqual:@"-DSHARED -DPROJECT_XC -DPROJECT -DTARGET_XC"]
+        && [[[phone objectForKey:@"InheritedSettings"] objectForKey:@"ENABLE_OPTION"] isEqual:@"YES"],
+        @"what is below the target's own settings");
+  Check([[phone objectForKey:@"Settings"] objectForKey:@"SDKROOT"] == nil
+        && [[[project objectForKey:@"ResolvedSettings"] objectForKey:@"OTHER_CFLAGS"] isEqual:@"-DSHARED -DPROJECT_XC -DPROJECT"]
+        && ![[phone objectForKey:@"ResolvedIncomplete"] boolValue],
+        @"Settings stay the target's own; the project resolves without the target");
+  NSArray *targets = [PCXcodeTarget targetsOfOverview:overview];
+  Check([[[targets objectAtIndex:0] buildSetting:@"SDKROOT"] length] == 0
+        && [[[targets objectAtIndex:3] overviewEntry][@"Configurations"][0][@"ResolvedIncomplete"] boolValue]
+        && [[[targets objectAtIndex:2] overviewEntry][@"Configurations"][0][@"ResolvedIncomplete"] boolValue]
+        && [[[targets objectAtIndex:2] overviewEntry][@"Configurations"][0][@"ResolvedSettings"][@"CYCLE"] isEqual:@"1"],
+        @"a missing or cyclic xcconfig file makes the settings incomplete");
+
+  NSMutableDictionary *cross = [NSMutableDictionary dictionary];
+  for (NSDictionary *scheme in [PCXcodeProject schemesOfProjectAtPath:bundle])
+    [cross setObject:@([[scheme objectForKey:@"AllowsCrossToolchain"] boolValue]) forKey:[scheme objectForKey:@"Name"]];
+  Check(![[cross objectForKey:@"Phone"] boolValue] && [[cross objectForKey:@"Mac"] boolValue],
+        [NSString stringWithFormat:@"an iOS SDK from an xcconfig file: no cross toolchains: %@", cross]);
+
+  NSDictionary *dict = [PCXcodeProject projectAtPath:bundle error:&problem];
+  Check(dict != nil, problem);
+  [PCXcodeProject selectScheme:@"Phone" configuration:@"Debug" destination:nil forProject:dict];
+  NSDictionary *conditions = [PCXcodeProject conditionalCompilerSettingsForFile:@"main.m" inProject:dict atPath:bundle];
+  Check([conditions[@"Definitions"][@"FROM_XCCONFIG"] isEqual:@"5"] && [conditions[@"Definitions"][@"TARGET_XC"] isEqual:@"1"]
+        && ![conditions[@"ExternalDefinitions"] boolValue],
+        [NSString stringWithFormat:@"conditional highlighting reads xcconfig files: %@", conditions]);
+  [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+}
+
 static void TestTargetSDK(void)
 {
   NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
@@ -2113,6 +2195,7 @@ int main(int argc, char **argv)
     TestManagedSchemesAndDestinations();
     TestSeveralApplicationTargets();
     TestTargetSDK();
+    TestResolvedSettings();
     TestConvertToXIB();
     TestGNUstepSettings();
     TestNestedProjects();
