@@ -653,6 +653,12 @@ LIBRARY_TYPES = (*FRAMEWORK_TYPES, 'com.apple.product-type.library.static',
 OUTPUT_LOCK = threading.Lock()
 
 
+def is_warning_flag(flag):
+    """Whether a compiler flag only sets which warnings clang gives."""
+    return (flag in ('-w', '-pedantic', '-pedantic-errors')
+            or (flag.startswith('-W') and not flag.startswith(('-Wl,', '-Wa,', '-Wp,'))))
+
+
 def write_output(stdout, stderr=b''):
     """Writes a command's output whole, as one thread at a time."""
     with OUTPUT_LOCK:
@@ -1380,6 +1386,7 @@ class Build:
         entries = [(self.lex(source, settings, project, ref), file_settings) for source, file_settings in entries]
         objects = []
         swift_sources = []
+        prefixed = []
         for source, file_settings in entries:
             if source.suffix == '.swift':
                 if not source.is_file():
@@ -1419,10 +1426,8 @@ class Build:
             if prefix:
                 prefix = project.root / project.expand(prefix, ref, settings)
                 if str(settings.get('GCC_PRECOMPILE_PREFIX_HEADER', 'NO')).upper() == 'YES':
-                    pch = self.precompiled_header(directory, prefix, source, command, xcode_flags,
-                                                  newest_header, inputs)
-                    command += ['-include-pch', str(pch)]
-                    inputs = inputs + [pch]
+                    # Which one is decided once all the target's sources are known.
+                    prefixed.append((command, len(command), inputs, prefix, source, xcode_flags))
                 else:
                     command += ['-include', str(prefix)]
             command += xcode_flags
@@ -1432,6 +1437,7 @@ class Build:
             # The Swift header is written by this build, so its time is read when
             # the file is compiled, after the Swift sources.
             self.commands.append((command, obj, newest, inputs, []))
+        self.use_prefix_headers(prefixed, newest_header)
         if swift_sources:
             swiftc = os.environ.get('SWIFTC')
             if not swiftc and not os.environ.get('GNUSTEP_TOOLCHAIN'):
@@ -1508,18 +1514,35 @@ class Build:
             self.compiler_times[compiler] = Path(path).resolve().stat().st_mtime_ns if path else 0
         return self.compiler_times[compiler]
 
-    def precompiled_header(self, directory, prefix, source, command, xcode_flags, newest_header, inputs):
-        """As Xcode does with GCC_PRECOMPILE_PREFIX_HEADER: the prefix header
-        compiled once for the sources of a target that share its language and
-        flags. Each source's own folder is left out, as Xcode leaves it out."""
-        language = {'.m': 'objective-c', '.mm': 'objective-c++', '.c': 'c'}.get(source.suffix, 'c++')
-        flags = [flag for flag in command if flag != '-I' + str(source.parent)] + xcode_flags
-        key = shlex.join(flags + ['-x', language + '-header', str(prefix)])
-        pch = (directory / 'PrefixHeaders'
-               / (hashlib.sha256(key.encode()).hexdigest()[:12] + '-' + prefix.name + '.pch'))
-        if pch not in self.prefix_headers:
+    def use_prefix_headers(self, prefixed, newest_header):
+        """As Xcode does with GCC_PRECOMPILE_PREFIX_HEADER: each prefix header
+        compiled once for the sources that share its language and flags, in
+        this target and in the others. Each source's own folder and warning
+        flags are left out: they do not change what the header holds. A
+        header that would serve a single source is included as text, as
+        compiling it first would only make that source wait."""
+        groups = {}
+        for command, at, inputs, prefix, source, xcode_flags in prefixed:
+            language = {'.m': 'objective-c', '.mm': 'objective-c++', '.c': 'c'}.get(source.suffix, 'c++')
+            flags = [flag for flag in command[:at] if flag != '-I' + str(source.parent)] + xcode_flags
+            key = shlex.join([flag for flag in flags if not is_warning_flag(flag)]
+                             + ['-x', language + '-header', str(prefix)])
+            pch = (self.build_dir / 'PrefixHeaders'
+                   / (hashlib.sha256(key.encode()).hexdigest()[:12] + '-' + prefix.name + '.pch'))
+            groups.setdefault(pch, []).append((command, at, inputs, prefix, flags, language))
+        for pch, users in groups.items():
+            if len(users) < 2 and pch not in self.prefix_headers:
+                for command, at, _, prefix, _, _ in users:
+                    command[at:at] = ['-include', str(prefix)]
+                continue
+            for command, at, inputs, _, _, _ in users:
+                command[at:at] = ['-include-pch', str(pch)]
+                inputs.append(pch)
+            if pch in self.prefix_headers:
+                continue
             self.prefix_headers.add(pch)
             pch.parent.mkdir(parents=True, exist_ok=True)
+            command, _, inputs, prefix, flags, language = users[0]
             # -c as the sources have it: without it, linker inputs in the
             # flags, as OTHER_CFLAGS' -framework Cocoa, make clang link too
             # ("cannot specify -o when generating multiple output files").
@@ -1527,8 +1550,8 @@ class Build:
             # unused for a header alone.
             self.commands.append(([*flags, '-Wno-unused-command-line-argument',
                                    '-c', '-x', language + '-header', str(prefix), '-o', str(pch)], pch,
-                                  max(newest_header, self.compiler_time(command[0])), list(inputs), []))
-        return pch
+                                  max(newest_header, self.compiler_time(command[0])),
+                                  [path for path in inputs if path != pch], []))
 
     def compile_one(self, entry):
         command, obj, newest, inputs, outputs = entry
@@ -2161,10 +2184,22 @@ class Build:
         # Swift first: its headers are imported by the other sources.
         swift = [entry for entry in commands if entry[1] in self.swift_objects]
         list(pool.map(self.compile_one, swift))
-        # Then the prefix headers, which the other sources read.
-        prefix = [entry for entry in commands if entry[1] in self.prefix_headers]
-        list(pool.map(self.compile_one, prefix))
-        list(pool.map(self.compile_one, [entry for entry in commands if entry not in swift and entry not in prefix]))
+        # Then the prefix headers, which the other sources read. Each source
+        # waits for its own one only. The headers are queued first, so they
+        # all have a thread before any source waits for one.
+        headers = {entry[1]: pool.submit(self.compile_one, entry)
+                   for entry in commands if entry[1] in self.prefix_headers}
+
+        def compile_after_header(entry):
+            for path in entry[3]:
+                if path in headers:
+                    headers[path].result()
+            self.compile_one(entry)
+
+        list(pool.map(compile_after_header, [entry for entry in commands
+                                             if entry not in swift and entry[1] not in headers]))
+        for future in headers.values():
+            future.result()
 
     def build_library(self, project, ref, target_objects, products):
         if self.is_dynamic_library(project, ref):
