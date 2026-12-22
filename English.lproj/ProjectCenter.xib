@@ -341,7 +341,7 @@
                     </menu>
                 </menuItem>
                 <menuItem title="Windows" id="g200" userLabel="MenuItem105">
-                    <menu key="submenu" title="Windows" id="g203" userLabel="GormNSMenu16">
+                    <menu key="submenu" title="Windows" systemMenu="window" id="g203" userLabel="NSWindowsMenu">
                         <items>
                             <menuItem title="Arrange In Front" id="g205" userLabel="MenuItem106">
                                 <connections>
