@@ -1179,7 +1179,10 @@ static NSString *MembershipPhaseType(NSString *file, NSDictionary *reference)
   if ([type isEqual:@"wrapper.pb-project"] || [extension isEqual:@"xcodeproj"]) return nil;
   if ([@[@"h", @"hh", @"hpp", @"hxx"] containsObject:extension] || [type hasSuffix:@".h"])
     return @"PBXHeadersBuildPhase";
-  if ([@[@"c", @"cc", @"cpp", @"cxx", @"m", @"mm", @"swift", @"s", @"metal", @"mig"] containsObject:extension])
+  if ([@[@"c", @"cc", @"cpp", @"cxx", @"m", @"mm", @"swift", @"s", @"metal", @"mig",
+         /* Lex and yacc files, which are made into a source. */
+         @"l", @"lm", @"lmm", @"lpp", @"lxx", @"y", @"ym", @"ymm", @"ypp", @"yxx"] containsObject:extension]
+      || [type isEqual:@"sourcecode.lex"] || [type isEqual:@"sourcecode.yacc"])
     return @"PBXSourcesBuildPhase";
   if ([@[@"a", @"dylib", @"framework", @"xcframework", @"tbd"] containsObject:extension])
     return @"PBXFrameworksBuildPhase";

@@ -1363,7 +1363,8 @@ static void TestFileTargetMembership(void)
     "OTHER={isa=PBXBuildFile;fileRef=UTILITY;};\n"
     "SOURCE={isa=PBXFileReference;path=Sources/Shared.swift;sourceTree=\"<group>\";};\n"
     "UTILITY={isa=PBXFileReference;path=Helper.swift;sourceTree=\"<group>\";};\n"
-    "ROOT={isa=PBXGroup;children=(SOURCE,UTILITY,VARIANT,SYNC);sourceTree=\"<group>\";};\n"
+    "LEXER={isa=PBXFileReference;lastKnownFileType=sourcecode.lex;path=scan.lm;sourceTree=\"<group>\";};\n"
+    "ROOT={isa=PBXGroup;children=(SOURCE,UTILITY,LEXER,VARIANT,SYNC);sourceTree=\"<group>\";};\n"
     "VARIANT={isa=PBXVariantGroup;name=Window.xib;children=(BASE,DE);sourceTree=\"<group>\";};\n"
     "BASE={isa=PBXFileReference;path=Base.lproj/Window.xib;sourceTree=\"<group>\";};\n"
     "DE={isa=PBXFileReference;path=de.lproj/Window.xib;sourceTree=\"<group>\";};\n"
@@ -1400,6 +1401,14 @@ static void TestFileTargetMembership(void)
   NSString *afterRemove = [NSString stringWithContentsOfFile:pbx encoding:NSUTF8StringEncoding error:NULL];
   Check([afterRemove containsString:@"OTHER /* Keep this too */"] && [afterRemove containsString:@"EXISTING /* Keep this comment */"],
         @"unrelated project comments survive membership edits");
+
+  NSString *lexer = [root stringByAppendingPathComponent:@"scan.lm"];
+  Write(root, @"scan.lm", @"%%\n");
+  Check([PCXcodeProject setFile:lexer member:YES ofTarget:@"TESTS" inProjectAtPath:bundle error:&error], error);
+  Check([membership(lexer) isEqual:@[@NO, @YES]] && [objects()[@"TEST_SOURCES"][@"files"] count] == 2,
+        @"a lex file is compiled, not copied as a resource");
+  Check([PCXcodeProject setFile:lexer member:NO ofTarget:@"TESTS" inProjectAtPath:bundle error:&error]
+        && [objects()[@"TEST_SOURCES"][@"files"] isEqual:@[@"OTHER"]], error);
 
   Check([PCXcodeProject setFile:interface member:YES ofTarget:@"APP" inProjectAtPath:bundle error:&error], error);
   Check([membership([root stringByAppendingPathComponent:@"de.lproj/Window.xib"]) isEqual:@[@YES, @NO]],
