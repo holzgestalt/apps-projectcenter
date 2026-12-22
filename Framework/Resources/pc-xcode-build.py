@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 
 # MSYS2's python on Windows (ProjectCenter runs it so, see PCXcodeProject.m):
@@ -647,6 +648,19 @@ class Project:
 FRAMEWORK_TYPES = ('com.apple.product-type.framework', 'com.apple.product-type.framework.static')
 LIBRARY_TYPES = (*FRAMEWORK_TYPES, 'com.apple.product-type.library.static',
                  'com.apple.product-type.library.dynamic')
+
+
+OUTPUT_LOCK = threading.Lock()
+
+
+def write_output(stdout, stderr=b''):
+    """Writes a command's output whole, as one thread at a time."""
+    with OUTPUT_LOCK:
+        for stream, data in ((sys.stdout, stdout), (sys.stderr, stderr)):
+            if data:
+                stream.flush()
+                stream.buffer.write(data)
+                stream.buffer.flush()
 
 
 class Build:
@@ -1527,9 +1541,15 @@ class Build:
                 and max(obj.stat().st_mtime_ns, signature.stat().st_mtime_ns) > newest
                 and all(p.exists() for p in outputs)):
             return
-        print(('Precompile ' + command[-3]) if obj in self.prefix_headers
-              else 'Compile ' + command[command.index('-c') + 1], flush=True)
-        subprocess.run(command, check=True)
+        title = (('Precompile ' + command[-3]) if obj in self.prefix_headers
+                 else 'Compile ' + command[command.index('-c') + 1])
+        write_output((title + '\n').encode())
+        # Compiles run side by side: each one's diagnostics are written when
+        # it ends, in one piece, so that their lines do not run together.
+        result = subprocess.run(command, capture_output=True)
+        write_output(result.stdout, result.stderr)
+        if result.returncode:
+            raise subprocess.CalledProcessError(result.returncode, command)
         signature.write_text(key)
 
     def resources(self, project, ref, destination):
