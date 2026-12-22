@@ -691,6 +691,8 @@ class Build:
         self.option_flags = [flag for key, flags in GNUSTEP_OPTIONS.items()
                              if str(selected_settings.get(key, '')).upper() == 'YES' for flag in flags]
         self.commands = []
+        self.prefix_headers = set()
+        self.compiler_times = {}
         self.object_sources = {}
         self.library_objects = {}
         self.undefined_symbols = {}
@@ -1390,23 +1392,32 @@ class Build:
                 command += ['-std=' + settings.get('CLANG_CXX_LANGUAGE_STANDARD', 'gnu++17')]
             if source.suffix in ('.m', '.mm'):
                 command += ['-fobjc-arc' if settings.get('CLANG_ENABLE_OBJC_ARC') == 'YES' else '-fno-objc-arc']
-            # Xcode includes the prefix header in C and C++ sources, too.
-            prefix = settings.get('GCC_PREFIX_HEADER')
-            if prefix:
-                command += ['-include', str(project.root / project.expand(prefix, ref, settings))]
             # As Xcode does: warning flags, then other flags, then the file's own.
             xcode_flags = [flag for value in (settings.get('WARNING_CFLAGS'), settings.get('OTHER_CFLAGS'),
                                               file_settings.get('COMPILER_FLAGS'))
                            for flag in project.flags(value, ref, settings)]
             # Apple Clang's explicit opt-out is unknown to upstream Clang.
-            command += [flag for flag in xcode_flags if flag != '-fno-bounds-safety']
+            xcode_flags = [flag for flag in xcode_flags if flag != '-fno-bounds-safety']
+            newest = max(newest_header, source.stat().st_mtime_ns, self.compiler_time(compiler))
+            inputs = [swift_header] if swift_header else []
+            # Xcode includes the prefix header in C and C++ sources, too.
+            prefix = settings.get('GCC_PREFIX_HEADER')
+            if prefix:
+                prefix = project.root / project.expand(prefix, ref, settings)
+                if str(settings.get('GCC_PRECOMPILE_PREFIX_HEADER', 'NO')).upper() == 'YES':
+                    pch = self.precompiled_header(directory, prefix, source, command, xcode_flags,
+                                                  newest_header, inputs)
+                    command += ['-include-pch', str(pch)]
+                    inputs = inputs + [pch]
+                else:
+                    command += ['-include', str(prefix)]
+            command += xcode_flags
             command += ['-c', str(source), '-o', str(obj)]
             objects.append(obj)
             self.object_sources[obj] = (source,)
             # The Swift header is written by this build, so its time is read when
             # the file is compiled, after the Swift sources.
-            self.commands.append((command, obj, max(newest_header, source.stat().st_mtime_ns),
-                                  [swift_header] if swift_header else [], []))
+            self.commands.append((command, obj, newest, inputs, []))
         if swift_sources:
             swiftc = os.environ.get('SWIFTC')
             if not swiftc and not os.environ.get('GNUSTEP_TOOLCHAIN'):
@@ -1475,6 +1486,33 @@ class Build:
                                   [], [path for path in (swift_header, module_file) if path]))
         return objects
 
+    def compiler_time(self, compiler):
+        """When the compiler was installed: objects kept from an earlier
+        build, as Archive keeps them, are made again by a new compiler."""
+        if compiler not in self.compiler_times:
+            path = shutil.which(compiler)
+            self.compiler_times[compiler] = Path(path).resolve().stat().st_mtime_ns if path else 0
+        return self.compiler_times[compiler]
+
+    def precompiled_header(self, directory, prefix, source, command, xcode_flags, newest_header, inputs):
+        """As Xcode does with GCC_PRECOMPILE_PREFIX_HEADER: the prefix header
+        compiled once for the sources of a target that share its language and
+        flags. Each source's own folder is left out, as Xcode leaves it out."""
+        language = {'.m': 'objective-c', '.mm': 'objective-c++', '.c': 'c'}.get(source.suffix, 'c++')
+        flags = [flag for flag in command if flag != '-I' + str(source.parent)] + xcode_flags
+        key = shlex.join(flags + ['-x', language + '-header', str(prefix)])
+        pch = (directory / 'PrefixHeaders'
+               / (hashlib.sha256(key.encode()).hexdigest()[:12] + '-' + prefix.name + '.pch'))
+        if pch not in self.prefix_headers:
+            self.prefix_headers.add(pch)
+            pch.parent.mkdir(parents=True, exist_ok=True)
+            # Clang finds some of the sources' flags, as -fobjc-exceptions,
+            # unused for a header alone.
+            self.commands.append(([*flags, '-Wno-unused-command-line-argument',
+                                   '-x', language + '-header', str(prefix), '-o', str(pch)], pch,
+                                  max(newest_header, self.compiler_time(command[0])), list(inputs), []))
+        return pch
+
     def compile_one(self, entry):
         command, obj, newest, inputs, outputs = entry
         signature = obj.with_suffix('.command')
@@ -1486,7 +1524,8 @@ class Build:
                 and max(obj.stat().st_mtime_ns, signature.stat().st_mtime_ns) > newest
                 and all(p.exists() for p in outputs)):
             return
-        print('Compile ' + command[command.index('-c') + 1], flush=True)
+        print(('Compile ' + command[command.index('-c') + 1]) if '-c' in command
+              else 'Precompile ' + command[-3], flush=True)
         subprocess.run(command, check=True)
         signature.write_text(key)
 
@@ -2099,7 +2138,10 @@ class Build:
         # Swift first: its headers are imported by the other sources.
         swift = [entry for entry in commands if entry[1] in self.swift_objects]
         list(pool.map(self.compile_one, swift))
-        list(pool.map(self.compile_one, [entry for entry in commands if entry not in swift]))
+        # Then the prefix headers, which the other sources read.
+        prefix = [entry for entry in commands if entry[1] in self.prefix_headers]
+        list(pool.map(self.compile_one, prefix))
+        list(pool.map(self.compile_one, [entry for entry in commands if entry not in swift and entry not in prefix]))
 
     def build_library(self, project, ref, target_objects, products):
         if self.is_dynamic_library(project, ref):

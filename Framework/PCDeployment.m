@@ -1664,8 +1664,11 @@ static NSString *DebianScript(PCDeployment *deployment, NSDictionary *projectDic
      @"    done | sort -u | while read -r library; do\n"
      @"      [ -n \"$library\" ] || continue\n"
      @"      [ -e \"$BUNDLE/GNUstep/lib/$(basename \"$library\")\" ] && continue\n"
-     @"      dpkg -S \"$library\" 2>/dev/null || dpkg -S \"$(readlink -f \"$library\")\" 2>/dev/null\n"
-     @"    done\n"];
+     @"      printf '%s\\n%s\\n' \"$library\" \"$(readlink -f \"$library\")\"\n"
+     /* One dpkg -S for all of them, by the path ldd gives and the path it
+      * resolves to (usrmerge's /lib is /usr/lib): dpkg reads its file
+      * lists once, not once a library. */
+     @"    done | sort -u | tr '\\n' '\\0' | xargs -0 -r dpkg -S 2>/dev/null\n"];
     if (!included)
     {
       [s appendString:@"    dpkg -S '*/Bundles/libgnustep-back*' 2>/dev/null | head -n 1\n"];
@@ -1690,10 +1693,14 @@ static NSString *DebianScript(PCDeployment *deployment, NSDictionary *projectDic
   [s appendString:@"} > \"$STAGE/DEBIAN/control\"\n"];
   [s appendFormat:@"FILE=%@\n", SQ([deployment fileNameForProject:projectDict])];
   [s appendString:@"echo \"Packaging $FILE...\"\n"
+   /* zstd, which dpkg reads since 1.21.18 (Debian 12, Ubuntu 21.10):
+    * nearly as small as xz and many times faster to make. */
+   @"COMPRESS=''\n"
+   @"if dpkg-deb --help 2>/dev/null | grep -q zstd; then COMPRESS='-Zzstd'; fi\n"
    @"if dpkg-deb --help 2>/dev/null | grep -q root-owner-group; then\n"
-   @"  dpkg-deb --root-owner-group --build \"$STAGE\" \"$OUT/$FILE\"\n"
+   @"  dpkg-deb $COMPRESS --root-owner-group --build \"$STAGE\" \"$OUT/$FILE\"\n"
    @"else\n"
-   @"  dpkg-deb --build \"$STAGE\" \"$OUT/$FILE\"\n"
+   @"  dpkg-deb $COMPRESS --build \"$STAGE\" \"$OUT/$FILE\"\n"
    @"fi\n"];
   if (![deployment boolValueForSetting:PCDeploymentSettingIncludeGNUstep project:projectDict]) AppendRuntimePackage(s, @"deb");
   return s;
