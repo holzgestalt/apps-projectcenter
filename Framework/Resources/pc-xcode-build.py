@@ -1506,10 +1506,13 @@ class Build:
         if pch not in self.prefix_headers:
             self.prefix_headers.add(pch)
             pch.parent.mkdir(parents=True, exist_ok=True)
+            # -c as the sources have it: without it, linker inputs in the
+            # flags, as OTHER_CFLAGS' -framework Cocoa, make clang link too
+            # ("cannot specify -o when generating multiple output files").
             # Clang finds some of the sources' flags, as -fobjc-exceptions,
             # unused for a header alone.
             self.commands.append(([*flags, '-Wno-unused-command-line-argument',
-                                   '-x', language + '-header', str(prefix), '-o', str(pch)], pch,
+                                   '-c', '-x', language + '-header', str(prefix), '-o', str(pch)], pch,
                                   max(newest_header, self.compiler_time(command[0])), list(inputs), []))
         return pch
 
@@ -1524,8 +1527,8 @@ class Build:
                 and max(obj.stat().st_mtime_ns, signature.stat().st_mtime_ns) > newest
                 and all(p.exists() for p in outputs)):
             return
-        print(('Compile ' + command[command.index('-c') + 1]) if '-c' in command
-              else 'Precompile ' + command[-3], flush=True)
+        print(('Precompile ' + command[-3]) if obj in self.prefix_headers
+              else 'Compile ' + command[command.index('-c') + 1], flush=True)
         subprocess.run(command, check=True)
         signature.write_text(key)
 
