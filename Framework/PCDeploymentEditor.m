@@ -655,6 +655,26 @@ static const NSInteger InstallThemesTag = 1;
   }
 }
 
+/* Gives a view of the form its frame and autoresizing mask. A view that
+ * already has its frame is left alone: while the form keeps its layout, its
+ * own resizing has moved and sized its views by their masks already. */
+static void PCPlaceFormView(NSView *view, NSRect frame, NSUInteger mask)
+{
+  NSRect current = [view frame];
+
+  if ([view autoresizingMask] != mask) [view setAutoresizingMask:mask];
+  if (fabs(NSMinX(current) - NSMinX(frame)) > 0.25 || fabs(NSMinY(current) - NSMinY(frame)) > 0.25
+      || fabs(NSWidth(current) - NSWidth(frame)) > 0.25 || fabs(NSHeight(current) - NSHeight(frame)) > 0.25)
+  {
+    [view setFrame:frame];
+  }
+}
+
+/* Lays out the form for the width of the scroll view. Fields get wider with
+ * the form and an inline button moves with its right edge, by their
+ * autoresizing masks, so resizing the form moves them; frames are set here
+ * only where the layout changes, when labels move above their fields, a
+ * button below its field or a note wraps differently. */
 - (void)_sizeForm
 {
   NSSize  viewport = [formScroll contentSize];
@@ -675,6 +695,8 @@ static const NSInteger InstallThemesTag = 1;
       preferredFieldWidth = MAX(preferredFieldWidth, MIN(250, ceil([[(NSPopUpButton *)part cell] cellSize].width)));
   }
   BOOL stacked = width - labelWidth - FieldSpacing < preferredFieldWidth;
+
+  [form setFrameSize:NSMakeSize(viewport.width, NSHeight([form frame]))];
   for (NSArray *row in formRows)
   {
     NSTextField *label = [row objectAtIndex:0];
@@ -685,7 +707,7 @@ static const NSInteger InstallThemesTag = 1;
       NSRect text = [[label attributedStringValue] boundingRectWithSize:NSMakeSize(MAX(1, width - 4), CGFLOAT_MAX)
                                                                options:NSStringDrawingUsesLineFragmentOrigin];
       labelHeight = MAX(labelHeight, ceil(NSHeight(text)) + 4);
-      [label setFrame:NSMakeRect(FormMargin, y, width, labelHeight)];
+      PCPlaceFormView(label, NSMakeRect(FormMargin, y, width, labelHeight), NSViewWidthSizable);
       y += labelHeight;
       continue;
     }
@@ -694,8 +716,8 @@ static const NSInteger InstallThemesTag = 1;
     if ([part isKindOfClass:[NSBox class]])
     {
       if (y > FormMargin) y += FieldSpacing;
-      [label setFrame:NSMakeRect(FormMargin, y, width, labelHeight)];
-      [part setFrame:NSMakeRect(FormMargin, y + labelHeight + 3, width, 1)];
+      PCPlaceFormView(label, NSMakeRect(FormMargin, y, width, labelHeight), NSViewWidthSizable);
+      PCPlaceFormView(part, NSMakeRect(FormMargin, y + labelHeight + 3, width, 1), NSViewWidthSizable);
       y += labelHeight + 12;
       continue;
     }
@@ -712,17 +734,26 @@ static const NSInteger InstallThemesTag = 1;
     CGFloat rowHeight = inlineButton ? MAX(fieldHeight, buttonHeight) : fieldHeight;
 
     if (!stacked) rowHeight = MAX(rowHeight, labelHeight);
-    [label setAlignment:stacked ? NSTextAlignmentLeft : NSTextAlignmentRight];
-    [label setFrame:NSMakeRect(FormMargin, stacked ? y : y + floor((rowHeight - labelHeight) / 2),
-                               stacked ? width : labelWidth, labelHeight)];
+    if ([label alignment] != (stacked ? NSTextAlignmentLeft : NSTextAlignmentRight))
+    {
+      [label setAlignment:stacked ? NSTextAlignmentLeft : NSTextAlignmentRight];
+    }
+    PCPlaceFormView(label,
+                    NSMakeRect(FormMargin, stacked ? y : y + floor((rowHeight - labelHeight) / 2),
+                               stacked ? width : labelWidth, labelHeight),
+                    stacked ? NSViewWidthSizable : NSViewNotSizable);
     if (stacked) y += labelHeight + 2;
-    [control setFrame:NSMakeRect(fieldX, y + floor((rowHeight - fieldHeight) / 2),
-                                 inlineButton ? fieldWidth - buttonWidth - FieldSpacing : fieldWidth, fieldHeight)];
+    PCPlaceFormView(control,
+                    NSMakeRect(fieldX, y + floor((rowHeight - fieldHeight) / 2),
+                               inlineButton ? fieldWidth - buttonWidth - FieldSpacing : fieldWidth, fieldHeight),
+                    NSViewWidthSizable);
     if (button)
     {
-      [button setFrame:NSMakeRect(inlineButton ? fieldX + fieldWidth - buttonWidth : fieldX,
-                                  inlineButton ? y + floor((rowHeight - buttonHeight) / 2) : y + rowHeight + FieldSpacing,
-                                  buttonWidth, buttonHeight)];
+      PCPlaceFormView(button,
+                      NSMakeRect(inlineButton ? fieldX + fieldWidth - buttonWidth : fieldX,
+                                 inlineButton ? y + floor((rowHeight - buttonHeight) / 2) : y + rowHeight + FieldSpacing,
+                                 buttonWidth, buttonHeight),
+                      inlineButton ? NSViewMinXMargin : NSViewNotSizable);
       if (!inlineButton) rowHeight += FieldSpacing + buttonHeight;
     }
     y += rowHeight + FieldSpacing;
