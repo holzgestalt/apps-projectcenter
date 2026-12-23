@@ -185,6 +185,12 @@ or a GNUmakefile doesn't get them. The options:
 
 The rest of the table, **All Settings**, is read-only.
 
+A GNUstep target can name pkg-config packages in its build setting
+`GNUSTEP_PKG_CONFIG_PACKAGES`, set in Xcode (such as
+`gtksourceview-5 libadwaita-1`). ProjectCenter's compiler compiles the
+target with their `pkg-config --cflags`, and links it, and every target
+that links it, with their `--libs`.
+
 General is laid out in sections, as in Xcode. For a target:
 
 - **Supported Destinations**: where the target builds. **Mac** is a target

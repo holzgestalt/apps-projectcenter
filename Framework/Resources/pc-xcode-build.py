@@ -1317,6 +1317,12 @@ class Build:
         subprocess.run([lex, *flags, '-o', str(generated), str(source)], check=True)
         return generated
 
+    def pkg_config_flags(self, target, option):
+        project, ref = target
+        settings = project.settings(ref)
+        packages = project.flags(settings.get('GNUSTEP_PKG_CONFIG_PACKAGES'), ref, settings)
+        return words(output(['pkg-config', option, *packages])) if packages else []
+
     def compile_target(self, project, ref, include, sdk_only=False):
         settings = self.build_settings(project, ref)
         directory = self.directory(project, ref)
@@ -1350,6 +1356,7 @@ class Build:
             common += ['-DNS_BLOCK_ASSERTIONS']
         sdk_flags = self.sdk.compiler_flags() if self.sdk else []
         common += sdk_flags
+        common += self.pkg_config_flags((project, ref), '--cflags')
         common += ['-I' + str(override_headers(self.build_dir / 'Compatibility' / 'Overrides'))]
         common += ['-idirafter', str(compatibility_headers(self.build_dir / 'Compatibility'))]
         common += self.option_flags
@@ -1730,7 +1737,10 @@ class Build:
             _, framework_libs = self.sdk_framework_flags(target)
             libs += framework_libs
         if external:
-            self.external_libraries(self.closure(target, linking=True), libs)
+            targets = self.closure(target, linking=True)
+            self.external_libraries(targets, libs)
+            for dependency in targets:
+                libs += self.pkg_config_flags(dependency, '--libs')
         return libs
 
     def static_dependencies(self, target):
