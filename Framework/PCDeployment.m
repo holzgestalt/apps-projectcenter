@@ -1613,7 +1613,11 @@ static void AppendLinuxStage(NSMutableString *s, PCDeployment *deployment, NSDic
      @"  echo %@\n"
      @"  echo \"Exec=$COMMAND %%F\"\n"
      @"  echo %@\n"
-     @"  echo 'Terminal=false'\n",
+     @"  echo 'Terminal=false'\n"
+     /* GNUstep's X11 windows have the executable's name as their WM_CLASS,
+      * which desktops match against this; on Wayland the app ID, $APPID,
+      * matches the entry's name. */
+     @"  echo \"StartupWMClass=$EXE\"\n",
      SQ([@"Name=" stringByAppendingString:display]), SQ([@"Categories=" stringByAppendingString:categories])];
     [s appendString:@"  if [ -n \"$ICON\" ]; then echo \"Icon=$APPID\"; fi\n"
      @"} > \"$STAGE/usr/share/applications/$APPID.desktop\"\n"];
