@@ -199,9 +199,10 @@ General is laid out in sections, as in Xcode. For a target:
   GNUstep sets `SDKROOT` and `SUPPORTED_PLATFORMS` to `gnustep` in every
   configuration of the target, and Xcode then shows the target as missing
   its SDK; choosing Mac removes them again, so the project's SDK applies (or
-  sets `SDKROOT = macosx` where the project has another). To build an
-  application for both, duplicate its target in Xcode and make the copy the
-  GNUstep target. Only applications and tools can be changed. `SDKROOT`
+  sets `SDKROOT = macosx` where the project has another). An application
+  that runs on both needs no second target: a Mac application target is
+  cross built for Linux as it is, and its Deployment lists Linux
+  distributions after macOS. Only applications and tools can be changed. `SDKROOT`
   says only how a target is built, `macosx` or `gnustep`; any other value
   (such as an old `linux`) makes a Mac target. The systems a GNUstep target
   is made for (Debian, Fedora, a Linux tarball, later Windows) are its
@@ -381,16 +382,19 @@ Where GNUstep is installed on the Mac, the Destination menu also has **My Mac
 
 The **Deployment** tab of the project editor (select the project row in the
 navigator, then a target) shows what **Archive** makes of the selected target.
-An application has a Mac target, which Xcode builds, and for GNUstep a
-GNUstep target (called the Linux target below): a target whose `SDKROOT`
-build setting is `gnustep`. Xcode shows that target as broken (it has no such
-SDK); the Mac targets are not affected. The systems it is packaged for are
-its platforms here, not its `SDKROOT`.
+A Mac application target is packaged for macOS and for the Linux
+distributions it lists: it is a desktop target, which ProjectCenter cross
+builds for Linux as it is, so it needs no second target, and neither do the
+projects and frameworks it uses. A target whose `SDKROOT` build setting is
+`gnustep` (a GNUstep target) builds only with GNUstep and lists only Linux
+distributions; Xcode shows it as broken (it has no such SDK). Both are
+called Linux targets below when they have distributions. The systems a
+target is packaged for are its platforms here, not its `SDKROOT`.
 
-- A **Mac target** has one entry, macOS, and one setting: **Architectures**,
-  the target's `ARCHS` (Universal leaves it unset, so Xcode's standard
-  architectures apply; Apple silicon `arm64`; Intel `x86_64`). Everything else
-  comes from the Xcode project and its scheme.
+- **macOS**, the first entry of a Mac target, has one setting:
+  **Architectures**, the target's `ARCHS` (Universal leaves it unset, so
+  Xcode's standard architectures apply; Apple silicon `arm64`; Intel
+  `x86_64`). Everything else comes from the Xcode project and its scheme.
 - A **Linux target** lists the distributions it is packaged for. Add one with
   **+**, remove the selected one with **−**. Its settings are shown on the
   right, starting with **Archive Target**, which selects the package format
@@ -398,7 +402,8 @@ its platforms here, not its `SDKROOT`.
   Debian toolchains can make `.deb` packages, Fedora toolchains can make
   `.rpm` packages, and either can make Linux tarballs.
   **Architectures** is the target's `ARCHS` for all its distributions
-  (`x86_64`, `aarch64` or both; This Computer leaves it unset). Archive
+  (`x86_64`, `aarch64` or both; This Computer leaves it unset); in a Mac
+  target, whose `ARCHS` is Xcode's, it is `GNUSTEP_ARCHS`. Archive
   packages each distribution once for every architecture.
 - **Theme**, in each GNUstep platform's Build section, is the GNUstep theme
   the application is built with for that platform. A theme is an appearance

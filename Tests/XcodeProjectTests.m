@@ -852,6 +852,42 @@ static void TestDeployment(void)
         && [macTarget buildSetting:@"GNUSTEP_DISTRIBUTIONS"] == nil,
         @"the Mac target's architectures are its ARCHS");
 
+  /* A Mac application is packaged for Linux too, without a second target:
+   * its distributions follow macOS, and their architectures are in
+   * GNUSTEP_ARCHS, as ARCHS is Xcode's. */
+  Check([PCDeployment addPackageFormat:PCPackageFormatTarball toTarget:macTarget projectAtPath:bundle error:&error], error);
+  macTarget = [macTarget reloadedFromProjectAtPath:bundle];
+  list = [PCDeployment deploymentsOfTarget:macTarget];
+  Check([[list valueForKey:@"format"] isEqual:(@[PCPackageFormatMacApp, PCPackageFormatTarball])],
+        [NSString stringWithFormat:@"a Mac application lists macOS, then its distributions: %@", list]);
+  Check([PCDeployment setValue:@"x86_64 aarch64" forSetting:PCDeploymentSettingArchitectures
+                  ofDeployment:[list objectAtIndex:1] target:macTarget projectAtPath:bundle error:&error], error);
+  macTarget = [macTarget reloadedFromProjectAtPath:bundle];
+  list = [PCDeployment deploymentsOfTarget:macTarget];
+  Check([[macTarget buildSetting:@"GNUSTEP_ARCHS"] isEqual:@"x86_64 aarch64"]
+        && [[macTarget buildSetting:@"ARCHS"] isEqual:@"arm64"]
+        && [[[list objectAtIndex:0] ownValueForSetting:PCDeploymentSettingArchitectures] isEqual:@"arm64"]
+        && [[[list objectAtIndex:1] ownValueForSetting:PCDeploymentSettingArchitectures] isEqual:@"x86_64 aarch64"],
+        @"a Mac target's Linux architectures are GNUSTEP_ARCHS; its ARCHS stay the Mac's");
+  list = [PCDeployment deploymentsOfProjectAtPath:bundle];
+  {
+    NSMutableArray *macEntries = [NSMutableArray array];
+
+    for (PCDeployment *entry in list)
+      if ([[entry targetName] isEqual:[macTarget name]]) [macEntries addObject:entry];
+    Check([[macEntries valueForKey:@"format"] isEqual:(@[PCPackageFormatMacApp, PCPackageFormatTarball,
+                                                         PCPackageFormatTarball])]
+          && [[macEntries objectAtIndex:1] ownValueForSetting:PCDeploymentSettingScheme] == nil,
+          [NSString stringWithFormat:@"Archive packages the Mac application for Linux once per architecture: %@",
+           [macEntries valueForKey:@"name"]]);
+  }
+  Check([PCDeployment removePackageFormat:PCPackageFormatTarball fromTarget:macTarget projectAtPath:bundle error:&error],
+        error);
+  macTarget = [macTarget reloadedFromProjectAtPath:bundle];
+  Check([macTarget buildSetting:@"GNUSTEP_DISTRIBUTIONS"] == nil && [macTarget buildSetting:@"GNUSTEP_ARCHS"] == nil
+        && [[PCDeployment deploymentsOfTarget:macTarget] count] == 1,
+        @"without distributions, a Mac target keeps no Linux settings");
+
   /* The GNUstep settings move from ProjectCenter.plist to the Linux target. */
   Check([[[PCXcodeProject GNUstepSettingsOfProjectAtPath:bundle] objectForKey:@"BuildScript"] isEqual:@"build.sh"],
         @"a setting from before is still read from ProjectCenter.plist");

@@ -773,11 +773,26 @@ static NSDictionary *FixedDefaults(void)
   return kinds;
 }
 
-/* A target's ARCHS as the Architectures setting: empty when unset or
- * Xcode's standard set. */
-static NSString *TargetArchitectures(PCXcodeTarget *target)
+/* Whether a target can be packaged for Linux: a GNUstep target, or a Mac
+ * application, which is cross built for Linux as it is (a desktop target). */
+static BOOL TargetTakesDistributions(PCXcodeTarget *target)
 {
-  NSString *archs = Trimmed([target buildSetting:@"ARCHS"]);
+  return [target buildsWithGNUstep] || [target isApplication];
+}
+
+/* The build setting that keeps a kind's architectures in a target: ARCHS,
+ * except for the Linux distributions of a Mac target, where ARCHS is Xcode's
+ * (arm64, x86_64) and GNUSTEP_ARCHS has the Linux ones. */
+static NSString *ArchitecturesBuildSetting(PCPackageKind *aKind, PCXcodeTarget *target)
+{
+  return [aKind buildsWithGNUstep] && ![target buildsWithGNUstep] ? @"GNUSTEP_ARCHS" : @"ARCHS";
+}
+
+/* A target's architectures for a kind as the Architectures setting: empty
+ * when unset or Xcode's standard set. */
+static NSString *TargetArchitectures(PCXcodeTarget *target, PCPackageKind *aKind)
+{
+  NSString *archs = Trimmed([target buildSetting:ArchitecturesBuildSetting(aKind, target)]);
 
   if ([archs isEqual:@"$(ARCHS_STANDARD)"] || [archs isEqual:@"${ARCHS_STANDARD}"]) return @"";
   return archs;
@@ -789,7 +804,7 @@ static PCDeployment *DeploymentOfTarget(PCPackageKind *aKind, PCXcodeTarget *tar
   PCDeployment *deployment = [[[PCDeployment alloc] initWithKind:aKind values:nil] autorelease];
 
   [deployment setTargetName:[target name]];
-  [deployment setOwnValue:TargetArchitectures(target) forSetting:PCDeploymentSettingArchitectures];
+  [deployment setOwnValue:TargetArchitectures(target, aKind) forSetting:PCDeploymentSettingArchitectures];
   for (PCDeploymentSetting setting in [aKind settings])
   {
     NSString *buildSetting = [aKind buildSettingForSetting:setting];
@@ -805,11 +820,13 @@ static PCDeployment *DeploymentOfTarget(PCPackageKind *aKind, PCXcodeTarget *tar
   NSMutableArray *deployments = [NSMutableArray array];
 
   if (target == nil) return deployments;
+  /* A Mac target: macOS first, then the Linux distributions of an
+   * application. */
   if (![target buildsWithGNUstep])
   {
     [deployments addObject:DeploymentOfTarget([PCPackageKind kindWithFormat:PCPackageFormatMacApp], target)];
-    return deployments;
   }
+  if (!TargetTakesDistributions(target)) return deployments;
   for (PCPackageKind *aKind in [self packageKindsOfTarget:target])
   {
     [deployments addObject:DeploymentOfTarget(aKind, target)];
@@ -876,7 +893,7 @@ static NSArray *ArchiveDeployments(PCDeployment *deployment, NSUInteger macTarge
       for (PCDeployment *entry in ArchiveDeployments(deployment, [macTargets count]))
       {
         /* A Mac target is archived with its own scheme, where it has one. */
-        if (mac && [schemes containsObject:[target name]])
+        if (mac && ![[entry kind] buildsWithGNUstep] && [schemes containsObject:[target name]])
         {
           [entry setOwnValue:[target name] forSetting:PCDeploymentSettingScheme];
         }
@@ -953,7 +970,8 @@ static NSArray *ArchiveDeployments(PCDeployment *deployment, NSUInteger macTarge
    projectAtPath:(NSString *)path
            error:(NSString **)error
 {
-  NSString *buildSetting = [[deployment kind] buildSettingForSetting:setting];
+  NSString *buildSetting = [setting isEqual:PCDeploymentSettingArchitectures]
+    ? ArchitecturesBuildSetting([deployment kind], target) : [[deployment kind] buildSettingForSetting:setting];
 
   if (buildSetting == nil)
   {
@@ -968,8 +986,12 @@ static NSArray *ArchiveDeployments(PCDeployment *deployment, NSUInteger macTarge
            projectAtPath:(NSString *)path
                    error:(NSString **)error
 {
-  return [target setBuildSetting:@"GNUSTEP_DISTRIBUTIONS" to:[[kinds valueForKey:@"format"] componentsJoinedByString:@" "]
-                 ofProjectAtPath:path error:error];
+  if (![target setBuildSetting:@"GNUSTEP_DISTRIBUTIONS" to:[[kinds valueForKey:@"format"] componentsJoinedByString:@" "]
+                ofProjectAtPath:path error:error]) return NO;
+  /* A Mac target without distributions has no Linux architectures either. */
+  if ([kinds count] == 0 && ![target buildsWithGNUstep] && [target buildSetting:@"GNUSTEP_ARCHS"])
+    return [target setBuildSetting:@"GNUSTEP_ARCHS" to:nil ofProjectAtPath:path error:error];
+  return YES;
 }
 
 /* Removes the settings of a package kind from the target. */
@@ -1008,6 +1030,11 @@ static PCPackageKind *GNUstepKind(PCPackageFormat format, NSString **error)
   NSArray       *kinds;
 
   if (aKind == nil) return NO;
+  if (!TargetTakesDistributions(target))
+  {
+    if (error) *error = @"Only an application or a GNUstep target is packaged for Linux.";
+    return NO;
+  }
   target = [target reloadedFromProjectAtPath:path];
   kinds = [self packageKindsOfTarget:target];
   if ([kinds containsObject:aKind]) return YES;

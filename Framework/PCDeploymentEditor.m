@@ -120,9 +120,11 @@ static const CGFloat FieldSpacing = 8;
     [deployment valueForSetting:PCDeploymentSettingToolchain project:[project projectDict]]];
 }
 
-- (BOOL)_isGNUstepTarget
+/* A GNUstep target, or a Mac application, which is also packaged for the
+ * Linux distributions it lists. */
+- (BOOL)_takesDistributions
 {
-  return [target buildsWithGNUstep];
+  return [target buildsWithGNUstep] || [target isApplication];
 }
 
 - (PCDeployment *)_deploymentAtIndex:(NSInteger)index
@@ -163,7 +165,7 @@ static const CGFloat FieldSpacing = 8;
   [self _showSelection];
 }
 
-/* The add menu: the Linux packages a GNUstep target doesn't have yet. */
+/* The add menu: the Linux packages the target doesn't have yet. */
 - (void)_fillAddButton
 {
   NSArray *present = [self _formats];
@@ -176,8 +178,8 @@ static const CGFloat FieldSpacing = 8;
     [addButton addItemWithTitle:[NSString stringWithFormat:@"%@ (%@)", [kind title], [kind summary]]];
     [[addButton lastItem] setRepresentedObject:[kind format]];
   }
-  [addButton setHidden:![self _isGNUstepTarget]];
-  [removeButton setHidden:![self _isGNUstepTarget]];
+  [addButton setHidden:![self _takesDistributions]];
+  [removeButton setHidden:![self _takesDistributions]];
   [addButton setEnabled:([addButton numberOfItems] > 1)];
 }
 
@@ -426,15 +428,16 @@ static const CGFloat FieldSpacing = 8;
   {
     [[[form subviews] lastObject] removeFromSuperview];
   }
-  [removeButton setEnabled:(deployment != nil)];
+  /* A Mac target's macOS stays. */
+  [removeButton setEnabled:(deployment != nil && [[deployment kind] buildsWithGNUstep])];
 
   if (deployment == nil)
   {
     NSString    *text = (target == nil
-                         ? @"Select a target to see its deployment. A Mac target has the architectures "
-                           @"it is built for; a GNUstep target (SDKROOT = gnustep) the distributions it is "
+                         ? @"Select a target to see its deployment: macOS for a Mac target, and the Linux "
+                           @"distributions an application or a GNUstep target (SDKROOT = gnustep) is "
                            @"packaged for."
-                         : [self _isGNUstepTarget]
+                         : [self _takesDistributions]
                          ? ([deployments count] ? @"Select a distribution to see its settings."
                             : @"Add a distribution with + for each system Archive packages the application for.")
                          : @"This target is not built for macOS or Linux.");

@@ -59,8 +59,10 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
   the project model, project window, navigator, builder, launcher and Xcode project reader
   (`PCXcodeProject`, `PCXcodeProjectEditor`, `PCNavigators`, `PCInterfaceEditor`).
   `PCDeployment` (Foundation only) holds the Deployment, kept as build settings of the targets
-  (a Mac target's `ARCHS`; a GNUstep target, `SDKROOT = gnustep`, has `GNUSTEP_DISTRIBUTIONS` and
-  `GNUSTEP_<KIND>_<SETTING>`, see `PCDeployment.h`). A deployment is a `PCDeployment` object: a
+  (a Mac target's `ARCHS`; a GNUstep target, `SDKROOT = gnustep`, or a Mac application has
+  `GNUSTEP_DISTRIBUTIONS` and `GNUSTEP_<KIND>_<SETTING>`, and a Mac application its Linux
+  architectures in `GNUSTEP_ARCHS`, see `PCDeployment.h`). A Mac application is cross built for
+  Linux as it is: it needs no second target. A deployment is a `PCDeployment` object: a
   `PCPackageKind` (the registry of package kinds, their forms and build settings) and its
   settings. A target is a `PCXcodeTarget`, whose SDK (how it is built) is not where its packages
   run. Their words are typed constants in `PCDeploymentTypes.h` (`PCTargetSDK`,
@@ -115,7 +117,7 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
     which the code fills from `-generalRows`. The target list's starting width is set in code
     (`-_placeDivider:`): a width constraint on a split view pane pulls the divider back after a drag.
     Its Deployment tab (`PCDeploymentEditor`) shows the selected target's: macOS's
-    Architectures, or a Linux target's distributions; the selected one's form is built in code
+    Architectures, then the Linux distributions of an application or a GNUstep target; the selected one's form is built in code
     from the sections of its `PCPackageKind`.
   - `Framework/English.lproj/InterfaceEditor.xib`, the XIB editor (`PCInterfaceEditor`): the
     object outline, canvas, inspector panes, Connections controls and object library. The

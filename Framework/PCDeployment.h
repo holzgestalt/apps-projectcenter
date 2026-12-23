@@ -44,13 +44,16 @@
  *
  * The Deployment of an Xcode project lives in the build settings of its
  * targets, where Xcode leaves it alone:
- * - A target that Xcode builds (-[PCXcodeTarget SDK] macosx) has one
- *   deployment, a macOS application, whose only setting is the target's
- *   ARCHS (Architectures); the rest comes from the Xcode project.
- * - A target that GNUstep builds (SDK gnustep) lists its package kinds in
- *   GNUSTEP_DISTRIBUTIONS (Debian, RPM, Linux: their PCPackageFormat) and
- *   keeps each one's settings as GNUSTEP_<KIND>_<SETTING> (-[PCPackageKind
- *   buildSettingForSetting:]). ARCHS holds the architectures of all.
+ * - A target that Xcode builds (-[PCXcodeTarget SDK] macosx) has a macOS
+ *   application, whose only setting is the target's ARCHS (Architectures);
+ *   the rest comes from the Xcode project.
+ * - A target that GNUstep builds (SDK gnustep), and a Mac application too,
+ *   lists its Linux package kinds in GNUSTEP_DISTRIBUTIONS (Debian, RPM,
+ *   Linux: their PCPackageFormat) and keeps each one's settings as
+ *   GNUSTEP_<KIND>_<SETTING> (-[PCPackageKind buildSettingForSetting:]). A
+ *   Mac application is cross built for Linux as it is, so it needs no second
+ *   target. The architectures of all its Linux kinds are in ARCHS, or in
+ *   GNUSTEP_ARCHS for a Mac target, whose ARCHS is Xcode's.
  * Each GNUstep deployment has its own Theme, which Archive builds it with,
  * and which a native Build and Run use on a system of its kind
  * (+nativeDeploymentOfTarget:). macOS has none: native UI.
@@ -137,14 +140,14 @@
 
 // --- Kept in the targets
 
-/* The package kinds of a GNUstep target, in its order. */
+/* The Linux package kinds of a target, in its order. */
 + (NSArray *)packageKindsOfTarget:(PCXcodeTarget *)target;
-/* The deployments of a target: macOS for a target that Xcode builds, one
- * for each package kind of a GNUstep target. */
+/* The deployments of a target: macOS for a target that Xcode builds, then
+ * one for each Linux package kind of a GNUstep target or Mac application. */
 + (NSArray *)deploymentsOfTarget:(PCXcodeTarget *)target;
 /* What Archive makes for the project at path (the .xcodeproj): macOS for
  * every Mac application target (with its own scheme where it has one), and
- * every package kind of each GNUstep target once for each architecture,
+ * every Linux package kind of each target once for each architecture,
  * with a name and an architecture. */
 + (NSArray *)deploymentsOfProjectAtPath:(NSString *)path;
 /* The deployments for the targets that the toolbar scheme archives. */
