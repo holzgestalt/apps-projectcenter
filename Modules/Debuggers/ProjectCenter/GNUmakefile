@@ -30,7 +30,8 @@ ProjectCenter_RESOURCE_FILES= \
     Resources/stepin_button.png \
     Resources/stepout_button.png \
     Resources/up_button.png \
-    Resources/down_button.png 
+    Resources/down_button.png \
+    Resources/gdb-objc-step.py
 
 #
 # Header files

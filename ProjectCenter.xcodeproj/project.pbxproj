@@ -275,6 +275,7 @@
 		BB0B9090867BC4A850023909 /* PCFileNameIcon.m in Sources */ = {isa = PBXBuildFile; fileRef = 0E154CCABB048C52D6E08359 /* PCFileNameIcon.m */; };
 		BB882146E4D732F0576D2DBA /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C06C1EFACBCE4A89D337D674 /* AppKit.framework */; };
 		BC0430A5389507A7CB415186 /* stepout_button.png in Resources */ = {isa = PBXBuildFile; fileRef = FEE64CCCC99031DB4F56DE65 /* stepout_button.png */; };
+		BC0430A5389507A7CB415187 /* gdb-objc-step.py in Resources */ = {isa = PBXBuildFile; fileRef = FEE64CCCC99031DB4F56DE66 /* gdb-objc-step.py */; };
 		BC81124792E371A15C26E6A3 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C06C1EFACBCE4A89D337D674 /* AppKit.framework */; };
 		BD3559D12C621D9E4000D2FA /* PCXcodeProject.m in Sources */ = {isa = PBXBuildFile; fileRef = 3DD55CD424FFE8D9EE0E5AA7 /* PCXcodeProject.m */; };
 		BF44BEA8ABCC348BE3BED4F5 /* PCFileManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 0D79ABCF4E5BFAB8F3374A4E /* PCFileManager.m */; };
@@ -1032,6 +1033,7 @@
 		FE0B1210CD84FB4E4CF755DE /* GNUmakefile.preamble */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.make; path = GNUmakefile.preamble; sourceTree = "<group>"; };
 		FE126D15C40C0D6ED083CD36 /* PCBundleProject.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PCBundleProject.h; sourceTree = "<group>"; };
 		FEE64CCCC99031DB4F56DE65 /* stepout_button.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = stepout_button.png; sourceTree = "<group>"; };
+		FEE64CCCC99031DB4F56DE66 /* gdb-objc-step.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = gdb-objc-step.py; sourceTree = "<group>"; };
 		FF3B193D46B8B527CC9FDB48 /* ResourceSet.project */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ResourceSet.project; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -1503,6 +1505,7 @@
 				E847F4F9C56EC79A7E5912D0 /* restart_button.png */,
 				3841954C32BB236D2413F528 /* stepin_button.png */,
 				FEE64CCCC99031DB4F56DE65 /* stepout_button.png */,
+				FEE64CCCC99031DB4F56DE66 /* gdb-objc-step.py */,
 				7CB3645311FFBCE46F451F48 /* up_button.png */,
 			);
 			path = Resources;
@@ -2706,6 +2709,7 @@
 				04A921DD4A98221FDBAB7528 /* next_button.png in Resources */,
 				6FD020B177B38F0E0AD5C3FC /* stepin_button.png in Resources */,
 				BC0430A5389507A7CB415186 /* stepout_button.png in Resources */,
+				BC0430A5389507A7CB415187 /* gdb-objc-step.py in Resources */,
 				1FF7EB560A001F723D74E465 /* up_button.png in Resources */,
 				64F3A4C59ABB01531F36D72B /* down_button.png in Resources */,
 			);

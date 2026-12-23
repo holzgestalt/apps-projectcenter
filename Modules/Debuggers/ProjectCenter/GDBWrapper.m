@@ -1037,6 +1037,11 @@
     {
       // we end our single line and pipe it down
       [singleInputLine appendString:string];
+      if ([singleInputLine isEqualToString:@"step\n"])
+      {
+        // gdb-objc-step.py replaces only the abbreviation.
+        [singleInputLine setString:@"s\n"];
+      }
       [self putString:singleInputLine];
       [singleInputLine setString:@""];
     }
@@ -1150,8 +1155,16 @@
 
 - (void) debuggerSetup
 {
+  NSString *script;
+
   [self putString: @"-gdb-set confirm off\n"];
   /* Breakpoints in libraries that are not loaded yet resolve at load time. */
   [self putString: @"-gdb-set breakpoint pending on\n"];
+  /* Makes "s" step into Objective-C methods. */
+  script = [[NSBundle bundleForClass:[self class]] pathForResource:@"gdb-objc-step" ofType:@"py"];
+  if (script != nil)
+  {
+    [self putString: [NSString stringWithFormat:@"-interpreter-exec console \"source %@\"\n", script]];
+  }
 }
 @end

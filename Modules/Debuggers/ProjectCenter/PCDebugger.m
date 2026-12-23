@@ -1054,7 +1054,9 @@ static NSButton *DebugBarButton(NSString *image, NSString *toolTip, SEL action, 
 
 - (void) stepInto: (id) sender
 {
-  [debuggerWrapper putString: @"-exec-step\n"];
+  /* "s" is replaced by gdb-objc-step.py: gdb's own step aborts at
+     Objective-C messages on arm64. */
+  [debuggerWrapper putString: @"-interpreter-exec console \"s\"\n"];
 }
 
 - (void) stepOut: (id) sender

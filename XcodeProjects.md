@@ -278,6 +278,9 @@ For Xcode projects, breakpoints are stored per user in
 next to Xcode's own per-user data, which version control normally ignores.
 Xcode's own breakpoint files are not read.
 
+Step into works on Objective-C messages, too: gdb's own `step` aborts at them on
+arm64, so ProjectCenter loads `gdb-objc-step.py`, which replaces gdb's `s` command.
+
 The debugger needs gdb (Preferences → Build → Debugger, default `/usr/bin/gdb`)
 and a build with debug information.
 
