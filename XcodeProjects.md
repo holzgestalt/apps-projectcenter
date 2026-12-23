@@ -430,8 +430,14 @@ target is packaged for are its platforms here, not its `SDKROOT`.
   `defaults write org.gnustep.ProjectCenter GNUstepThemes -array ~/Code/MyTheme https://example.com/OtherTheme.git`
   (domain `ProjectCenter` for the GNUstep build). A theme is named by
   `GNUSTEP_THEME_NAME` in its GNUmakefile (else its folder's name) and built
-  with libs-gui's `ThemeSupport/provider.make`; the libraries it needs must
-  be in the toolchain's sysroot or the image. **Make Toolchain…** passes
+  with libs-gui's `ThemeSupport/provider.make`. The distribution packages it
+  needs besides GNUstep's are listed in its GNUmakefile, as
+  `GNUSTEP_THEME_DEBIAN_PACKAGES` and `GNUSTEP_THEME_FEDORA_PACKAGES`
+  (GTK4Adwaita: `libadwaita-1-dev`, `libadwaita-devel`): the theme step adds
+  them to the toolchain's sysroot, and the image installs them, only for that
+  theme. With **Cross Toolchain**, the Theme menu also shows the themes of
+  this list that the toolchain doesn't have yet, which can't be chosen, and
+  **Install Themes in Toolchain…**, which opens the Themes window for it. **Make Toolchain…** passes
   them to `make-toolchain.sh` (`--theme`); to add one to a toolchain that is
   there, run its theme step again (`make-toolchain.sh --only theme --theme
   SOURCE ...`). Archive builds ProjectCenter's image again when its themes

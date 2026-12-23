@@ -15,6 +15,7 @@
 #import "PCDeploymentEditor.h"
 #import "PCToolchain.h"
 #import "PCToolchainWindowController.h"
+#import "PCThemesWindowController.h"
 #import "PCDeployment.h"
 #import "PCPackageKind.h"
 #import "PCXcodeProject.h"
@@ -535,17 +536,24 @@ static NSMenuItem *AddArchiveTarget(NSPopUpButton *popUp, NSString *title, PCPac
   if (selected) [popUp selectItem:selected];
 }
 
+/* The tag of the Theme menu's item that opens the Themes window. */
+static const NSInteger InstallThemesTag = 1;
+
 /* Application Default (empty: no theme), then the themes the deployment's
  * GNUstep has (-[PCDeployment themesForProject:]), and the selected one if
- * it isn't there. */
+ * it isn't there. A cross toolchain also shows the themes of the Themes
+ * window that it doesn't have yet, which can't be chosen, and an item that
+ * opens the Themes window to install them. */
 - (void)_fillThemePopUp:(NSPopUpButton *)popUp
                selected:(NSString *)theme
              deployment:(PCDeployment *)deployment
 {
   NSArray   *installed = [deployment themesForProject:[project projectDict]];
+  BOOL      toolchain = [[deployment buildMethodForProject:[project projectDict]] isEqual:PCBuildMethodToolchain];
   NSInteger item;
 
   [popUp removeAllItems];
+  [popUp setAutoenablesItems:NO];
   [popUp addItemWithTitle:@"Application Default"];
   [[popUp lastItem] setRepresentedObject:@""];
   [[popUp menu] addItem:[NSMenuItem separatorItem]];
@@ -559,6 +567,20 @@ static NSMenuItem *AddArchiveTarget(NSPopUpButton *popUp, NSString *title, PCPac
     /* nil: an image whose themes ProjectCenter doesn't know. */
     [popUp addItemWithTitle:(installed ? [NSString stringWithFormat:@"%@ (not installed)", theme] : theme)];
     [[popUp lastItem] setRepresentedObject:theme];
+  }
+  if (toolchain)
+  {
+    for (NSString *source in [PCDeployment themeSources])
+    {
+      NSString *name = [PCDeployment nameOfThemeSource:source];
+
+      if (![name length] || [installed containsObject:name] || [name isEqual:theme]) continue;
+      [popUp addItemWithTitle:[NSString stringWithFormat:@"%@ (not in toolchain)", name]];
+      [[popUp lastItem] setEnabled:NO];
+    }
+    [[popUp menu] addItem:[NSMenuItem separatorItem]];
+    [popUp addItemWithTitle:@"Install Themes in Toolchain…"];
+    [[popUp lastItem] setTag:InstallThemesTag];
   }
   item = [popUp indexOfItemWithRepresentedObject:[theme length] ? theme : @""];
   [popUp selectItemAtIndex:item >= 0 ? item : 0];
@@ -780,6 +802,16 @@ static NSMenuItem *AddArchiveTarget(NSPopUpButton *popUp, NSString *title, PCPac
   if (setting && [self selectedIndex] >= 0)
   {
     id choice = [[sender selectedItem] representedObject];
+    if ([setting isEqual:PCDeploymentSettingTheme] && [[sender selectedItem] tag] == InstallThemesTag)
+    {
+      PCDeployment *deployment = [self _deploymentAtIndex:[self selectedIndex]];
+
+      /* The theme stays; the menu shows it again. */
+      [self _updateForm];
+      [[PCThemesWindowController sharedController] showThemesForToolchainAtPath:
+        [deployment valueForSetting:PCDeploymentSettingToolchain project:[project projectDict]]];
+      return;
+    }
     if ([setting isEqual:PCDeploymentSettingPackageFormat])
       [self _selectArchiveTarget:choice];
     else [self setValue:choice forSetting:setting

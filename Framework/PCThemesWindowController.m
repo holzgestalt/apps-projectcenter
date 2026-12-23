@@ -189,6 +189,9 @@ static NSArray *IncludedThemes(void)
   else [defaults removeObjectForKey:@"GNUstepThemes"];
   [defaults synchronize];
   [self _reloadThemes];
+  /* What toolchains and the image are built with changed: Deployment's
+   * Theme menus show it. */
+  [PCToolchain postChange];
 }
 
 - (void)_addSource:(NSString *)source

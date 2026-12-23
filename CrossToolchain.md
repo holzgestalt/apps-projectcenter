@@ -381,7 +381,10 @@ gets the distribution's current packages, downloading only the ones that changed
      with the same destination, distribution and architecture options.
    - The theme step builds GTK4Native (`--no-theme` leaves it out), then each
      `--theme SOURCE`: a folder, built as it is, or a git URL, cloned. ProjectCenter
-     passes the `GNUstepThemes` user default. Their `gnustep-theme-<Name>.pc` end
+     passes the `GNUstepThemes` user default. Before it builds a theme, the step
+     adds the packages its GNUmakefile lists for the distribution
+     (`GNUSTEP_THEME_DEBIAN_PACKAGES`, `GNUSTEP_THEME_FEDORA_PACKAGES`; GTK4Adwaita
+     needs libadwaita) to the sysroot. Their `gnustep-theme-<Name>.pc` end
      up in `sysroot/opt/gnustep/lib/pkgconfig`, where the Deployment's Theme menu
      and `pc-xcode-build.py` find them. `--only theme` adds themes to a toolchain
      that is there; **Install in Toolchain** in ProjectCenter's Themes window

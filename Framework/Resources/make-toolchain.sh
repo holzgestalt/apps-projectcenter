@@ -1301,8 +1301,25 @@ theme_source_name() {
   echo "${name%.git}"
 }
 
-# Builds a theme provider in $WORK/$name into the sysroot.
+# The distribution packages a theme needs besides GNUstep's, which its
+# GNUmakefile lists as GNUSTEP_THEME_DEBIAN_PACKAGES or
+# GNUSTEP_THEME_FEDORA_PACKAGES (GTK4Adwaita: libadwaita), so that the
+# toolchain has them only with that theme.
+theme_packages() {
+  word="$(printf '%s' "$DISTRIBUTION" | tr '[:lower:]' '[:upper:]')"
+  [ -f "$1/GNUmakefile" ] || return 0
+  sed -n "s/^[[:space:]]*GNUSTEP_THEME_${word}_PACKAGES[[:space:]]*[+:?]*=//p" "$1/GNUmakefile" | tr '\n' ' '
+}
+
+# Builds a theme provider in $WORK/$name into the sysroot, after adding the
+# packages it needs to the sysroot.
 build_theme() {
+  packages="$(theme_packages "$WORK/$1")"
+  if [ -n "$(printf '%s' "$packages" | tr -d ' ')" ]; then
+    echo "$1 needs:$packages"
+    # shellcheck disable=SC2086 # the packages are words
+    python3 -I "$HERE/$DISTRIBUTION-sysroot.py" --changed --arch "$ARCH" --release "$RELEASE" "$SYSROOT" $packages
+  fi
   cd "$WORK/$1"
   set +u
   . "$DEST/GNUstep.sh"

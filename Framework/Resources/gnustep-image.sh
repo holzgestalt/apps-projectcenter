@@ -114,9 +114,25 @@ theme_source() {
   source_of GTK4Native "$THEME_URL" "${THEME_REF:-}"
 }
 
-# Builds and installs a theme provider's folder.
+# The distribution packages a theme needs besides GNUstep's, which its
+# GNUmakefile lists as GNUSTEP_THEME_DEBIAN_PACKAGES or
+# GNUSTEP_THEME_FEDORA_PACKAGES (GTK4Adwaita: libadwaita).
+theme_packages() {
+  if [ "$SYSTEM" = debian ]; then word=DEBIAN; else word=FEDORA; fi
+  [ -f "$1/GNUmakefile" ] || return 0
+  sed -n "s/^[[:space:]]*GNUSTEP_THEME_${word}_PACKAGES[[:space:]]*[+:?]*=//p" "$1/GNUmakefile" | tr '\n' ' '
+}
+
+# Builds and installs a theme provider's folder, with the packages it needs.
 build_theme() {
   echo "== Building the theme in $1"
+  packages="$(theme_packages "$1")"
+  if [ -n "$(printf '%s' "$packages" | tr -d ' ')" ]; then
+    echo "== $(basename "$1") needs:$packages"
+    # shellcheck disable=SC2086 # the packages are words
+    install_packages $packages
+    if [ "$SYSTEM" = debian ]; then rm -rf /var/lib/apt/lists/*; else dnf clean all >/dev/null; fi
+  fi
   cd "$1"
   if [ -f GNUmakefile ]; then
     make -j "$JOBS"
