@@ -91,7 +91,7 @@ as Xcode's Edit → Convert → To String Catalogs... moves strings files to the
 current format. It lists the project's `.gorm` interfaces (not the copies in
 build folders and built bundles) and writes a XIB next to each one you select.
 Interfaces that already have a XIB are listed as "Replaces the XIB" and are not
-selected, as the XIB is the source from then on. The Log Panel lists what a XIB
+selected, as the XIB is the source from then on. The Log window (Windows → Log) lists what a XIB
 leaves out, such as GNUstep theme images and unnamed embedded images. The
 project isn't changed: add the new XIB files to the targets that use them.
 

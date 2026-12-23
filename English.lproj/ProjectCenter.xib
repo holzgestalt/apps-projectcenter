@@ -27,11 +27,6 @@
                                     <action selector="showPrefWindow:" target="g227" id="x22"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Log Panel..." id="g23" userLabel="MenuItem352">
-                                <connections>
-                                    <action selector="showLogPanel:" target="g227" id="x54"/>
-                                </connections>
-                            </menuItem>
                             <menuItem title="Toolchains…" id="pc-toolchains-menu">
                                 <connections>
                                     <action selector="showToolchains:" target="g227" id="pc-toolchains-action"/>
@@ -361,6 +356,12 @@
                             <menuItem title="Close Window" keyEquivalent="w" id="g211" userLabel="MenuItem210">
                                 <connections>
                                     <action selector="performClose:" target="-1" id="x18"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem isSeparatorItem="YES" id="pc-log-separator"/>
+                            <menuItem title="Log" id="g23" userLabel="MenuItem352">
+                                <connections>
+                                    <action selector="showLogPanel:" target="g227" id="x54"/>
                                 </connections>
                             </menuItem>
                         </items>

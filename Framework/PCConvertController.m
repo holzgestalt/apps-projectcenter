@@ -248,7 +248,7 @@ static NSButton *PushButton(NSRect frame, NSString *title, id target, SEL action
   {
     message = [message stringByAppendingFormat:
                @" %lu part%@ could not be converted (such as GNUstep theme images); "
-               @"the Log Panel lists them.", (unsigned long)warningCount,
+               @"the Log window (Windows > Log) lists them.", (unsigned long)warningCount,
                warningCount == 1 ? @"" : @"s"];
   }
   if ([failures count])
