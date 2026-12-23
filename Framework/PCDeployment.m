@@ -1272,6 +1272,69 @@ static void AppendPrologue(NSMutableString *s, NSString *name, NSString *identif
    @"trap finish EXIT\n"];
 }
 
+/* Whether a scheme builds a target: runs, archives or builds it. */
+static BOOL SchemeBuildsTarget(NSDictionary *scheme, NSString *target)
+{
+  NSArray *archived = [scheme objectForKey:@"ArchiveTargets"];
+
+  if (archived) return [archived containsObject:target];
+  return [[scheme objectForKey:@"RunTarget"] isEqual:target]
+    || [[scheme objectForKey:@"Targets"] containsObject:target];
+}
+
+/* The targets that Archive builds for a deployment's target, as Build does
+ * for the scheme chosen in the toolbar: that scheme's, when it builds the
+ * target (the deployment's Scheme setting, which is the toolbar's unless
+ * it is set), else those of the scheme that runs the target. The target
+ * comes first. Empty without a scheme for the target. */
+static NSArray *ArchiveReferences(PCDeployment *deployment, NSDictionary *projectDict, NSString *target)
+{
+  NSString     *path = [projectDict objectForKey:@"XCODE_PROJECT_PATH"];
+  NSString     *name = Trimmed([deployment valueForSetting:PCDeploymentSettingScheme project:projectDict]);
+  NSArray      *schemes = path ? [PCXcodeProject schemesOfProjectAtPath:path] : nil;
+  NSDictionary *chosen = nil;
+
+  if ([target length] == 0) return @[];
+  for (NSDictionary *scheme in schemes)
+    if ([[scheme objectForKey:@"Name"] isEqual:name] && SchemeBuildsTarget(scheme, target)) chosen = scheme;
+  for (NSDictionary *scheme in schemes)
+    if (chosen == nil && [[scheme objectForKey:@"RunTarget"] isEqual:target] && SchemeBuildsTarget(scheme, target))
+      chosen = scheme;
+  for (NSDictionary *scheme in schemes)
+    if (chosen == nil && SchemeBuildsTarget(scheme, target)) chosen = scheme;
+  if (chosen == nil) return @[];
+
+  NSMutableArray *references = [NSMutableArray array];
+  NSDictionary   *own = nil;
+  NSMutableArray *all = [NSMutableArray array];
+  /* The scheme's Archive entries, when it says which they are; else what
+   * it builds for running. */
+  if ([[chosen objectForKey:@"ArchiveReferences"] count])
+    [all addObjectsFromArray:[chosen objectForKey:@"ArchiveReferences"]];
+  else
+  {
+    if ([chosen objectForKey:@"RunReference"]) [all addObject:[chosen objectForKey:@"RunReference"]];
+    for (NSDictionary *reference in [chosen objectForKey:@"BuildReferences"])
+      if (![all containsObject:reference]) [all addObject:reference];
+  }
+  for (NSDictionary *reference in all)
+  {
+    if ([[reference objectForKey:@"Identifier"] length] == 0) continue;
+    NSString *project = [reference objectForKey:@"Project"];
+    if (![project length]) project = path;
+    else if (![project isAbsolutePath])
+      project = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:project];
+    NSDictionary *entry = @{@"Project":[project stringByStandardizingPath],
+                            @"Identifier":[reference objectForKey:@"Identifier"]};
+    if (own == nil && [[reference objectForKey:@"Name"] isEqual:target]
+        && [[entry objectForKey:@"Project"] isEqual:[path stringByStandardizingPath]]) own = entry;
+    else if (![references containsObject:entry]) [references addObject:entry];
+  }
+  /* The target by its name, when the scheme names it in another way. */
+  [references insertObject:(own ?: @{@"Project":[path stringByStandardizingPath], @"Identifier":target}) atIndex:0];
+  return references;
+}
+
 /* The commands that build a GNUstep application and set APP, APPNAME and
  * EXE to the bundle, its name and its executable's name. */
 static void AppendGNUstepBuild(NSMutableString *s, PCDeployment *deployment, NSDictionary *projectDict,
@@ -1328,7 +1391,14 @@ static void AppendGNUstepBuild(NSMutableString *s, PCDeployment *deployment, NSD
 
     [s appendFormat:@"python3 \"$ROOT/build/Deployment/pc-xcode-build.py\" --project %@ --configuration %@",
      RootPath([projectDict objectForKey:@"XCODE_PROJECT_PATH"], root), SQ(configuration)];
-	if ([archiveTarget length]) [s appendFormat:@" --target %@", SQ(archiveTarget)];
+    /* The scheme's targets, so that a product two targets make (a Mac and a
+     * Linux framework, say) is the one the scheme builds, as with Build. */
+    NSArray *references = ArchiveReferences(deployment, projectDict,
+                                            [archiveTarget length] ? archiveTarget : target);
+    for (NSDictionary *reference in references)
+      [s appendFormat:@" --target-reference %@ %@", RootPath([reference objectForKey:@"Project"], root),
+       SQ([reference objectForKey:@"Identifier"])];
+    if ([references count] == 0 && [archiveTarget length]) [s appendFormat:@" --target %@", SQ(archiveTarget)];
     if ([theme length]) [s appendFormat:@" --theme %@", SQ(theme)];
     [s appendString:@" --build-dir \"$BUILD/obj\" --action build\n"];
   }

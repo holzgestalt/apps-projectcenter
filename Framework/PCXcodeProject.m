@@ -2076,6 +2076,7 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared, NSString *pr
   NSMutableArray      *references = [NSMutableArray array];
   NSMutableArray      *allReferences = [NSMutableArray array];
 	NSMutableArray *archiveTargets = nil;
+	NSMutableArray *archiveReferences = nil;
   NSMutableDictionary *configurations = [NSMutableDictionary dictionary];
   NSMutableDictionary *scheme;
   NSDictionary        *actions;
@@ -2105,7 +2106,12 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared, NSString *pr
 	NSString *archive = Attribute(entry, @"buildForArchiving");
 	if (archive) {
 		if (archiveTargets == nil) archiveTargets = [NSMutableArray array];
-		if ([archive isEqual:@"YES"]) [archiveTargets addObject:name];
+		if (archiveReferences == nil) archiveReferences = [NSMutableArray array];
+		if ([archive isEqual:@"YES"])
+		{
+			[archiveTargets addObject:name];
+			[archiveReferences addObject:reference];
+		}
 	}
     if ([Attribute(entry, @"buildForRunning") isEqual:@"YES"])
     {
@@ -2151,6 +2157,7 @@ static NSMutableDictionary *ReadScheme(NSString *file, BOOL shared, NSString *pr
     [scheme setObject:runReference forKey:@"RunReference"];
   }
 	if (archiveTargets) [scheme setObject:archiveTargets forKey:@"ArchiveTargets"];
+  if (archiveReferences) [scheme setObject:archiveReferences forKey:@"ArchiveReferences"];
   [scheme setObject:covered forKey:@"CoveredTargets"];
   return scheme;
 }

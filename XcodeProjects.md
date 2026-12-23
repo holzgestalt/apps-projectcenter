@@ -481,7 +481,11 @@ platform can't be added to a target yet.
   as Build does on GNUstep (no GNUmakefile needed), or with the target's
   `GNUSTEP_BUILD_SCRIPT` (`debug=no`, or `debug=yes` for a Debug
   configuration, plus the **Make Arguments**), into
-  `build/Deployment/<platform>`. **Build** chooses how:
+  `build/Deployment/<platform>`. ProjectCenter's compiler builds the targets
+  of a scheme's Archive entries, with the platform's target first: the scheme
+  chosen in the toolbar when it archives that target, else the scheme that
+  does. So when a Mac and a Linux target both make a framework, the one the
+  scheme names is built, whatever their `SDKROOT`. **Build** chooses how:
   - **Native**: with this computer's GNUstep, for its own system and
     architecture.
   - **Cross Toolchain**: with a GNUstep installation made for the target, such

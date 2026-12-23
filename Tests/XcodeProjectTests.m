@@ -1016,7 +1016,8 @@ static void TestDeployment(void)
                                             folder:folder makeTool:@"/usr/bin/make"];
   Check([[scripts objectForKey:@"1-Debian-arm64.sh"] rangeOfString:
          @"python3 \"$ROOT/build/Deployment/pc-xcode-build.py\" --project \"$ROOT\"/'Sample.xcodeproj' "
-         @"--configuration 'Release' --target 'Sample Linux' --theme 'GTK4Native' --build-dir \"$BUILD/obj\""]
+         @"--configuration 'Release' --target-reference \"$ROOT\"/'Sample.xcodeproj' 'Sample Linux' "
+         @"--theme 'GTK4Native' --build-dir \"$BUILD/obj\""]
         .location != NSNotFound,
         [NSString stringWithFormat:@"the Linux target, built by ProjectCenter's compiler: %@",
          [scripts objectForKey:@"1-Debian-arm64.sh"]]);
