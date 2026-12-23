@@ -60,6 +60,7 @@
 - (void)showInfoPanel:(id)sender;
 - (void)showPrefWindow:(id)sender;
 - (void)showToolchains:(id)sender;
+- (void)showThemes:(id)sender;
 - (void)showLogPanel:(id)sender;
 
 // Project

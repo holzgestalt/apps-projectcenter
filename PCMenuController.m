@@ -30,6 +30,7 @@
 #import "PCPrefController.h"
 #import <ProjectCenter/PCConvertController.h>
 #import "Framework/PCToolchainWindowController.h"
+#import "Framework/PCThemesWindowController.h"
 #import "Framework/PCXcodeProject.h"
 
 @implementation PCMenuController
@@ -184,6 +185,11 @@
 - (void)showToolchains:(id)sender
 {
   [[PCToolchainWindowController sharedController] showToolchainsAtPath:nil];
+}
+
+- (void)showThemes:(id)sender
+{
+  [[PCThemesWindowController sharedController] showThemesForToolchainAtPath:nil];
 }
 
 - (void)showPrefWindow:(id)sender

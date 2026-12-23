@@ -81,6 +81,9 @@ Xcode-like IDE for Cocoa projects on GNUstep, and makes ProjectCenter itself bui
   the distribution's packages (`debian-sysroot.py`, `fedora-sysroot.py`), and GNUstep, libdispatch and
   GTK4Native cross built into it, in `~/gnustep-toolchains/`. `PCToolchain`
   discovers installations and the toolbar can use one for Build and Clean.
+  **Themes…** (`PCThemesWindowController`) edits the `GNUstepThemes` user default and
+  runs the theme step (`--only theme`) on a toolchain; both windows run the script with
+  `PCScriptRunner`.
   EditGlyphData archives to a
   `.deb` or an RPM with it; running the packages needs a Debian or Fedora machine. Linux packages carry the
   GNUstep they were built with inside the bundle (**Include GNUstep**, `<App>.app/GNUstep`,

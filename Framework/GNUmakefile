@@ -88,6 +88,8 @@ ProjectCenter_OBJC_FILES = \
   PCXcodeProject.m \
   PCToolchain.m \
   PCToolchainWindowController.m \
+  PCScriptRunner.m \
+  PCThemesWindowController.m \
   PCSchemeWindowController.m \
   PCDeployment.m \
   PCPackageKind.m \

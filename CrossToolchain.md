@@ -384,7 +384,8 @@ gets the distribution's current packages, downloading only the ones that changed
      passes the `GNUstepThemes` user default. Their `gnustep-theme-<Name>.pc` end
      up in `sysroot/opt/gnustep/lib/pkgconfig`, where the Deployment's Theme menu
      and `pc-xcode-build.py` find them. `--only theme` adds themes to a toolchain
-     that is there.
+     that is there; **Install in Toolchain** in ProjectCenter's Themes window
+     runs it with the toolchain's options.
    - libs-base can't run its configure tests on the target. `libs-base-cross.config`
      gives the answers a native configure gets on Debian with libobjc2.
 5. **package**: `packages/projectcenter-gnustep_<version>_<arch>.deb` (or

@@ -7,6 +7,8 @@
 
 #import "PCToolchainWindowController.h"
 #import "PCToolchain.h"
+#import "PCScriptRunner.h"
+#import "PCThemesWindowController.h"
 #import <ProjectCenter/PCCompat.h>
 
 @interface PCToolchainWindowController ()
@@ -18,14 +20,19 @@
   NSButton *updateButton;
   NSButton *stopButton;
   NSButton *newButton;
-  NSTask *task;
-  NSPipe *logPipe;
-  NSMutableData *logData;
+  PCScriptRunner *task;
   NSString *jobFolder;
-  BOOL reachedEnd;
-  BOOL stopped;
 }
 @end
+
+void PCAppendLog(NSTextView *logView, NSString *text)
+{
+  NSTextStorage *storage = [logView textStorage];
+  BOOL atEnd = NSMaxY([logView visibleRect]) >= NSHeight([logView frame]) - 20;
+
+  [storage replaceCharactersInRange:NSMakeRange([storage length], 0) withString:text];
+  if (atEnd) [logView scrollRangeToVisible:NSMakeRange([storage length], 0)];
+}
 
 @implementation PCToolchainWindowController
 
@@ -98,6 +105,7 @@
   updateButton = [self _button:@"Update" action:@selector(_update:) x:184 width:76];
   stopButton = [self _button:@"Stop" action:@selector(_stop:) x:262 width:68];
   [stopButton setEnabled:NO];
+  [self _button:@"Themes…" action:@selector(_themes:) x:332 width:86];
 
   [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_installationsChanged:)
                                                name:PCToolchainsDidChangeNotification object:nil];
@@ -214,78 +222,25 @@
     return;
   }
 
-  task = [NSTask new];
-  logPipe = [NSPipe new];
-  logData = [NSMutableData new];
-  reachedEnd = NO;
-  stopped = NO;
-  [task setLaunchPath:@"/bin/sh"];
-  [task setArguments:arguments];
-  [task setStandardOutput:logPipe];
-  [task setStandardError:logPipe];
-  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_readLog:)
-       name:NSFileHandleReadCompletionNotification object:[logPipe fileHandleForReading]];
-  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_taskExited:)
-       name:NSTaskDidTerminateNotification object:task];
   [logView setString:@""];
   [status setStringValue:[NSString stringWithFormat:@"Setting up %@…", [folder lastPathComponent]]];
+  NSString *error = nil;
+  task = [[PCScriptRunner runShellArguments:arguments
+                                     output:^(NSString *text) { PCAppendLog(logView, text); }
+                                 completion:^(int result, BOOL stopped)
+    {
+      NSString *message = stopped ? @"Toolchain setup stopped." : result == 0
+        ? @"Toolchain is ready." : [NSString stringWithFormat:@"Toolchain setup failed (exit %d). See the log.", result];
+      [self _finish:message success:!stopped && result == 0];
+    }
+                                      error:&error] retain];
+  if (task == nil)
+  {
+    [self _finish:error success:NO];
+    return;
+  }
   [self _selectInstallation:self];
   [stopButton setEnabled:YES];
-
-  @try
-  {
-    [task launch];
-    [[logPipe fileHandleForReading] readInBackgroundAndNotify];
-  }
-  @catch (NSException *exception)
-  {
-    [self _finish:[exception reason] success:NO];
-  }
-}
-
-- (void)_readLog:(NSNotification *)notification
-{
-  NSData *chunk = [[notification userInfo] objectForKey:NSFileHandleNotificationDataItem];
-  if ([chunk length] > 0) [logData appendData:chunk];
-
-  /* Keep a partial UTF-8 line for the next read. */
-  NSUInteger length = [logData length];
-  if ([chunk length] > 0)
-  {
-    const unsigned char *bytes = [logData bytes];
-    while (length > 0 && bytes[length - 1] != '\n') length--;
-  }
-  if (length)
-  {
-    NSData *lines = [logData subdataWithRange:NSMakeRange(0, length)];
-    NSString *text = [[[NSString alloc] initWithData:lines encoding:NSUTF8StringEncoding] autorelease];
-    if (text == nil) text = [[[NSString alloc] initWithData:lines encoding:NSISOLatin1StringEncoding] autorelease];
-    NSTextStorage *storage = [logView textStorage];
-    NSUInteger end = [storage length];
-    BOOL atEnd = NSMaxY([logView visibleRect]) >= NSHeight([logView frame]) - 20;
-    [storage replaceCharactersInRange:NSMakeRange(end, 0) withString:text ?: @""];
-    if (atEnd) [logView scrollRangeToVisible:NSMakeRange([storage length], 0)];
-    [logData replaceBytesInRange:NSMakeRange(0, length) withBytes:NULL length:0];
-  }
-
-  if ([chunk length] == 0)
-  {
-    reachedEnd = YES;
-    [self _taskExited:nil];
-  }
-  else
-  {
-    [[logPipe fileHandleForReading] readInBackgroundAndNotify];
-  }
-}
-
-- (void)_taskExited:(NSNotification *)notification
-{
-  if (!reachedEnd || [task isRunning]) return;
-  int result = [task terminationStatus];
-  NSString *message = stopped ? @"Toolchain setup stopped." : result == 0
-    ? @"Toolchain is ready." : [NSString stringWithFormat:@"Toolchain setup failed (exit %d). See the log.", result];
-  [self _finish:message success:!stopped && result == 0];
 }
 
 - (void)_finish:(NSString *)message success:(BOOL)success
@@ -293,12 +248,7 @@
   NSString *folder = [jobFolder autorelease];
   jobFolder = nil;
 
-  [[NSNotificationCenter defaultCenter] removeObserver:self name:NSTaskDidTerminateNotification object:task];
-  [[NSNotificationCenter defaultCenter] removeObserver:self name:NSFileHandleReadCompletionNotification
-                                               object:[logPipe fileHandleForReading]];
   DESTROY(task);
-  DESTROY(logPipe);
-  DESTROY(logData);
   [PCToolchain endSetupAtPath:folder];
   if (success && ![PCToolchain registerInstallationAtPath:folder])
     message = @"Setup finished, but the toolchain does not have the files needed to build.";
@@ -307,12 +257,17 @@
   [self _refreshSelecting:folder];
 }
 
+- (void)_themes:(id)sender
+{
+  [[PCThemesWindowController sharedController] showThemesForToolchainAtPath:
+    [[[installations selectedItem] representedObject] objectForKey:@"Path"]];
+}
+
 - (void)_stop:(id)sender
 {
   if (![task isRunning]) return;
-  stopped = YES;
   [stopButton setEnabled:NO];
   [status setStringValue:@"Stopping toolchain setup…"];
-  [task terminate];
+  [task stop];
 }
 @end

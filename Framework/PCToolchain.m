@@ -7,6 +7,7 @@
 
 #import "PCToolchain.h"
 #import "PCDeployment.h"
+#import "PCXcodeProject.h"
 
 NSString * const PCToolchainsDidChangeNotification = @"PCToolchainsDidChangeNotification";
 
@@ -161,6 +162,29 @@ static NSString *CanonicalPath(NSString *path)
     [args addObjectsFromArray:@[@"--theme", theme]];
   [args addObject:[folder stringByExpandingTildeInPath]];
   return args;
+}
+
++ (NSArray *)themeArgumentsForInstallation:(NSDictionary *)installation
+{
+  NSString       *folder = [installation objectForKey:@"Path"];
+  NSMutableArray *args = [[[self setupArgumentsForDistribution:[installation objectForKey:@"Distribution"]
+                                                       release:[installation objectForKey:@"Release"]
+                                                  architecture:[installation objectForKey:@"Architecture"]
+                                                        folder:folder] mutableCopy] autorelease];
+
+  if (args == nil) return nil;
+  [args insertObjects:@[@"--only", @"theme"] atIndexes:[NSIndexSet indexSetWithIndexesInRange:
+                                                        NSMakeRange([args count] - 1, 2)]];
+  return args;
+}
+
++ (NSArray *)themesAtPath:(NSString *)path
+{
+  path = [path stringByExpandingTildeInPath];
+  if (![path length]) return [NSArray array];
+  return [PCXcodeProject themesInPkgConfigFolders:
+          @[[path stringByAppendingPathComponent:@"sysroot/opt/gnustep/lib/pkgconfig"],
+            [path stringByAppendingPathComponent:@"lib/pkgconfig"]]];
 }
 
 + (BOOL)beginSetupAtPath:(NSString *)path

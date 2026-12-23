@@ -28,6 +28,12 @@ extern NSString * const PCToolchainsDidChangeNotification;
                               architecture:(NSString *)architecture
                                     folder:(NSString *)folder;
 
+/* make-toolchain.sh's theme step alone, for an installation that is there:
+ * GTK4Native and the GNUstepThemes themes built into it again. */
++ (NSArray *)themeArgumentsForInstallation:(NSDictionary *)installation;
+/* The themes built into an installation (its gnustep-theme-*.pc files). */
++ (NSArray *)themesAtPath:(NSString *)path;
+
 /* Setup and Build can use different installations at the same time. */
 + (BOOL)beginSetupAtPath:(NSString *)path;
 + (void)endSetupAtPath:(NSString *)path;

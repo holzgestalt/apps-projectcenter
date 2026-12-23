@@ -37,6 +37,11 @@
                                     <action selector="showToolchains:" target="g227" id="pc-toolchains-action"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="Themes…" id="pc-themes-menu">
+                                <connections>
+                                    <action selector="showThemes:" target="g227" id="pc-themes-action"/>
+                                </connections>
+                            </menuItem>
                         </items>
                     </menu>
                 </menuItem>

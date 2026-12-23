@@ -419,7 +419,9 @@ its platforms here, not its `SDKROOT`.
 - **Other themes**: toolchains and ProjectCenter's image have GTK4Native and
   libs-gui's Default and Classic. Others are built into them from the
   `GNUstepThemes` user default, a list of theme sources, each a folder or a
-  git URL:
+  git URL. **Themes…** in the app menu (`PCThemesWindowController`) edits the
+  list, shows which themes a toolchain has, and **Install in Toolchain** runs
+  that toolchain's theme step again with them. From a shell:
   `defaults write org.gnustep.ProjectCenter GNUstepThemes -array ~/Code/MyTheme https://example.com/OtherTheme.git`
   (domain `ProjectCenter` for the GNUstep build). A theme is named by
   `GNUSTEP_THEME_NAME` in its GNUmakefile (else its folder's name) and built
