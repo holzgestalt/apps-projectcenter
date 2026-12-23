@@ -361,11 +361,6 @@ PCIsProjectPath(NSFileManager *fm, NSString *path)
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
 {
-  if ([prefController boolForKey:DisplayLog])
-  {
-    [logController showPanel];
-  }
-
   [logController
    logMessage:NSLocalizedString(@"Loading additional subsystems...", @"When loaded additional bundles") withTag:INFO sender:self];
 

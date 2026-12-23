@@ -88,7 +88,6 @@ static BOOL IsEditorApplication(NSString *name)
   [promptWhenQuit setRefusesFirstResponder:YES];
   [fullPathInFilePanels setRefusesFirstResponder:YES];
   [rememberWindows setRefusesFirstResponder:YES];
-  [displayLog setRefusesFirstResponder:YES];
   [useTearOffWindows setRefusesFirstResponder:YES];
 
   [debuggerButton setRefusesFirstResponder:YES];
@@ -159,10 +158,6 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
   state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
   [rememberWindows setState:state];
 
-  bVal = [prefs boolForKey:DisplayLog defaultValue:NO];
-  state = bVal ? NSControlStateValueOn : NSControlStateValueOff;
-  [displayLog setState:state];
-
   /* Build and run output open in the project window unless the user chooses
    * separate panels (PCProjectManager registers the same default). */
   bVal = [prefs boolForKey:UseTearOffWindows defaultValue:NO];
@@ -225,20 +220,6 @@ static NSString *GNUstepMakefiles(SEL selector, NSString *path)
 
   state = ([sender state] == NSControlStateValueOff) ? NO : YES;
   [prefs setBool:state forKey:RememberWindows notify:YES];
-}
-
-- (void)setDisplayLog:(id)sender
-{
-  BOOL state;
-
-  if (displayLog == nil)
-  {
-    displayLog = sender;
-    return;
-  }
-
-  state = ([sender state] == NSControlStateValueOff) ? NO : YES;
-  [prefs setBool:state forKey:DisplayLog notify:YES];
 }
 
 - (void)setUseTearOffWindows:(id)sender

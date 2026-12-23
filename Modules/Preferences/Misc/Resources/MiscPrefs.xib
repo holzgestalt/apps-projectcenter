@@ -10,7 +10,6 @@
             <connections>
                 <outlet property="debuggerButton" destination="g46" id="x4"/>
                 <outlet property="debuggerField" destination="g31" id="x3"/>
-                <outlet property="displayLog" destination="g76" id="x9"/>
                 <outlet property="editorButton" destination="g40" id="x6"/>
                 <outlet property="editorField" destination="g36" id="x5"/>
                 <outlet property="fullPathInFilePanels" destination="g64" id="x2"/>
@@ -25,14 +24,14 @@
         <customObject id="-1" userLabel="First Responder" customClass="FirstResponder"/>
         <customObject id="-3" userLabel="Application" customClass="NSObject"/>
         <box title="Box" titlePosition="noTitle" id="g7">
-            <rect key="frame" x="0.0" y="0.0" width="363" height="293"/>
+            <rect key="frame" x="0.0" y="0.0" width="363" height="271"/>
             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
             <view key="contentView" id="g9">
-                <rect key="frame" x="0.0" y="0.0" width="363" height="293"/>
+                <rect key="frame" x="0.0" y="0.0" width="363" height="271"/>
                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                 <subviews>
                     <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g54">
-                        <rect key="frame" x="20" y="257" width="323" height="16"/>
+                        <rect key="frame" x="20" y="235" width="323" height="16"/>
                         <buttonCell key="cell" type="check" title="Always prompt when quitting or closing project" imagePosition="left" alignment="left" inset="2" id="g56">
                             <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                             <font key="font" metaFont="system"/>
@@ -43,7 +42,7 @@
                         </connections>
                     </button>
                     <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g64">
-                        <rect key="frame" x="20" y="235" width="323" height="16"/>
+                        <rect key="frame" x="20" y="213" width="323" height="16"/>
                         <buttonCell key="cell" type="check" title="Select full path in Open Quickly panel" imagePosition="left" alignment="left" inset="2" id="g66">
                             <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                             <font key="font" metaFont="system"/>
@@ -54,7 +53,7 @@
                         </connections>
                     </button>
                     <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g70">
-                        <rect key="frame" x="20" y="213" width="323" height="16"/>
+                        <rect key="frame" x="20" y="191" width="323" height="16"/>
                         <buttonCell key="cell" type="check" title="Remember windows and panels opened in project" imagePosition="left" alignment="left" state="on" inset="2" id="g72">
                             <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                             <font key="font" metaFont="system"/>
@@ -62,17 +61,6 @@
                         </buttonCell>
                         <connections>
                             <action selector="setRememberWindows:" target="-2" id="x17"/>
-                        </connections>
-                    </button>
-                    <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g76">
-                        <rect key="frame" x="20" y="191" width="323" height="16"/>
-                        <buttonCell key="cell" type="check" title="Display Log Panel at startup" imagePosition="left" alignment="left" inset="2" id="g78">
-                            <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
-                            <font key="font" metaFont="system"/>
-                            <modifierMask key="keyEquivalentModifierMask" command="YES"/>
-                        </buttonCell>
-                        <connections>
-                            <action selector="setDisplayLog:" target="-2" id="x18"/>
                         </connections>
                     </button>
                     <button verticalHuggingPriority="749" translatesAutoresizingMaskIntoConstraints="NO" id="g82">
@@ -214,19 +202,16 @@
                     </box>
                 </subviews>
                 <constraints>
-                    <constraint firstItem="g76" firstAttribute="top" secondItem="g70" secondAttribute="bottom" constant="6" symbolic="YES" id="6XX-U4-Wqk"/>
                     <constraint firstItem="g11" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="16" symbolic="YES" id="Bd0-Mq-XxZ"/>
                     <constraint firstAttribute="trailing" secondItem="g70" secondAttribute="trailing" constant="20" symbolic="YES" id="CJP-xr-RT5"/>
                     <constraint firstAttribute="bottom" secondItem="g11" secondAttribute="bottom" constant="11" symbolic="YES" id="FzU-MO-QXd"/>
                     <constraint firstAttribute="trailing" secondItem="g11" secondAttribute="trailing" constant="16" symbolic="YES" id="Hsv-ds-O4V"/>
                     <constraint firstItem="g64" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="P4i-uZ-Tey"/>
-                    <constraint firstItem="g82" firstAttribute="top" secondItem="g76" secondAttribute="bottom" constant="6" symbolic="YES" id="P9c-gn-TDO"/>
+                    <constraint firstItem="g82" firstAttribute="top" secondItem="g70" secondAttribute="bottom" constant="6" symbolic="YES" id="P9c-gn-TDO"/>
                     <constraint firstAttribute="trailing" secondItem="g54" secondAttribute="trailing" constant="20" symbolic="YES" id="RTG-KR-Mcv"/>
-                    <constraint firstItem="g76" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="SgS-mc-Wyo"/>
                     <constraint firstAttribute="trailing" secondItem="g82" secondAttribute="trailing" constant="20" symbolic="YES" id="TLl-I9-rgz"/>
                     <constraint firstAttribute="trailing" secondItem="g64" secondAttribute="trailing" constant="20" symbolic="YES" id="Wkr-JJ-jsR"/>
                     <constraint firstItem="g54" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="b8s-8c-xoJ"/>
-                    <constraint firstAttribute="trailing" secondItem="g76" secondAttribute="trailing" constant="20" symbolic="YES" id="bNj-kq-sQY"/>
                     <constraint firstItem="g70" firstAttribute="leading" secondItem="g9" secondAttribute="leading" constant="20" symbolic="YES" id="dxe-NC-RxB"/>
                     <constraint firstItem="g64" firstAttribute="top" secondItem="g54" secondAttribute="bottom" constant="6" symbolic="YES" id="mB7-rd-TB8"/>
                     <constraint firstItem="g54" firstAttribute="top" secondItem="g9" secondAttribute="top" constant="20" symbolic="YES" id="oMV-3E-6r8"/>
