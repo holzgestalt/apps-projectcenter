@@ -939,8 +939,9 @@ static NSString *IssueFile(NSString *path, NSString *folder)
   [buildStatusTarget setString:@"Default"];
 
   // Initiated in [self build:]
-  [currentBuildPath release];
-  [currentBuildFile release];
+  // Errors can still arrive after the build.
+  DESTROY(currentBuildPath);
+  DESTROY(currentBuildFile);
 
   [NOTIFICATION_CENTER postNotificationName:PCProjectBuilderDidChangeNotification
                                      object:self];
@@ -1734,7 +1735,7 @@ static NSString *IssueFile(NSString *path, NSString *folder)
     NSString   *substr;
 
     // file and includedFile
-    file = [currentBuildPath
+    file = currentBuildPath == nil ? @"" : [currentBuildPath
             stringByAppendingPathComponent:currentBuildFile];
     {
       /* The compiler names the file at the start of the message; use it
