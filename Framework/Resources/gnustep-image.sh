@@ -123,7 +123,37 @@ theme_packages() {
   sed -n "s/^[[:space:]]*GNUSTEP_THEME_${word}_PACKAGES[[:space:]]*[+:?]*=//p" "$1/GNUmakefile" | tr '\n' ' '
 }
 
-# Builds and installs a theme provider's folder, with the packages it needs.
+# The backends a theme draws with besides libs-back's X11 one, which its
+# GNUmakefile lists as GNUSTEP_THEME_BACKENDS (GTK4Adwaita: wayland): each a
+# server of libs-back's configure --enable-server.
+theme_backends() {
+  [ -f "$1/GNUmakefile" ] || return 0
+  sed -n "s/^[[:space:]]*GNUSTEP_THEME_BACKENDS[[:space:]]*[+:?]*=//p" "$1/GNUmakefile" | tr '\n' ' '
+}
+
+# Builds libs-back's backend for a server, with cairo, named after the server
+# as GSBackend names it, and after the installed libs-gui.
+build_backend() {
+  version="$(awk '$2 == "GNUSTEP_GUI_MAJOR_VERSION" { major = $3 }
+    $2 == "GNUSTEP_GUI_MINOR_VERSION" { minor = $3 }
+    END { if (minor == "") exit 1; printf "%03d", major * 100 + minor }' \
+    "$PREFIX/include/GNUstepGUI/GSVersion.h")"
+  [ -e "$PREFIX/lib/GNUstep/Bundles/libgnustep-$1-$version.bundle" ] && return 0
+  echo "== Building the $1 backend"
+  rm -rf /tmp/backend-source
+  cp -R "$SOURCES/libs-back" /tmp/backend-source
+  (
+    cd /tmp/backend-source
+    ./configure --enable-server="$1" --enable-graphics=cairo --with-name="$1"
+    make -C Source clean
+    make -C Source -j "$JOBS" INTERFACE_VERSION_NUMBER="$version"
+    make -C Source INTERFACE_VERSION_NUMBER="$version" install
+  ) || exit 1
+  rm -rf /tmp/backend-source
+}
+
+# Builds and installs a theme provider's folder, with the packages and the
+# backends it needs.
 build_theme() {
   echo "== Building the theme in $1"
   packages="$(theme_packages "$1")"
@@ -133,6 +163,9 @@ build_theme() {
     install_packages $packages
     if [ "$SYSTEM" = debian ]; then rm -rf /var/lib/apt/lists/*; else dnf clean all >/dev/null; fi
   fi
+  for backend in $(theme_backends "$1"); do
+    build_backend "$backend"
+  done
   cd "$1"
   if [ -f GNUmakefile ]; then
     make -j "$JOBS"

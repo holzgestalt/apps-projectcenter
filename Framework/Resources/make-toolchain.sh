@@ -476,7 +476,9 @@ fingerprint() {
         cat "$STATE/libs-opal.interface" 2>/dev/null || true
         ;;
       theme)
-        recipe build_theme
+        recipe build_theme theme_backends build_backend
+        # The backends the themes need are built from libs-back's sources.
+        source_state "$SOURCES/libs-back" "$LIBS_BACK_URL"
         if [ "$THEME" = 1 ]; then
           theme="$(theme_folder)"
           source_state "${theme:-$SOURCES/GTK4Native}" "$THEME_URL"
@@ -1311,8 +1313,57 @@ theme_packages() {
   sed -n "s/^[[:space:]]*GNUSTEP_THEME_${word}_PACKAGES[[:space:]]*[+:?]*=//p" "$1/GNUmakefile" | tr '\n' ' '
 }
 
+# The backends a theme draws with besides libs-back's X11 one, which its
+# GNUmakefile lists as GNUSTEP_THEME_BACKENDS (GTK4Adwaita: wayland): each a
+# server of libs-back's configure --enable-server, so that the toolchain has
+# them only with that theme.
+theme_backends() {
+  [ -f "$1/GNUmakefile" ] || return 0
+  sed -n "s/^[[:space:]]*GNUSTEP_THEME_BACKENDS[[:space:]]*[+:?]*=//p" "$1/GNUmakefile" | tr '\n' ' '
+}
+
+# Builds libs-back's backend for a server into the sysroot, with cairo, named
+# after the server as GSBackend names it, and after the libs-gui in the
+# sysroot (see step_libs_back). It is part of the theme step's files.
+build_backend() {
+  [ ! -e "$WORK/backend-$1" ] || return 0
+  echo "== The $1 backend"
+  version="$(awk '$2 == "GNUSTEP_GUI_MAJOR_VERSION" { major = $3 }
+    $2 == "GNUSTEP_GUI_MINOR_VERSION" { minor = $3 }
+    END { if (minor != "") printf "%03d", major * 100 + minor }' \
+    "$SYSROOT$PREFIX/include/GNUstepGUI/GSVersion.h")"
+  [ -n "$version" ] || { echo "error: no libs-gui version in $SYSROOT$PREFIX" >&2; exit 1; }
+  # A copy of its own: libs-back's step keeps its folder and state.
+  rm -rf "${WORK:?}/backend-source"
+  if [ -n "$SOURCES" ] && [ -d "$SOURCES/libs-back" ]; then
+    mkdir -p "$WORK/backend-source"
+    (cd "$SOURCES/libs-back" && tar -cf - --exclude .git --exclude obj --exclude ./build \
+      --exclude .DS_Store .) | (cd "$WORK/backend-source" && tar -xf -)
+  else
+    git clone --quiet --depth 1 "$LIBS_BACK_URL" "$WORK/backend-source"
+  fi
+  cd "$WORK/backend-source"
+  set +u
+  . "$DEST/GNUstep.sh"
+  set -u
+  cross_configure --enable-server="$1" --enable-graphics=cairo --with-name="$1"
+  export MAKEFLAGS="INTERFACE_VERSION_NUMBER=$version"
+  make -C Source -j "$JOBS" messages=yes
+  (cd Source && install_into_sysroot theme)
+  unset MAKEFLAGS
+  rm -rf "${WORK:?}/backend-source"
+  # The backend of other versions, from earlier runs, would only be packaged.
+  for bundle in "$SYSROOT$PREFIX"/lib/GNUstep/Bundles/libgnustep-"$1"-*.bundle; do
+    case "$bundle" in
+      */libgnustep-"$1"-"$version".bundle) ;;
+      *) rm -rf "$bundle" ;;
+    esac
+  done
+  : > "$WORK/backend-$1"
+}
+
 # Builds a theme provider in $WORK/$name into the sysroot, after adding the
-# packages it needs to the sysroot.
+# packages it needs to the sysroot, and the backends it needs.
 build_theme() {
   packages="$(theme_packages "$WORK/$1")"
   if [ -n "$(printf '%s' "$packages" | tr -d ' ')" ]; then
@@ -1320,6 +1371,9 @@ build_theme() {
     # shellcheck disable=SC2086 # the packages are words
     python3 -I "$HERE/$DISTRIBUTION-sysroot.py" --changed --arch "$ARCH" --release "$RELEASE" "$SYSROOT" $packages
   fi
+  for backend in $(theme_backends "$WORK/$1"); do
+    build_backend "$backend"
+  done
   cd "$WORK/$1"
   set +u
   . "$DEST/GNUstep.sh"
@@ -1329,6 +1383,7 @@ build_theme() {
 }
 
 step_theme() {
+  rm -f "$WORK"/backend-*
   if [ "$THEME" = 0 ]; then
     echo "GTK4Native left out (--no-theme)"
   else

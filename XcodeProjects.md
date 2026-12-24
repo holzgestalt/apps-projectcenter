@@ -438,7 +438,11 @@ target is packaged for are its platforms here, not its `SDKROOT`.
   `GNUSTEP_THEME_DEBIAN_PACKAGES` and `GNUSTEP_THEME_FEDORA_PACKAGES`
   (GTK4Adwaita: `libadwaita-1-dev`, `libadwaita-devel`): the theme step adds
   them to the toolchain's sysroot, and the image installs them, only for that
-  theme. With **Cross Toolchain**, the Theme menu also shows the themes of
+  theme. The backends it draws with besides X11 are listed as
+  `GNUSTEP_THEME_BACKENDS`, servers of libs-back's `--enable-server`
+  (GTK4Adwaita and GTK4Wayland: `wayland`): the theme step builds each from
+  libs-back's sources, named `libgnustep-<server>-<version>.bundle`, so that
+  an application that includes GNUstep carries it. With **Cross Toolchain**, the Theme menu also shows the themes of
   this list that the toolchain doesn't have yet, which can't be chosen, and
   **Install Themes in Toolchain…**, which opens the Themes window for it. **Make Toolchain…** passes
   them to `make-toolchain.sh` (`--theme`); to add one to a toolchain that is

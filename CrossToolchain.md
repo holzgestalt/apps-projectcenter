@@ -384,7 +384,9 @@ gets the distribution's current packages, downloading only the ones that changed
      passes the `GNUstepThemes` user default. Before it builds a theme, the step
      adds the packages its GNUmakefile lists for the distribution
      (`GNUSTEP_THEME_DEBIAN_PACKAGES`, `GNUSTEP_THEME_FEDORA_PACKAGES`; GTK4Adwaita
-     needs libadwaita) to the sysroot. Their `gnustep-theme-<Name>.pc` end
+     needs libadwaita) to the sysroot, and builds the libs-back backends it
+     lists as `GNUSTEP_THEME_BACKENDS` (GTK4Adwaita and GTK4Wayland: `wayland`,
+     `libgnustep-wayland-<version>.bundle`) from libs-back's sources. Their `gnustep-theme-<Name>.pc` end
      up in `sysroot/opt/gnustep/lib/pkgconfig`, where the Deployment's Theme menu
      and `pc-xcode-build.py` find them. `--only theme` adds themes to a toolchain
      that is there; **Install in Toolchain** in ProjectCenter's Themes window
