@@ -41,7 +41,7 @@ static NSString *const OwnImagePrefix = @"projectcenter-gnustep:";
 /* The org.gnustep.projectcenter.image label of GNUstep-image.Dockerfile:
  * archive.sh builds the image again when it has another one. Raise both
  * together when what the image holds changes. */
-static NSString *const ImageVersion = @"9";
+static NSString *const ImageVersion = @"10";
 
 static BOOL IsOwnImage(NSString *image)
 {
@@ -2156,7 +2156,8 @@ static NSString *Identifier(PCDeployment *deployment, NSUInteger index)
      @"  from='clones of the GNUstep repositories'\n"
      @"  if [ -n \"$GNUSTEP_SOURCES\" ] && [ -d \"$GNUSTEP_SOURCES\" ]; then\n"
      @"    for source in \"$GNUSTEP_SOURCES\"/libdispatch \"$GNUSTEP_SOURCES\"/libobjc2 \"$GNUSTEP_SOURCES\"/tools-make \"$GNUSTEP_SOURCES\"/libs-base \\\n"
-     @"        \"$GNUSTEP_SOURCES\"/libs-gui \"$GNUSTEP_SOURCES\"/libs-back \"$GNUSTEP_SOURCES\"/[Gg][Tt][Kk]4[Nn]ative*; do\n"
+     @"        \"$GNUSTEP_SOURCES\"/libs-gui \"$GNUSTEP_SOURCES\"/libs-back \"$GNUSTEP_SOURCES\"/GSPDFIcons \\\n"
+     @"        \"$GNUSTEP_SOURCES\"/[Gg][Tt][Kk]4[Nn]ative*; do\n"
      @"      [ -d \"$source\" ] || continue\n"
      @"      mkdir -p \"$context/sources/$(basename \"$source\")\"\n"
      @"      (cd \"$source\" && tar -cf - --exclude .git --exclude ./build --exclude ./obj --exclude .DS_Store .) \\\n"

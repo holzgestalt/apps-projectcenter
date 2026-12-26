@@ -6,8 +6,9 @@
 #
 #   gnustep-image.sh packages   the system's compiler and -dev packages
 #   gnustep-image.sh gnustep    builds libdispatch, libobjc2, tools-make,
-#                               libs-base, libs-gui, libs-back and the
-#                               GTK4Native theme with clang into $PREFIX
+#                               libs-base, libs-gui (without poppler),
+#                               libs-back, GSPDFIcons and the GTK4Native
+#                               theme with clang into $PREFIX
 #   gnustep-image.sh runtime    packages $PREFIX as projectcenter-gnustep
 #                               (.deb or .rpm, in /opt/projectcenter/packages)
 #                               and installs it from that package
@@ -188,6 +189,7 @@ step_gnustep() {
   source_of libs-base "$BASE_URL" "${BASE_REF:-}"
   source_of libs-gui "$GUI_URL" "${GUI_REF:-}"
   source_of libs-back "$BACK_URL" "${BACK_REF:-}"
+  source_of GSPDFIcons "${GSPDFICONS_URL:-https://github.com/holzgestalt/GSPDFIcons.git}" "${GSPDFICONS_REF:-}"
   theme=""
   theme_source
 
@@ -235,7 +237,14 @@ step_gnustep() {
   for name in libs-base libs-gui libs-back; do
     echo "== Building $name"
     cd "$SOURCES/$name"
-    ./configure
+    if [ "$name" = libs-gui ]; then
+      # Not with poppler, which is GPL (step_packages installs its -dev
+      # package, and configure would find it): libs-gui then loads
+      # GSPDFIcons, installed next to it below, for PDF images.
+      ./configure --disable-poppler
+    else
+      ./configure
+    fi
     if [ "$name" = libs-back ]; then
       # libs-gui only loads the backend bundle named after its own version,
       # and libs-back's sources can be of another release: name it after the
@@ -251,6 +260,13 @@ step_gnustep() {
     make -j "$JOBS" "$@"
     make "$@" install
   done
+
+  # GSPDFIcons (MIT) draws PDF icons. It links libs-gui, so libs-gui loads it
+  # at run time from its own folder, $PREFIX/lib, where this installs it.
+  echo "== Building GSPDFIcons"
+  cd "$SOURCES/GSPDFIcons"
+  make -j "$JOBS"
+  make install
 
   # The theme, built as build-gnustep.sh builds it.
   if [ -n "$theme" ]; then
@@ -317,7 +333,7 @@ step_runtime() {
       echo "Priority: optional"
       echo "Installed-Size: $(du -sk "$stage" | cut -f1)"
       if [ -n "$depends" ]; then echo "Depends: $depends"; fi
-      echo "Description: GNUstep (libobjc2, libdispatch, base, gui, back, GTK4Native) for applications archived by ProjectCenter"
+      echo "Description: GNUstep (libobjc2, libdispatch, base, gui, back, GSPDFIcons, GTK4Native) for applications archived by ProjectCenter"
     } > "$stage/DEBIAN/control"
     printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postinst"
     printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postrm"
@@ -335,7 +351,7 @@ step_runtime() {
       echo "Name: $name"
       echo "Version: $(echo "$version" | tr '+' '.')"
       echo "Release: 1"
-      echo "Summary: GNUstep (libobjc2, libdispatch, base, gui, back, GTK4Native) for applications archived by ProjectCenter"
+      echo "Summary: GNUstep (libobjc2, libdispatch, base, gui, back, GSPDFIcons, GTK4Native) for applications archived by ProjectCenter"
       echo "License: LGPL-2.1-or-later"
       echo; echo '%description'
       echo 'GNUstep built with clang and libobjc2, for applications archived by ProjectCenter.'

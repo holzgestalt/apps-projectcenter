@@ -47,8 +47,8 @@ The default folder is `~/gnustep-toolchains/<distribution>-<release>-<arch>`, wi
 architecture in the distribution's words, and `--sources` defaults to `$GNUSTEP_SOURCES`. Each step logs to `logs/<step>.log`.
 
 Each step compiles with `--jobs` jobs, by default one per core. libs-opal is built at the
-same time as libs-gui, as neither builds on the other and much of a step is configure and
-linking, which use one core. The log says when each step is done and how long it took, and
+same time as libs-gui, and GSPDFIcons as libs-back, as neither builds on the other and
+much of a step is configure and linking, which use one core. The log says when each step is done and how long it took, and
 gives a line a minute while one runs.
 
 ### Rebuilding
@@ -353,9 +353,17 @@ gets the distribution's current packages, downloading only the ones that changed
 3. **libdispatch**: swift-corelibs-libdispatch, which Debian doesn't package and
    GTK4Native's Xcode SDK needs. Its `libBlocksRuntime` is the only blocks runtime:
    libobjc2 is built with `EMBEDDED_BLOCKS_RUNTIME=OFF`.
-4. **libobjc2, tools-make, libs-base, libs-corebase, libs-gui, libs-opal, libs-back, libs-quartzcore, theme**:
+4. **libobjc2, tools-make, libs-base, libs-corebase, libs-gui, libs-opal, libs-back, gspdficons, libs-quartzcore, theme**:
    built with clang, library combo `ng-gnu-gnu`, and the fhs layout in
    `/opt/gnustep`, then installed into the sysroot with `DESTDIR`.
+   - libs-gui is configured with `--disable-poppler`: poppler is GPL, and the
+     sysroot has it. Without it, libs-gui loads `libGSPDFIcons` from its own folder
+     at run time, and its image rep draws PDF icons (shapes, gradients,
+     transparency, small images; no text). The gspdficons step builds
+     [GSPDFIcons](https://github.com/holzgestalt/GSPDFIcons) from `--sources`, or a
+     clone, and installs it next to `libgnustep-gui`, so the runtime package and an
+     application's bundled GNUstep carry it. GSPDFIcons links libs-gui, so libs-gui
+     can't link it.
    - Opal installs its Core Graphics headers and `libopal` alongside GNUstep's
      Cairo backend. Linux targets that use Core Graphics can include
      `<CoreGraphics/CoreGraphics.h>` and link with `-lopal`. ProjectCenter

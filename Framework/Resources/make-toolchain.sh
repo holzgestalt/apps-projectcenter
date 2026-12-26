@@ -15,7 +15,8 @@
 #     --release NAME    the release, default trixie for Debian, 45 for Fedora
 #     --sources DIR     GNUstep sources to build (libdispatch, libobjc2,
 #                       tools-make, libs-base, libs-corebase, libs-gui,
-#                       libs-back, libs-opal, libs-quartzcore and a gtk4native* theme),
+#                       libs-back, libs-opal, libs-quartzcore, GSPDFIcons
+#                       and a gtk4native* theme),
 #                       default $GNUSTEP_SOURCES; the
 #                       missing ones (all, without a folder) are cloned,
 #                       from holzgestalt where it has a fork; with Swift,
@@ -51,13 +52,14 @@
 #     --swift-objc-interop  same as --swift (the default kind of Swift)
 #     --from STEP       do a step and all after it: sysroot, wrappers, libdispatch,
 #                       libobjc2, tools-make, libs-base, libs-corebase,
-#                       libs-gui, libs-opal, libs-back, libs-quartzcore, theme,
+#                       libs-gui, libs-opal, libs-back, gspdficons,
+#                       libs-quartzcore, theme,
 #                       swift, swift-foundation, xcode, package (the earlier
 #                       ones must have been done);
 #                       --from sysroot makes everything again
 #     --only STEP       do only that step
 #     --jobs N          parallel jobs of each step (libs-opal is built at
-#                       the same time as libs-gui)
+#                       the same time as libs-gui, GSPDFIcons as libs-back)
 #
 # Without --from or --only, only the steps are done whose sources (or recipe
 # here) changed since the last run, and those that build on them if their
@@ -212,7 +214,7 @@ fi
 
 # --- Steps ------------------------------------------------------------------
 
-STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back libs-quartzcore theme swift swift-foundation xcode package"
+STEPS="sysroot wrappers libdispatch libobjc2 tools-make libs-base libs-corebase libs-gui libs-opal libs-back gspdficons libs-quartzcore theme swift swift-foundation xcode package"
 case " $STEPS " in *" $FROM "*) ;; *) echo "error: no step $FROM ($STEPS)" >&2; exit 2 ;; esac
 
 # A process and everything it started.
@@ -470,6 +472,7 @@ fingerprint() {
       libs-gui) source_state "$SOURCES/$1" "$LIBS_GUI_URL" ;;
       libs-back) source_state "$SOURCES/$1" "$LIBS_BACK_URL" ;;
       libs-opal) source_state "$SOURCES/$1" "$LIBS_OPAL_URL" ;;
+      gspdficons) source_state "$SOURCES/GSPDFIcons" "$GSPDFICONS_URL" ;;
       libs-quartzcore)
         source_state "$SOURCES/$1" "$LIBS_QUARTZCORE_URL"
         cat "$HERE/quartzcore-linux.patch"
@@ -529,6 +532,7 @@ LIBS_GUI_URL=https://github.com/holzgestalt/libs-gui.git
 LIBS_BACK_URL=https://github.com/holzgestalt/libs-back.git
 LIBS_OPAL_URL=https://github.com/holzgestalt/libs-opal.git
 LIBS_QUARTZCORE_URL=https://github.com/holzgestalt/libs-quartzcore.git
+GSPDFICONS_URL=https://github.com/holzgestalt/GSPDFIcons.git
 LIBS_SWIFT_URL=https://github.com/holzgestalt/libs-swift.git
 THEME_URL=https://github.com/holzgestalt/GTK4Native.git
 # swift-foundation and swift-collections for Swift's Foundation (the
@@ -883,6 +887,7 @@ libs-gui $LIBS_GUI_URL
 libs-back $LIBS_BACK_URL
 libs-opal $LIBS_OPAL_URL
 libs-quartzcore $LIBS_QUARTZCORE_URL
+GSPDFIcons $GSPDFICONS_URL
 theme $THEME_URL
 swift $LIBS_SWIFT_URL
 SOURCES
@@ -1233,7 +1238,9 @@ step_libs_gui() {
   set -u
   # libs-gui uses ICU's common library as well as i18n, but asks pkg-config
   # only for icu-i18n, which names icu-uc only privately on Fedora.
-  cross_configure ICU_LIBS="-licui18n -licuuc -licudata"
+  # Not with poppler, which is GPL (the sysroot has it, and configure would
+  # find it): libs-gui then loads GSPDFIcons for PDF images (step_gspdficons).
+  cross_configure ICU_LIBS="-licui18n -licuuc -licudata" --disable-poppler
   put_quartzcore_link_aside
   trap restore_quartzcore_link EXIT
   make -j "$JOBS" messages=yes
@@ -1262,6 +1269,19 @@ step_libs_back() {
       *) rm -rf "$bundle" ;;
     esac
   done
+}
+
+# GSPDFIcons (MIT) draws PDF icons without poppler. It links libs-gui, so
+# libs-gui, built without poppler, loads it at run time from its own folder:
+# it is installed next to libgnustep-gui, and packaged with it.
+step_gspdficons() {
+  source_folder GSPDFIcons "$GSPDFICONS_URL"
+  cd "$WORK/GSPDFIcons"
+  set +u
+  . "$DEST/GNUstep.sh"
+  set -u
+  make -j "$JOBS" messages=yes
+  install_into_sysroot gspdficons
 }
 
 step_libs_opal() {
@@ -1870,7 +1890,7 @@ EOF
     echo "Priority: optional"
     echo "Installed-Size: $(du -sk "$stage" | cut -f1)"
     if [ -n "$depends" ]; then echo "Depends: $depends"; fi
-    echo "Description: GNUstep (libobjc2, base, corebase, gui, back, Opal, QuartzCore, GTK4Native) for applications archived by ProjectCenter"
+    echo "Description: GNUstep (libobjc2, base, corebase, gui, back, Opal, QuartzCore, GSPDFIcons, GTK4Native) for applications archived by ProjectCenter"
   } > "$stage/DEBIAN/control"
   printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postinst"
   printf '#!/bin/sh\nldconfig\n' > "$stage/DEBIAN/postrm"
@@ -1941,7 +1961,7 @@ EOF
     echo "Name: $name"
     echo "Version: $version"
     echo "Release: 1"
-    echo "Summary: GNUstep (libobjc2, base, corebase, gui, back, Opal, QuartzCore, GTK4Native) for applications archived by ProjectCenter"
+    echo "Summary: GNUstep (libobjc2, base, corebase, gui, back, Opal, QuartzCore, GSPDFIcons, GTK4Native) for applications archived by ProjectCenter"
     echo "License: LGPL-2.1-or-later AND GPL-3.0-or-later"
     echo "AutoReqProv: no"
     if [ -n "$requires" ]; then echo "Requires: $requires"; fi
@@ -2012,10 +2032,11 @@ step tools-make step_tools_make
 step libs-base step_libs_base
 # Everything after libs-corebase builds on it: libs-base's Foundation.h
 # includes CoreFoundation's headers when they are there. libs-gui and
-# libs-opal don't build on each other, and libs-back (cairo) on libs-gui only.
+# libs-opal don't build on each other, and libs-back (cairo) and GSPDFIcons
+# on libs-gui only.
 step libs-corebase step_libs_corebase
 steps libs-gui:step_libs_gui libs-opal:step_libs_opal
-step libs-back step_libs_back
+steps libs-back:step_libs_back gspdficons:step_gspdficons
 step libs-quartzcore step_libs_quartzcore
 step theme step_theme
 step swift step_swift
