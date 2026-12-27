@@ -434,20 +434,377 @@ STDIO = """\
 """
 
 
+# macOS's limits.h has BSD's SIZE_T_MAX, which glibc calls SIZE_MAX.
+LIMITS = """\
+/* limits.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma GCC system_header
+#include_next <limits.h>
+#if defined(__linux__) && !defined(SIZE_T_MAX)
+#define SIZE_T_MAX __SIZE_MAX__
+#endif
+"""
+
+
+# BSD's digittoint, which macOS's ctype.h has and glibc's doesn't.
+CTYPE = """\
+/* ctype.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma GCC system_header
+#include_next <ctype.h>
+#if defined(__linux__) && !defined(PC_CTYPE_H)
+#define PC_CTYPE_H
+/* The value of a hexadecimal digit, 0 for anything else. */
+static inline int
+digittoint(int c)
+{
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return 0;
+}
+#endif
+"""
+
+
+# macOS's dirname_r and basename_r, which write into a buffer of MAXPATHLEN
+# bytes instead of changing their argument.
+LIBGEN = """\
+/* libgen.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma GCC system_header
+#include_next <libgen.h>
+#if defined(__linux__) && !defined(PC_LIBGEN_H)
+#define PC_LIBGEN_H
+#include <errno.h>
+#include <limits.h>
+#include <string.h>
+
+static inline char *
+pc_libgen_r(const char *path, char *buffer, char *(*function)(char *))
+{
+  char copy[PATH_MAX];
+  size_t length = path ? strlen(path) : 0;
+  char *result;
+
+  if (length >= sizeof(copy))
+    {
+      errno = ENAMETOOLONG;
+      return NULL;
+    }
+  memcpy(copy, path ? path : "", length + 1);
+  result = function(copy);
+  length = strlen(result);
+  if (length >= PATH_MAX)
+    {
+      errno = ENAMETOOLONG;
+      return NULL;
+    }
+  memmove(buffer, result, length + 1);
+  return buffer;
+}
+
+static inline char *
+pc_dirname(char *path)
+{
+  return dirname(path);
+}
+
+static inline char *
+pc_basename(char *path)
+{
+  /* POSIX's basename, which libgen.h defines as a macro on glibc. */
+  return basename(path);
+}
+
+static inline char *
+dirname_r(const char *path, char *buffer)
+{
+  return pc_libgen_r(path, buffer, pc_dirname);
+}
+
+static inline char *
+basename_r(const char *path, char *buffer)
+{
+  return pc_libgen_r(path, buffer, pc_basename);
+}
+#endif
+"""
+
+
+# BSD's getprogname, which glibc has as program_invocation_short_name.
+STDLIB = """\
+/* stdlib.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma GCC system_header
+#include_next <stdlib.h>
+#if defined(__linux__) && !defined(PC_STDLIB_H)
+#define PC_STDLIB_H
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern char *program_invocation_short_name;
+#ifdef __cplusplus
+}
+#endif
+
+static inline const char *
+getprogname(void)
+{
+  return program_invocation_short_name;
+}
+#endif
+"""
+
+
+# macOS's uuid_string_t, the buffer uuid_unparse writes into.
+UUID = """\
+/* uuid/uuid.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma GCC system_header
+#include_next <uuid/uuid.h>
+#if defined(__linux__) && !defined(_UUID_STRING_T)
+#define _UUID_STRING_T
+typedef char uuid_string_t[37];
+#endif
+"""
+
+
+# Apple's copyfile(3), with the flags Xcode projects use: data, extended
+# attributes and the file's mode, owner and times. Linux has no such call.
+# ACLs are left alone: POSIX ACLs are copied with the extended attributes
+# where the file system lets them be.
+COPYFILE = """\
+/* copyfile.h for GNUstep: written by ProjectCenter's compiler. */
+#ifndef PC_COPYFILE_H
+#define PC_COPYFILE_H
+#if defined(__linux__)
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+
+typedef uint32_t copyfile_flags_t;
+typedef struct pc_copyfile_state *copyfile_state_t;
+
+#define COPYFILE_ACL          (1<<0)
+#define COPYFILE_STAT         (1<<1)
+#define COPYFILE_XATTR        (1<<2)
+#define COPYFILE_DATA         (1<<3)
+#define COPYFILE_SECURITY     (COPYFILE_STAT | COPYFILE_ACL)
+#define COPYFILE_METADATA     (COPYFILE_SECURITY | COPYFILE_XATTR)
+#define COPYFILE_ALL          (COPYFILE_METADATA | COPYFILE_DATA)
+#define COPYFILE_RECURSIVE    (1<<15)
+#define COPYFILE_CHECK        (1<<16)
+#define COPYFILE_EXCL         (1<<17)
+#define COPYFILE_NOFOLLOW_SRC (1<<18)
+#define COPYFILE_NOFOLLOW_DST (1<<19)
+#define COPYFILE_MOVE         (1<<20)
+#define COPYFILE_UNLINK       (1<<21)
+#define COPYFILE_NOFOLLOW     (COPYFILE_NOFOLLOW_SRC | COPYFILE_NOFOLLOW_DST)
+
+static inline int
+pc_copyfile_data(int from, int to)
+{
+  char buffer[65536];
+  ssize_t length;
+
+  if (lseek(from, 0, SEEK_SET) == -1 || ftruncate(to, 0) == -1
+    || lseek(to, 0, SEEK_SET) == -1)
+    return -1;
+  while ((length = read(from, buffer, sizeof(buffer))) != 0)
+    {
+      char *p = buffer;
+
+      if (length == -1)
+        {
+          if (errno == EINTR) continue;
+          return -1;
+        }
+      while (length > 0)
+        {
+          ssize_t written = write(to, p, (size_t)length);
+
+          if (written == -1)
+            {
+              if (errno == EINTR) continue;
+              return -1;
+            }
+          p += written;
+          length -= written;
+        }
+    }
+  return 0;
+}
+
+static inline int
+pc_copyfile_xattr(int from, int to)
+{
+  /* Linux's calls, not sys/xattr.h's macOS-style macros. */
+  ssize_t size = (flistxattr)(from, NULL, 0);
+  char *names;
+  ssize_t offset;
+
+  if (size <= 0)
+    return (size == -1 && errno != ENOTSUP) ? -1 : 0;
+  if ((names = (char *)malloc((size_t)size)) == NULL)
+    return -1;
+  size = (flistxattr)(from, names, (size_t)size);
+  for (offset = 0; size > 0 && offset < size; offset += (ssize_t)strlen(names + offset) + 1)
+    {
+      const char *name = names + offset;
+      ssize_t length = (fgetxattr)(from, name, NULL, 0);
+      void *value;
+
+      if (length < 0 || (value = malloc(length ? (size_t)length : 1)) == NULL)
+        continue;
+      length = (fgetxattr)(from, name, value, (size_t)length);
+      /* Attributes the destination can't hold, such as another user's
+       * trusted.* ones, are skipped as macOS skips what it can't set. */
+      if (length >= 0)
+        (fsetxattr)(to, name, value, (size_t)length, 0);
+      free(value);
+    }
+  free(names);
+  return 0;
+}
+
+static inline int
+pc_copyfile_stat(int to, const struct stat *status)
+{
+  struct timespec times[2] = { status->st_atim, status->st_mtim };
+
+  /* An owner only root can give is left as it is, as macOS does. */
+  if (fchown(to, status->st_uid, status->st_gid) == -1 && errno != EPERM)
+    return -1;
+  if (fchmod(to, status->st_mode & 07777) == -1)
+    return -1;
+  return futimens(to, times);
+}
+
+static inline int
+pc_copyfile_fds(int from, int to, const struct stat *status, copyfile_flags_t flags)
+{
+  if ((flags & COPYFILE_DATA) && S_ISREG(status->st_mode) && pc_copyfile_data(from, to) == -1)
+    return -1;
+  if ((flags & COPYFILE_XATTR) && pc_copyfile_xattr(from, to) == -1)
+    return -1;
+  if ((flags & COPYFILE_STAT) && pc_copyfile_stat(to, status) == -1)
+    return -1;
+  return 0;
+}
+
+static inline int
+fcopyfile(int from, int to, copyfile_state_t state, copyfile_flags_t flags)
+{
+  struct stat status;
+
+  (void)state;
+  if (fstat(from, &status) == -1)
+    return -1;
+  return pc_copyfile_fds(from, to, &status, flags);
+}
+
+static inline int
+copyfile(const char *from, const char *to, copyfile_state_t state, copyfile_flags_t flags)
+{
+  struct stat status;
+  int source, destination, result, saved;
+
+  (void)state;
+  if (((flags & COPYFILE_NOFOLLOW_SRC) ? lstat(from, &status) : stat(from, &status)) == -1)
+    return -1;
+  if ((flags & COPYFILE_UNLINK) && unlink(to) == -1 && errno != ENOENT)
+    return -1;
+
+  if (S_ISLNK(status.st_mode))
+    {
+      /* A link is copied as a link, its target unread. */
+      char target[PATH_MAX];
+      ssize_t length = readlink(from, target, sizeof(target) - 1);
+
+      if (length == -1)
+        return -1;
+      target[length] = '\\0';
+      if ((flags & COPYFILE_DATA) && symlink(target, to) == -1
+        && !(errno == EEXIST && !(flags & COPYFILE_EXCL)))
+        return -1;
+      return ((flags & COPYFILE_MOVE) && unlink(from) == -1) ? -1 : 0;
+    }
+
+  if (S_ISDIR(status.st_mode))
+    {
+      if (mkdir(to, (status.st_mode & 07777) | S_IRWXU) == -1
+        && !(errno == EEXIST && !(flags & COPYFILE_EXCL)))
+        return -1;
+      source = open(from, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+      destination = open(to, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    }
+  else
+    {
+      source = open(from, O_RDONLY | O_CLOEXEC | ((flags & COPYFILE_NOFOLLOW_SRC) ? O_NOFOLLOW : 0));
+      destination = source == -1 ? -1 : open(to, O_WRONLY | O_CREAT | O_CLOEXEC
+        | ((flags & COPYFILE_EXCL) ? O_EXCL : 0)
+        | ((flags & COPYFILE_NOFOLLOW_DST) ? O_NOFOLLOW : 0), status.st_mode & 07777);
+    }
+  if (source == -1 || destination == -1)
+    {
+      saved = errno;
+      if (source != -1) close(source);
+      errno = saved;
+      return -1;
+    }
+  result = pc_copyfile_fds(source, destination, &status, flags);
+  saved = errno;
+  close(source);
+  if (close(destination) == -1 && result == 0)
+    {
+      result = -1;
+      saved = errno;
+    }
+  if (result == 0 && (flags & COPYFILE_MOVE))
+    {
+      result = S_ISDIR(status.st_mode) ? rmdir(from) : unlink(from);
+      saved = errno;
+    }
+  errno = saved;
+  return result;
+}
+#endif /* __linux__ */
+#endif /* PC_COPYFILE_H */
+"""
+
+
+# Headers of macOS that GNUstep has no counterpart of. They come after every
+# other include folder (-idirafter), so a theme's or the system's own header
+# is used where there is one.
+COMPATIBILITY_HEADERS = {
+    'TargetConditionals.h': TARGET_CONDITIONALS,
+    'copyfile.h': COPYFILE,
+}
+
+
 def compatibility_headers(folder):
-    """The folder of TargetConditionals.h, written there when it changed."""
-    folder.mkdir(parents=True, exist_ok=True)
-    header = folder / 'TargetConditionals.h'
-    if not header.is_file() or header.read_text() != TARGET_CONDITIONALS:
-        header.write_text(TARGET_CONDITIONALS)
+    """The folder of COMPATIBILITY_HEADERS, written there when they changed."""
+    for name, text in COMPATIBILITY_HEADERS.items():
+        header = folder / name
+        header.parent.mkdir(parents=True, exist_ok=True)
+        if not header.is_file() or header.read_text() != text:
+            header.write_text(text)
     return folder
 
 
 # Headers that replace a system header whose calls differ from macOS's. They
 # come before the system's (-I) and include it with #include_next.
 OVERRIDE_HEADERS = {
+    'ctype.h': CTYPE,
+    'libgen.h': LIBGEN,
+    'limits.h': LIMITS,
     'stdio.h': STDIO,
+    'stdlib.h': STDLIB,
     'sys/xattr.h': SYS_XATTR,
+    'uuid/uuid.h': UUID,
 }
 
 
