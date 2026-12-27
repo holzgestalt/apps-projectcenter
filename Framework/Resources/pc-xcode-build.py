@@ -903,8 +903,8 @@ def words(value):
     return list(value) if isinstance(value, list) else shlex.split(str(value or ''))
 
 
-def output(command):
-    return subprocess.check_output(list(map(str, command)), text=True).strip()
+def output(command, env=None):
+    return subprocess.check_output(list(map(str, command)), text=True, env=env).strip()
 
 
 def path_in_build_environment(value):
@@ -1117,6 +1117,7 @@ class Build:
         self.root = self.projects[args.project.resolve()]
         self.build_dir = (args.build_dir or self.root.root / 'build/ProjectCenter' / args.configuration).resolve()
         self.selected_targets = []
+        self.missing_pkg_config_folders = set()
         if args.target_reference:
             for path, identifier in args.target_reference:
                 project = self.load(posix_path(Path(path)))
@@ -1757,7 +1758,22 @@ class Build:
         project, ref = target
         settings = project.settings(ref)
         packages = project.flags(settings.get('GNUSTEP_PKG_CONFIG_PACKAGES'), ref, settings)
-        return words(output(['pkg-config', option, *packages])) if packages else []
+        if not packages:
+            return []
+        # A project's own dependencies, such as those it builds into its
+        # checkout, come before the installed packages.
+        folders = [project.root / folder
+                   for folder in project.flags(settings.get('GNUSTEP_PKG_CONFIG_PATH'), ref, settings)]
+        environment = None
+        if folders:
+            for folder in folders:
+                if not folder.is_dir() and folder not in self.missing_pkg_config_folders:
+                    self.missing_pkg_config_folders.add(folder)
+                    print(f'note: {project.objects[ref]["name"]}: GNUSTEP_PKG_CONFIG_PATH names {folder}, '
+                          "which doesn't exist: build the project's dependencies first", file=sys.stderr)
+            environment = dict(os.environ, PKG_CONFIG_PATH=os.pathsep.join(
+                [str(folder) for folder in folders] + [p for p in [os.environ.get('PKG_CONFIG_PATH')] if p]))
+        return words(output(['pkg-config', option, *packages], env=environment))
 
     def compile_target(self, project, ref, include, sdk_only=False):
         settings = self.build_settings(project, ref)

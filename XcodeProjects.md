@@ -189,7 +189,10 @@ A GNUstep target can name pkg-config packages in its build setting
 `GNUSTEP_PKG_CONFIG_PACKAGES`, set in Xcode (such as
 `gtksourceview-5 libadwaita-1`). ProjectCenter's compiler compiles the
 target with their `pkg-config --cflags`, and links it, and every target
-that links it, with their `--libs`.
+that links it, with their `--libs`. A project that builds its own
+dependencies, such as into its checkout, names their `pkgconfig` folders
+in `GNUSTEP_PKG_CONFIG_PATH`, relative to the project or absolute: they are
+searched before the installed packages.
 
 General is laid out in sections, as in Xcode. For a target:
 
