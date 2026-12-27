@@ -1169,6 +1169,8 @@ SYS_MOUNT = """\
 #include_next <sys/mount.h>
 #if defined(__linux__) && !defined(PC_SYS_MOUNT_H)
 #define PC_SYS_MOUNT_H
+/* macOS declares statfs() here, Linux in sys/statfs.h. */
+#include <sys/statfs.h>
 /* The flags of statfs's f_flags, by their BSD names. */
 #include <sys/statvfs.h>
 #define MNT_RDONLY ST_RDONLY
