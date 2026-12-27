@@ -553,6 +553,72 @@ getprogname(void)
 """
 
 
+# The BSD names of struct stat's times, which glibc calls st_atim and so on.
+SYS_STAT = """\
+/* sys/stat.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma GCC system_header
+#include_next <sys/stat.h>
+#if defined(__linux__) && !defined(PC_SYS_STAT_H)
+#define PC_SYS_STAT_H
+#define st_atimespec st_atim
+#define st_mtimespec st_mtim
+#define st_ctimespec st_ctim
+#endif
+"""
+
+
+# macOS's malloc_size and malloc_good_size, from glibc's malloc_usable_size.
+MALLOC = """\
+/* malloc/malloc.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma once
+#include <stddef.h>
+#if defined(__linux__)
+#include <malloc.h>
+
+static inline size_t
+malloc_size(const void *ptr)
+{
+  return malloc_usable_size((void *)ptr);
+}
+
+static inline size_t
+malloc_good_size(size_t size)
+{
+  return size;
+}
+#endif
+"""
+
+
+# macOS's accessors of the process's environment.
+CRT_EXTERNS = """\
+/* crt_externs.h for GNUstep: written by ProjectCenter's compiler. */
+#pragma once
+#if defined(__linux__)
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern char **environ;
+extern char *program_invocation_short_name;
+#ifdef __cplusplus
+}
+#endif
+
+static inline char ***
+_NSGetEnviron(void)
+{
+  return &environ;
+}
+
+static inline char **
+_NSGetProgname(void)
+{
+  return &program_invocation_short_name;
+}
+#endif
+"""
+
+
 # macOS's uuid_string_t, the buffer uuid_unparse writes into.
 UUID = """\
 /* uuid/uuid.h for GNUstep: written by ProjectCenter's compiler. */
@@ -782,6 +848,8 @@ copyfile(const char *from, const char *to, copyfile_state_t state, copyfile_flag
 COMPATIBILITY_HEADERS = {
     'TargetConditionals.h': TARGET_CONDITIONALS,
     'copyfile.h': COPYFILE,
+    'crt_externs.h': CRT_EXTERNS,
+    'malloc/malloc.h': MALLOC,
 }
 
 
@@ -803,6 +871,7 @@ OVERRIDE_HEADERS = {
     'limits.h': LIMITS,
     'stdio.h': STDIO,
     'stdlib.h': STDLIB,
+    'sys/stat.h': SYS_STAT,
     'sys/xattr.h': SYS_XATTR,
     'uuid/uuid.h': UUID,
 }
