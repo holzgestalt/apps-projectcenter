@@ -2121,6 +2121,15 @@ class Build:
             pending.extend(self.link_requirements.get(dependency, []))
         return [dependency for dependency in self.ordered if dependency in result]
 
+    def links_appkit(self, target):
+        """Whether the target, or a library it links, has AppKit (or Cocoa,
+        which holds it) in its Link Binary With Libraries phase."""
+        for p, r in self.closure(target, linking=True):
+            for fileid, _ in p.files(r, 'PBXFrameworksBuildPhase'):
+                if Path(p.objects[fileid].get('path', '')).stem in ('AppKit', 'Cocoa'):
+                    return True
+        return False
+
     def shared_dependencies(self, target):
         return [dependency for dependency in self.closure(target, linking=True)
                 if dependency != target and self.is_dynamic_library(*dependency)]
@@ -2534,7 +2543,11 @@ class Build:
         if resources_first:
             self.run_shell_phases(project, ref, 'after_resources', executable)
         objects, flags, inputs = self.link_inputs(tool, target_objects, products, executable, application=True)
-        libs = self.runtime_libraries(tool, gui=self.separate_sdk or bool(self.theme_package and self.shared_dependencies(tool)))
+        # A tool that links AppKit, as TextMate's mate does for NSWorkspace,
+        # needs gnustep-gui; other tools only Foundation.
+        themed = self.separate_sdk or bool(self.theme_package and self.shared_dependencies(tool))
+        # It draws no window, so it gets the theme's libraries, not the theme.
+        libs = self.runtime_libraries(tool, gui=themed or self.links_appkit(tool), include_provider=themed)
         self.native_link(executable, objects, flags, libs, inputs)
         self.run_shell_phases(project, ref, 'after_link', executable)
         if not resources_first:
