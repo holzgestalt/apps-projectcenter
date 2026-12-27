@@ -1072,6 +1072,7 @@ class Project:
 
 
 FRAMEWORK_TYPES = ('com.apple.product-type.framework', 'com.apple.product-type.framework.static')
+EXTENSION_TYPES = ('com.apple.product-type.app-extension', 'com.apple.product-type.extensionkit-extension')
 LIBRARY_TYPES = (*FRAMEWORK_TYPES, 'com.apple.product-type.library.static',
                  'com.apple.product-type.library.dynamic')
 
@@ -1399,7 +1400,16 @@ class Build:
         if key in self.visiting:
             raise ValueError('Cyclic PBX target dependencies')
         self.visiting.add(key)
-        requirements = list(self.target_dependencies(project, ref))
+        requirements = []
+        for dependency in self.target_dependencies(project, ref):
+            dependency_project, dependency_ref = dependency
+            if dependency_project.objects[dependency_ref].get('productType') in EXTENSION_TYPES:
+                # Only macOS's system services load app extensions, such as
+                # Quick Look's previews: no GNUstep application does.
+                print(f'note: {dependency_project.objects[dependency_ref]["name"]}: '
+                      'app extensions are not built for GNUstep', file=sys.stderr)
+            else:
+                requirements.append(dependency)
         linked = set()
         for fileid, _ in project.files(ref, 'PBXFrameworksBuildPhase'):
             dependency = self.dependency(project, ref, fileid)
