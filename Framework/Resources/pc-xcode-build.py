@@ -1694,6 +1694,14 @@ class Build:
                     for library in sdk_libraries[stem]:
                         if library not in libs:
                             libs.append(library)
+                elif (file.get('sourceTree', '<group>') != 'SDKROOT'
+                      and Path(file.get('path', '')).suffix in ('.a', '.so')
+                      and fileid in p.paths and p.paths[fileid].is_file()):
+                    # A library in the project's folders that no target
+                    # makes, such as one a vendored autotools build left:
+                    # linked by its path, as Xcode does.
+                    if str(p.paths[fileid]) not in libs:
+                        libs.append(str(p.paths[fileid]))
                 else:
                     raise ValueError(f'Unsupported external library: {file.get("path")} '
                                      f'(target {p.objects[r]["name"]} in {p.path}, '
