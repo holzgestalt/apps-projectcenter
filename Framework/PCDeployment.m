@@ -1899,9 +1899,13 @@ static NSString *TarScript(PCDeployment *deployment, NSDictionary *projectDict)
      @"BUNDLE=\"$TARDIR/$APPNAME\"\n"];
     AppendIncludeGNUstep(s);
   }
+  /* Without the Mac's metadata: macOS's tar writes extended attributes
+   * (com.apple.provenance...) that GNU tar warns about, and ._ files,
+   * which it unpacks into the bundle. GNU tar knows both and ignores
+   * COPYFILE_DISABLE. */
   [s appendFormat:@"FILE=%@\n"
    @"echo \"Packaging $FILE...\"\n"
-   @"tar -czf \"$OUT/$FILE\" -C \"$TARDIR\" \"$APPNAME\"\n",
+   @"COPYFILE_DISABLE=1 tar --no-xattrs --exclude .DS_Store -czf \"$OUT/$FILE\" -C \"$TARDIR\" \"$APPNAME\"\n",
    SQ([deployment fileNameForProject:projectDict])];
   return s;
 }
