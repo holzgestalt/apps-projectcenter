@@ -1668,6 +1668,7 @@ class Build:
             'Carbon': (),  # GNUstep supplies the virtual key codes in Carbon/Carbon.h.
             'CoreFoundation': ('-lgnustep-corebase',),
             'CoreGraphics': ('-lopal',),
+            'ExceptionHandling': (),  # There is no NSExceptionHandler in GNUstep.
             'IOKit': (),  # There is no Apple IOKit library in GNUstep.
             'Network': (),  # There is no Apple Network library in GNUstep.
             'Quartz': ('-lQuartzCore',),  # Quartz reexports QuartzCore on macOS.
