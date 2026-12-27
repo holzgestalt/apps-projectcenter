@@ -2641,6 +2641,12 @@ class Build:
                 self.color_assets(source, destination / 'Colors')
                 print(f'note: copied raster images from asset catalog: {source}', file=sys.stderr)
                 continue
+            if source.suffix == '.icon':
+                # Xcode compiles Icon Composer documents into the app icon
+                # (see app_icon); they are not resources of the bundle.
+                if not source.is_dir():
+                    print(f'warning: the Icon Composer document {source} is missing', file=sys.stderr)
+                continue
             target = destination / source.name
             if source.parent.suffix == '.lproj':
                 target = destination / source.parent.name / source.name
@@ -2704,8 +2710,32 @@ class Build:
             shutil.copy2(image, destination / icon)
             print(f'note: application icon: {image.relative_to(project.root)}', file=sys.stderr)
             return icon
+        for fileid, _ in project.files(ref, 'PBXResourcesBuildPhase'):
+            document = self.file_path(project, ref, fileid)
+            if document.suffix == '.icon' and document.stem == name:
+                image = self.icon_composer_image(document)
+                if image is None:
+                    break
+                icon = name + image.suffix.lower()
+                shutil.copy2(image, destination / icon)
+                print(f'note: application icon: the layer {image.name} of {document.name}', file=sys.stderr)
+                return icon
         print(f'warning: the app icon set {name} is not in an asset catalog of the target', file=sys.stderr)
         return None
+
+    @staticmethod
+    def icon_composer_image(document):
+        """Returns the image of the top layer of an Icon Composer document
+        (<name>.icon), or None. Its other layers, fills and effects are not
+        composed: GNUstep shows one image."""
+        assets = document / 'Assets'
+        try:
+            groups = json.loads((document / 'icon.json').read_text()).get('groups', [])
+        except (OSError, ValueError):
+            groups = []
+        names = [layer.get('image-name') for group in groups for layer in group.get('layers', [])]
+        images = [assets / n for n in names if n] + (sorted(assets.iterdir()) if assets.is_dir() else [])
+        return next((i for i in images if i.suffix.lower() in ('.png', '.svg') and i.is_file()), None)
 
     def external_libraries(self, targets, libs):
         """Adds the libraries that the targets' Link Binary With Libraries

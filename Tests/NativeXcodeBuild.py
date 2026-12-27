@@ -164,6 +164,15 @@ int main(void) { @autoreleasepool {
     objects['ASSETS'] = {'isa':'PBXFileReference','path':'Images.xcassets','sourceTree':'<group>'}
     objects['ASSETS_BUILD'] = {'isa':'PBXBuildFile','fileRef':'ASSETS'}
     objects['RESOURCES']['files'].append('ASSETS_BUILD')
+    # Icon Composer documents are not copied, and one that is missing doesn't stop the build.
+    (root/'Composer.icon/Assets').mkdir(parents=True)
+    (root/'Composer.icon/icon.json').write_text(json.dumps({'groups': [{'layers': [{'image-name': 'top.png'}]}]}))
+    (root/'Composer.icon/Assets/top.png').write_bytes(b'fixture-composer-layer')
+    for key, path in (('COMPOSER', 'Composer.icon'), ('MISSING_ICON', 'Missing.icon')):
+        objects['GROUP']['children'].append(key)
+        objects[key] = {'isa':'PBXFileReference','path':path,'lastKnownFileType':'folder.iconcomposer.icon','sourceTree':'<group>'}
+        objects[key+'_BUILD'] = {'isa':'PBXBuildFile','fileRef':key}
+        objects['RESOURCES']['files'].append(key+'_BUILD')
     save()
     command=[sys.executable,str(engine),'--project',str(project),'--theme','Default']
     plan=json.loads(subprocess.check_output([*command,'--describe'],text=True))
@@ -323,6 +332,7 @@ int main(void) { @autoreleasepool {
     assert info['CFBundleIconFile']=='icon.png'
     # The app icon set's largest image up to 512 pixels is the application's icon.
     assert info['NSIcon']=='AppIcon.png' and (resources/'AppIcon.png').read_bytes()==b'fixture-app-icon'
+    assert not (resources/'Composer.icon').exists() and not (resources/'Missing.icon').exists()
     assert info['CFBundleDocumentTypes'][0]['CFBundleTypeName']=='org.fixture.text'
     assert info['CFBundleDocumentTypes'][0]['CFBundleTypeExtensions']==['fixture']
     before=executable.stat().st_mtime_ns
