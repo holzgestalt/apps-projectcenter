@@ -3449,6 +3449,78 @@ class Build:
                 document.pop('NSDocumentClass', None)
         (resources / 'Info-gnustep.plist').write_bytes(plistlib.dumps(info))
 
+    def desktop_entry_path(self, project, ref):
+        """The desktop entry of an application target, in the user's data
+        folder, and the app ID it is named for, or (None, None) for another
+        product. GNUstep's backends give windows the bundle identifier, with
+        characters an app ID can't have as '_', or else the executable's
+        name, as their app ID (Wayland); desktops match it to the entry's
+        name."""
+        executable = self.product_path(project, ref)
+        if executable.parent.suffix != '.app':
+            return None, None
+        identifier = self.bundle_info(project, ref).get('CFBundleIdentifier') or executable.name
+        identifier = re.sub(r'[^A-Za-z0-9._-]', '_', identifier)
+        data = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
+        return data / 'applications' / f'{identifier}.desktop', identifier
+
+    def install_desktop_entry(self, project, ref):
+        """Registers a built application with a desktop entry of the user's
+        that runs it from the build folder, in the build's GNUstep."""
+        entry, identifier = self.desktop_entry_path(project, ref)
+        if entry is None:
+            return
+        if sys.platform in ('darwin', 'win32', 'cygwin', 'msys'):
+            print('note: desktop entries are for Linux and other freedesktop.org desktops', file=sys.stderr)
+            return
+        # A package's entry, in the system's folders, wins: the user's folder
+        # would hide it. So does one the user wrote.
+        folders = os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share'
+        installed = [Path(f) / 'applications' / entry.name for f in folders.split(':') if f]
+        installed = next((p for p in installed if p.is_file()), None)
+        if installed:
+            print(f'note: {installed} is the desktop entry of {identifier}; not registering the build', file=sys.stderr)
+            return
+        if entry.is_file() and desktop_entry_fields(entry).get(DESKTOP_ENTRY_MARK) != 'true':
+            print(f'note: {entry} is not ProjectCenter\'s; not replacing it', file=sys.stderr)
+            return
+        executable = self.product_path(project, ref)
+        resources = executable.parent / 'Resources'
+        try:
+            info = plistlib.loads((resources / 'Info-gnustep.plist').read_bytes())
+        except (OSError, ValueError):
+            info = self.bundle_info(project, ref)
+        name = info.get('CFBundleDisplayName') or info.get('CFBundleName') or executable.name
+        # The app runs in the GNUstep it was built with, wherever that is.
+        environment = [f'{key}={os.environ[key]}' for key in
+                       ('LD_LIBRARY_PATH', 'GNUSTEP_CONFIG_FILE', 'GNUSTEP_USER_CONFIG_FILE') if os.environ.get(key)]
+        command = ['env', *environment, str(executable)] if environment else [str(executable)]
+        lines = ['[Desktop Entry]', 'Type=Application', f'Name={desktop_string(name)}',
+                 'Exec=' + ' '.join(desktop_exec_argument(a) for a in command)
+                 + (' %F' if info.get('CFBundleDocumentTypes') else ''),
+                 f'TryExec={desktop_string(str(executable))}']
+        icon = info.get('NSIcon') or info.get('CFBundleIconFile')
+        if icon and Path(icon).suffix.lower() in ('.png', '.svg') and (resources / icon).is_file():
+            lines.append(f'Icon={desktop_string(str(resources / icon))}')
+        lines += [f'StartupWMClass={desktop_string(executable.name)}', 'Terminal=false',
+                  f'{DESKTOP_ENTRY_MARK}=true', f'{DESKTOP_ENTRY_MARK}-Bundle={desktop_string(str(executable.parent))}']
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        temporary = entry.with_name(f'.{entry.name}.{os.getpid()}')
+        temporary.write_text('\n'.join(lines) + '\n')
+        temporary.replace(entry)
+        print(f'note: registered {executable.parent} as {entry}', file=sys.stderr)
+
+    def remove_desktop_entry(self, project, ref):
+        """Removes the desktop entry install_desktop_entry wrote for this
+        build's application, and no other."""
+        entry, _ = self.desktop_entry_path(project, ref)
+        if entry is None or not entry.is_file():
+            return
+        fields = desktop_entry_fields(entry)
+        if (fields.get(DESKTOP_ENTRY_MARK) == 'true'
+                and fields.get(f'{DESKTOP_ENTRY_MARK}-Bundle') == desktop_string(str(self.product_path(project, ref).parent))):
+            entry.unlink()
+
     def link_product(self, project, ref, target_objects, products, resources=None):
         executable = self.product_path(project, ref)
         executable.parent.mkdir(parents=True, exist_ok=True)
@@ -3481,6 +3553,39 @@ class Build:
         print(executable, flush=True)
 
 
+DESKTOP_ENTRY_MARK = 'X-ProjectCenter-Build'
+
+
+def desktop_exec_argument(value):
+    """An argument of a desktop entry's Exec key, quoted as the Desktop Entry
+    Specification asks: '%' doubled, and reserved characters in double quotes,
+    where a backslash takes four (the string escapes apply first)."""
+    value = value.replace('%', '%%')
+    if re.fullmatch(r'[A-Za-z0-9_@%+=:,./-]+', value):
+        return value
+    for character, escaped in (('\\', '\\\\\\\\'), ('"', '\\\\"'), ('`', '\\\\`'), ('$', '\\\\$')):
+        value = value.replace(character, escaped)
+    return f'"{value}"'
+
+
+def desktop_string(value):
+    """A value of a string key of a desktop entry."""
+    return value.replace('\\', '\\\\').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '\\r')
+
+
+def desktop_entry_fields(path):
+    """The keys of the [Desktop Entry] group of the desktop entry at path."""
+    fields, group = {}, None
+    for line in path.read_text(errors='replace').splitlines():
+        line = line.strip()
+        if line.startswith('['):
+            group = line
+        elif group == '[Desktop Entry]' and '=' in line and not line.startswith('#'):
+            key, value = line.split('=', 1)
+            fields[key.strip()] = value.strip()
+    return fields
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', type=Path, required=True)
@@ -3491,6 +3596,10 @@ def main():
     parser.add_argument('--theme')
     parser.add_argument('--describe', action='store_true')
     parser.add_argument('--action', choices=('build', 'clean'), default='build')
+    # On the development computer: register each application built with a
+    # desktop entry of the user's, as a package does in /usr/share, so that
+    # desktops show its windows with its name and icon. Clean removes it.
+    parser.add_argument('--desktop-entry', action='store_true')
     args = parser.parse_args()
     args.project = posix_path(args.project)
     args.build_dir = posix_path(args.build_dir)
@@ -3513,12 +3622,17 @@ def main():
                     (build.build_dir / 'libProjectCenterSDK.so').unlink(missing_ok=True)
                 for project, ref in build.selected_targets:
                     product = build.product_path(project, ref)
+                    if args.desktop_entry:
+                        build.remove_desktop_entry(project, ref)
                     if product.parent.suffix == '.app':
                         shutil.rmtree(product.parent, ignore_errors=True)
                     elif product.is_file():
                         product.unlink()
             else:
                 build.build()
+                if args.desktop_entry:
+                    for project, ref in build.selected_targets:
+                        build.install_desktop_entry(project, ref)
 
 
 

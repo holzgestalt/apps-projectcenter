@@ -1995,12 +1995,23 @@ static void TestManagedSchemesAndDestinations(void)
   Check(ref != NSNotFound && [[cross objectAtIndex:ref + 1] hasSuffix:@"Deps/Core.xcodeproj"]
         && [[cross objectAtIndex:ref + 2] isEqual:@"LIB"] && [cross containsObject:firstBuild],
         @"cross compiler receives the referenced project and target ID");
+  Check(![cross containsObject:@"--desktop-entry"],
+        @"a cross build doesn't register its application on this computer");
   [PCXcodeProject selectScheme:nil configuration:nil destination:fedora forProject:metadata];
   Check([[PCXcodeProject crossToolchainForProject:metadata] isEqual:fedora]
         && ![firstBuild isEqual:[PCXcodeProject crossBuildDirectoryForProject:metadata]],
         @"different toolchains use different output directories");
   [PCXcodeProject selectScheme:@"App" configuration:nil destination:nil forProject:metadata];
   Check([PCXcodeProject crossToolchainForProject:metadata] == nil, @"another scheme keeps its own destination");
+#if !defined(__APPLE__) && !defined(_WIN32)
+  {
+    NSArray *hostBuild = [PCXcodeProject GNUstepBuildArgumentsForProject:metadata action:@"build"];
+    NSArray *hostDescribe = [PCXcodeProject GNUstepBuildArgumentsForProject:metadata action:@"describe"];
+    Check(hostBuild == nil
+          || ([hostBuild containsObject:@"--desktop-entry"] && ![hostDescribe containsObject:@"--desktop-entry"]),
+          [NSString stringWithFormat:@"a build for this computer registers its application with the desktop: %@", hostBuild]);
+  }
+#endif
   [PCXcodeProject selectScheme:identifier configuration:nil destination:nil forProject:metadata];
   Check([[PCXcodeProject crossToolchainForProject:metadata] isEqual:fedora], @"switching back restores the selected toolchain");
 #ifdef __APPLE__

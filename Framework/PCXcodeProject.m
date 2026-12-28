@@ -3421,6 +3421,12 @@ static NSString *BuildDirectoryKey(NSString *value)
   if (theme.length) [arguments addObjectsFromArray:@[@"--theme", theme]];
   if ([action isEqual:@"describe"]) [arguments addObject:@"--describe"];
   else [arguments addObjectsFromArray:@[@"--action", action]];
+#if !defined(__APPLE__) && !defined(_WIN32)
+  /* A build for this computer registers the application with a desktop entry,
+   * so that the desktop shows its windows with its name and icon. */
+  if (buildDirectory == nil && ![action isEqual:@"describe"])
+    [arguments addObject:@"--desktop-entry"];
+#endif
   return arguments;
 }
 

@@ -663,6 +663,15 @@ also creates the products used for deployment, deployment-only script phases
 run during Build as well. Apple signing phases are skipped with a diagnostic.
 Unknown external SDK libraries are reported as errors.
 
+A Build for this computer (not for a cross toolchain, and not Archive) also
+registers each application it builds with a desktop entry of the user's,
+`~/.local/share/applications/<CFBundleIdentifier>.desktop`, as a package does in
+`/usr/share/applications`: desktops find a window's name and icon by its app ID,
+which is the bundle identifier. The entry runs the app from the build folder in
+the GNUstep it was built with, and Clean removes it. It never replaces an entry
+ProjectCenter didn't write, and isn't written where a package installed one
+(`pc-xcode-build.py --desktop-entry`).
+
 Existing projects with an explicitly configured `BuildScript` or `Executable` in
 `GNUstep/ProjectCenter.plist` retain those overrides. They are optional legacy
 integration, not a prerequisite for Xcode project builds. FontTableViewer has no

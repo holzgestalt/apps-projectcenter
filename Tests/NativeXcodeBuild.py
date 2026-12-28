@@ -13,6 +13,9 @@ elf_frameworks = sys.platform not in ('cygwin', 'msys') and (
     sys.platform != 'darwin' or os.environ.get('GNUSTEP_SYSROOT') or os.environ.get('GNUSTEP_TOOLCHAIN'))
 with tempfile.TemporaryDirectory(prefix='pc-native-pbx-') as temporary:
     root = Path(temporary)
+    # Desktop entries go to the test's folders, never the user's.
+    os.environ['XDG_DATA_HOME'] = str(root / 'data')
+    os.environ['XDG_DATA_DIRS'] = str(root / 'system')
     project = root / 'Fixture.xcodeproj'
     project.mkdir()
     library = root / 'Dependency/Library.xcodeproj'
@@ -335,6 +338,35 @@ int main(void) { @autoreleasepool {
     assert not (resources/'Composer.icon').exists() and not (resources/'Missing.icon').exists()
     assert info['CFBundleDocumentTypes'][0]['CFBundleTypeName']=='org.fixture.text'
     assert info['CFBundleDocumentTypes'][0]['CFBundleTypeExtensions']==['fixture']
+    # --desktop-entry registers the application for the desktop, as a package
+    # would, from the build folder; clean takes it away again.
+    identifier = info.get('CFBundleIdentifier') or executable.name
+    entry = root/'data/applications'/f'{identifier}.desktop'
+    assert not entry.exists(), 'registered without --desktop-entry'
+    os.environ['LD_LIBRARY_PATH'] = os.environ.get('LD_LIBRARY_PATH') or '/opt/fixture lib'
+    build(['--desktop-entry'])
+    fields = dict(line.split('=', 1) for line in entry.read_text().splitlines()[1:])
+    library_path = os.environ['LD_LIBRARY_PATH'].replace('%', '%%')
+    assert fields['Type']=='Application' and fields['Name']==(info.get('CFBundleDisplayName') or info.get('CFBundleName') or executable.name)
+    assert fields['TryExec']==str(executable) and fields['StartupWMClass']==executable.name
+    assert fields['Exec'].startswith('env ') and fields['Exec'].endswith(' %F') and str(executable) in fields['Exec']
+    assert f'LD_LIBRARY_PATH={library_path}' in fields['Exec'], fields['Exec']
+    assert fields['Icon']==str(resources/'AppIcon.png') and fields['X-ProjectCenter-Build']=='true'
+    # An entry ProjectCenter didn't write is the user's, and a package's wins.
+    entry.write_text('[Desktop Entry]\nType=Application\nName=Mine\nExec=mine\n')
+    build(['--desktop-entry'])
+    assert 'Name=Mine' in entry.read_text(), 'replaced the user\'s desktop entry'
+    entry.unlink()
+    (root/'system/applications').mkdir(parents=True)
+    (root/'system/applications'/entry.name).write_text('[Desktop Entry]\nType=Application\nName=Package\nExec=package\n')
+    build(['--desktop-entry'])
+    assert not entry.exists(), 'hid the package\'s desktop entry'
+    (root/'system/applications'/entry.name).unlink()
+    build(['--desktop-entry'])
+    assert entry.exists()
+    build(['--desktop-entry', '--action', 'clean'])
+    assert not entry.exists() and not executable.exists(), 'clean left the desktop entry'
+    build()
     before=executable.stat().st_mtime_ns
     concurrent=[subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) for _ in range(2)]
     for process in concurrent:
